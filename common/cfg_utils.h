@@ -75,6 +75,7 @@
 #define CFG_KEY_RX_NOISE_WEIGHT     "audio:rx_noise_weight"
 #define CFG_KEY_RX_BLANKER          "audio:rx_blanker"
 #define CFG_KEY_RX_NOTCH            "audio:rx_notch"
+#define CFG_KEY_RX_BANDSTOP         "audio:rx_bandstop"
 #define CFG_KEY_RX_IMPROVEMENTS     "audio:rx_improvements"
 #define CFG_KEY_CHANSTATS           "main:chanstats"
 #define CFG_KEY_RX_EARLY_STOP       "audio:rx_early_stop"
@@ -169,6 +170,10 @@ typedef struct {
     bool     rx_notch;              /* Automatic notch for steady carriers on
                                     * the captured audio (issue #7).  false
                                     * (default) off. */
+    bool     rx_bandstop;           /* Band-stop for a narrow keyed foreign
+                                    * signal inside a wide mode's passband
+                                    * (issue #30, phase 1).  false (default)
+                                    * off. */
     bool     rx_improvements;       /* Every receiver-only improvement on at
                                     * its recommended setting, for a trial.
                                     * false (default) off. */

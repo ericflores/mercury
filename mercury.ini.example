@@ -231,6 +231,25 @@ rx_blanker = 0
 ; overrides it.
 rx_notch = false
 
+; Band-stop for a narrow keyed signal that is not ours inside the passband of
+; a WIDE mode (issue #30, phase 1): RTTY, FT8, a beacon, another station's
+; data, anywhere in the 1.7 kHz of DATAC1, DATAC17 or QAM16C2.  The stock
+; receiver stops at such a signal even when it is weaker than Mercury (it
+; captures acquisition), and the notch above cannot see it: it is keyed, so
+; no line stays put.  This looks at the spectrum of the received audio in
+; 62.5 Hz bands over about 10 s, finds a stretch of 1 to 8 bands that stays
+; 10 dB over the rest for 3 s, and cuts it out (a 401-tap linear-phase
+; band-stop, plus one band each side, at most two stretches and a third of
+; the passband) of the audio only that payload decoder gets, and only
+; between bursts.  Control frames, the MFSK floor and the narrower modes are
+; not touched.  It releases 10 s after the signal is gone.  Receiver only:
+; it works with any peer.  true or false (default false).  Bench-measured
+; only (docs/BANDSTOP-FINDINGS.md); not yet tried on the air.  The cut costs
+; link margin while it is engaged (a stretch plus its margins is 190 Hz or
+; more of the 1.7 kHz) and nothing when it is not.  MERCURY_BANDSTOP=1
+; overrides it.
+rx_bandstop = false
+
 ; Abandon an LDPC decode that is going nowhere (issue #23).  A frame that
 ; fails spends the decoder's full 100 iterations finding that out (about
 ; 100 ms for DATAC1 and 230 ms for QAM16C2 on a desktop core, several times

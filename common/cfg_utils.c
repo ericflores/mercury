@@ -72,6 +72,7 @@ void cfg_set_defaults(mercury_config *cfg)
     cfg->rx_noise_weight       = false;
     cfg->rx_blanker            = 0.0f;
     cfg->rx_notch              = false;
+    cfg->rx_bandstop           = false;
     cfg->rx_early_stop         = false;
     cfg->rx_decision_directed  = false;
     cfg->chanstats             = false;
@@ -489,6 +490,8 @@ bool cfg_read(mercury_config *cfg, const char *ini_path)
     if (d == 0.0 || (d >= 1.0 && d <= 100.0)) cfg->rx_blanker = (float)d;
     b = iniparser_getboolean(ini, CFG_KEY_RX_NOTCH, cfg->rx_notch ? 1 : 0);
     cfg->rx_notch = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_BANDSTOP, cfg->rx_bandstop ? 1 : 0);
+    cfg->rx_bandstop = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_EARLY_STOP, cfg->rx_early_stop ? 1 : 0);
     cfg->rx_early_stop = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_IMPROVEMENTS, cfg->rx_improvements ? 1 : 0);
@@ -651,6 +654,7 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "rx_noise_weight = %s\n", cfg->rx_noise_weight ? "true" : "false");
     fprintf(f, "rx_blanker = %g\n", (double)cfg->rx_blanker);
     fprintf(f, "rx_notch = %s\n", cfg->rx_notch ? "true" : "false");
+    fprintf(f, "rx_bandstop = %s\n", cfg->rx_bandstop ? "true" : "false");
     fprintf(f, "rx_early_stop = %s\n", cfg->rx_early_stop ? "true" : "false");
     fprintf(f, "rx_decision_directed = %s\n", cfg->rx_decision_directed ? "true" : "false");
     fprintf(f, "rx_improvements = %s\n", cfg->rx_improvements ? "true" : "false");

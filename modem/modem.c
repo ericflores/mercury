@@ -44,6 +44,7 @@
 #include "channel_busy.h"
 #include "rx_blanker.h"
 #include "rx_notch.h"
+#include "rx_bandstop.h"
 #include "tx_pacing.h"
 #include "freedv_api.h"
 #include "modem_freedv.h"
@@ -218,6 +219,35 @@ static bool rx_notch_setting(void)
     if (e && *e)
         return e[0] == '1';
     return atomic_load(&g_rx_notch) || modem_freedv_rx_all();
+}
+
+/* Band-stop for a narrow keyed foreign signal inside a wide mode's passband
+ * (docs/improvements/30-spectrum-sharing.md, phase 1): off by default.  Read
+ * once, when the receive thread starts; MERCURY_BANDSTOP=1 overrides the ini
+ * value (any other value switches it off). */
+static _Atomic bool g_rx_bandstop = false;
+
+void modem_set_rx_bandstop(bool on)
+{
+    atomic_store(&g_rx_bandstop, on);
+}
+
+static bool rx_bandstop_setting(void)
+{
+    const char *e = getenv("MERCURY_BANDSTOP");
+    if (e && *e)
+        return e[0] == '1';
+    return atomic_load(&g_rx_bandstop);
+}
+
+/* The modes whose payload decoder gets the band-stopped audio: the three
+ * that span 1.7 kHz, where a narrow foreign signal takes a minority of the
+ * carriers.  The narrower modes would lose most of their signal to the cut
+ * (proposal 16 moves them instead).  Worker modes hold FREEDV_MODE_* for
+ * OFDM and MERCURY_MODE_MFSK* for MFSK, so the latter never match. */
+static bool bandstop_wide_mode(int mode)
+{
+    return mode == FREEDV_MODE_DATAC1 || mode == FREEDV_MODE_DATAC17 || mode == FREEDV_MODE_QAM16C2;
 }
 
 static float rx_blanker_setting(void)
@@ -2324,7 +2354,8 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
                                      const int16_t *samples, int sample_count,
                                      bool arq_policy_ready,
                                      rx_metrics_accum_t *metrics,
-                                     bool monitor);
+                                     bool monitor,
+                                     _Atomic bool *synced_out);
 
 /* --- Parallel decode: one worker per plane ------------------------------
  *
@@ -2367,6 +2398,11 @@ typedef struct {
      * (flush_req alone leaves that in the codec, and the rest of the frame
      * still completes it).  Set together with flush_req. */
     _Atomic bool        unsync_req;
+    /* The decoder has a sync (trial or full) as of its last decode step: a
+     * burst may be in progress.  Written by this worker, read by the receive
+     * thread, which uses it to hold the band-stop's filter still during a
+     * burst and to keep narrow Mercury signals out of its statistics. */
+    _Atomic bool        synced;
     /* Metrics this plane observed since the dispatcher last drained them.
      * Merged with max() exactly as the single-threaded path did -- an unsynced
      * decoder reports a low estimate, so max() naturally reports whichever
@@ -2505,6 +2541,7 @@ static void *rx_worker_thread(void *arg)
             }
             clear_buffer(w->ring);
             w->state.demod_count = 0;   /* owned by this thread */
+            atomic_store(&w->synced, false);
             atomic_store(&w->flush_req, false);
         }
 
@@ -2591,7 +2628,7 @@ static void *rx_worker_thread(void *arg)
         rx_metrics_accum_t m = {0};
         rx_decoder_consume_chunk(&w->state, buf, want,
                                  atomic_load(&w->policy_ready),
-                                 &m, w->monitor);
+                                 &m, w->monitor, &w->synced);
         rx_worker_publish_metrics(w, &m);
     }
 
@@ -2605,7 +2642,8 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
                                      int sample_count,
                                      bool arq_policy_ready,
                                      rx_metrics_accum_t *metrics,
-                                     bool monitor)
+                                     bool monitor,
+                                     _Atomic bool *synced_out)
 {
     int guard = 0;
 
@@ -2684,6 +2722,8 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
             be->get_stats(ctx, &sync, &snr_est);
             pthread_mutex_unlock(ilock);
             rx_metrics_update(metrics, sync, snr_est, rx_status, false);
+            if (synced_out)
+                atomic_store(synced_out, sync != 0);
             if (fed >= sample_count)
                 break;
             continue;
@@ -2732,6 +2772,8 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
                                             : (uint16_t)(int)(snr_est * 10.0f + 1000.0f)));
 
         rx_metrics_update(metrics, sync, snr_est, rx_status, nbytes_out > 0);
+        if (synced_out)
+            atomic_store(synced_out, sync != 0);
 
         if (nbytes_out > 0)
         {
@@ -3132,6 +3174,16 @@ void *rx_thread(void *g_modem)
     rx_notch_init(&notch, rx_notch_setting(), 8000);
     if (notch.on)
         HLOGI("modem-rx", "carrier notch on");
+    /* The band-stop (docs/improvements/30-spectrum-sharing.md, phase 1): off,
+     * it is never called and every plane gets the audio exactly as before.
+     * On, its detector sees the audio as captured and only the payload plane
+     * of a wide mode gets the cut audio (below).  Static: 31 kB. */
+    static rx_bandstop_t bandstop;
+    int16_t *bandstop_out = NULL;
+    uint64_t bandstop_changed_seen = 0;
+    rx_bandstop_init(&bandstop, rx_bandstop_setting(), 8000);
+    if (bandstop.on)
+        HLOGI("modem-rx", "band-stop on");
     int capture_cap = 0;
     /* One worker per plane.  rx_thread keeps ownership of reading
      * capture_buffer, the flush policy and the spectrum/busy work; the workers
@@ -3469,6 +3521,18 @@ void *rx_thread(void *g_modem)
                 capture_i16 = NULL;
                 break;
             }
+            int16_t *new_bs = bandstop.on ? (int16_t *)realloc(bandstop_out, sizeof(int16_t) * (size_t)chunk_samples)
+                                          : bandstop_out;
+            if (bandstop.on && !new_bs)
+            {
+                HLOGE("modem-rx", "Failed to allocate the band-stop buffer");
+                free(new_i32);
+                free(new_i16);
+                capture_i32 = NULL;
+                capture_i16 = NULL;
+                break;
+            }
+            bandstop_out = new_bs;
             capture_i32 = new_i32;
             capture_i16 = new_i16;
             capture_cap = chunk_samples;
@@ -3539,6 +3603,44 @@ void *rx_thread(void *g_modem)
             }
         }
 
+        /* The band-stop, after the notch and the blanker and before the tee.
+         * The detector gets the audio as it is now.  own_narrow tells it a
+         * narrow Mercury mode is in sync (the control plane always is one; the
+         * payload plane when its mode is not wide; the call listeners decode
+         * the MFSK floor): their spectra stay out of its statistics.  Our own
+         * transmissions never get here, the receive thread is not fed while
+         * keyed.
+         *
+         * The filter runs on every chunk, whatever the payload mode, so its
+         * history is always the last 400 samples; only a wide mode's payload
+         * ring is given its output.  A change of the payload mode to a wide one
+         * moves that ring's stream by the filter's 25 ms delay once, between
+         * bursts (the mode changes between rounds, and the ring is flushed). */
+        const int16_t *pay_audio = capture_i16;
+        if (bandstop.on)
+        {
+            bool own_narrow = atomic_load(&w_ctrl.synced) ||
+                              atomic_load(&w_listen.synced) || atomic_load(&w_listen_alt.synced) ||
+                              (atomic_load(&w_pay.synced) && !bandstop_wide_mode(atomic_load(&w_pay.mode)));
+            rx_bandstop_analyse(&bandstop, capture_i16, chunk_samples, own_narrow);
+            rx_bandstop_filter(&bandstop, capture_i16, bandstop_out, chunk_samples,
+                               !atomic_load(&w_pay.synced));
+            if (bandstop_wide_mode(atomic_load(&w_pay.mode)))
+                pay_audio = bandstop_out;
+            if (bandstop.changed != bandstop_changed_seen)
+            {
+                float lo[RX_BANDSTOP_MAX], hi[RX_BANDSTOP_MAX];
+                int nb = rx_bandstop_active(&bandstop, lo, hi, RX_BANDSTOP_MAX);
+                char msg[96] = "none";
+                int off = 0;
+                for (int q = 0; q < nb && off < (int)sizeof(msg) - 24; q++)
+                    off += snprintf(msg + off, sizeof(msg) - (size_t)off, "%s%.0f-%.0f Hz", q ? ", " : "",
+                                    (double)lo[q], (double)hi[q]);
+                HLOGI("modem-rx", "band-stop: %s", msg);
+                bandstop_changed_seen = bandstop.changed;
+            }
+        }
+
         /* Tee the chunk to both planes.  A worker that has fallen behind
          * overflows its own ring: drop there and log, never block the
          * dispatcher (that would let a slow payload decoder starve control,
@@ -3562,7 +3664,7 @@ void *rx_thread(void *g_modem)
                           atomic_load(&tee[t]->mode), d);
                 continue;
             }
-            write_buffer(tee[t]->ring, (uint8_t *)capture_i16, tee_bytes);
+            write_buffer(tee[t]->ring, (uint8_t *)(tee[t] == &w_pay ? pay_audio : capture_i16), tee_bytes);
         }
 
         /* Tee the same chunk to the monitor decoders (one per mode). */
@@ -3916,6 +4018,7 @@ void *rx_thread(void *g_modem)
 
     free(capture_i32);
     free(capture_i16);
+    free(bandstop_out);
     mfsk_pattern_window_free(&pat_win);
 
     pthread_mutex_lock(&g_spectrum_lock);

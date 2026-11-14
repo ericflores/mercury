@@ -237,7 +237,7 @@ static bool rx_bandstop_setting(void)
     const char *e = getenv("MERCURY_BANDSTOP");
     if (e && *e)
         return e[0] == '1';
-    return atomic_load(&g_rx_bandstop);
+    return atomic_load(&g_rx_bandstop) || modem_freedv_rx_all();
 }
 
 /* The modes whose payload decoder gets the band-stopped audio: the three

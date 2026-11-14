@@ -76,10 +76,6 @@
  *                      the detector had engaged by the burst ("bd engaged")
  *               es     early termination of LDPC decodes that are going
  *                      nowhere (proposal 23), on every attempt of the variant
- *               dd     decision-directed channel estimation as the last
- *                      attempt (proposal 20): the best failed attempt's soft
- *                      bits become channel references for one more estimate
- *                      and decode, up to two rounds
  *             e.g. stock,t4f5,t4f5+cp4,t4f5+cp20,pt,t4f3+cp4+pt
  *   tone      an unmodulated carrier at tone_hz, tone_db relative to the
  *             burst's total power
@@ -151,7 +147,7 @@ static bench_rng rng = {1357911131517ULL};
 static double gauss(void) { return bench_rng_gauss(&rng); }
 static double zero_noise(void *ctx) { (void)ctx; return 0.0; }
 
-typedef struct { int chanest; int cp; int pt; int nw; int notch; int bp; int bs; int bd; int es; int dd; float blank; char name[64]; } variant_t;
+typedef struct { int chanest; int cp; int pt; int nw; int notch; int bp; int bs; int bd; int es; float blank; char name[64]; } variant_t;
 
 /* Parse one variant: '+'-joined exact tokens.  0 on success. */
 static int parse_variant(const char *s, variant_t *v) {
@@ -170,7 +166,6 @@ static int parse_variant(const char *s, variant_t *v) {
   v->bs = 0;
   v->bd = 0;
   v->es = 0;
-  v->dd = 0;
   char *save = NULL;
   for (char *t = strtok_r(tmp, "+", &save); t; t = strtok_r(NULL, "+", &save)) {
     int est = -1;
@@ -187,7 +182,6 @@ static int parse_variant(const char *s, variant_t *v) {
     else if (!strcmp(t, "bs")) { v->bs = 1; continue; }
     else if (!strcmp(t, "bd")) { v->bd = 1; continue; }
     else if (!strcmp(t, "es")) { v->es = 1; continue; }
-    else if (!strcmp(t, "dd")) { v->dd = 1; continue; }
     else if (!strcmp(t, "t4")) est = OFDM_CHANEST_T4;
     else if (!strcmp(t, "t4f3")) est = OFDM_CHANEST_T4F3;
     else if (!strcmp(t, "t4f5")) est = OFDM_CHANEST_T4F5;
@@ -213,10 +207,10 @@ static int parse_variant(const char *s, variant_t *v) {
       v->cp = (int)n;
       continue;
     }
-    fprintf(stderr, "unknown variant token '%s' in '%s': stock, t4, t4f3, t4f5, cpN, pt, nw, bK, nt, bp, bs, bd, es, dd\n", t, s);
+    fprintf(stderr, "unknown variant token '%s' in '%s': stock, t4, t4f3, t4f5, cpN, pt, nw, bK, nt, bp, bs, bd, es\n", t, s);
     return -1;
   }
-  if (have_stock && (have_est || have_cp || have_pt || v->nw || v->blank > 0.0f || v->notch || v->bp || v->bs || v->bd || v->es || v->dd)) {
+  if (have_stock && (have_est || have_cp || have_pt || v->nw || v->blank > 0.0f || v->notch || v->bp || v->bs || v->bd || v->es)) {
     fprintf(stderr, "variant '%s': 'stock' cannot be combined\n", s);
     return -1;
   }
@@ -343,7 +337,6 @@ int main(int argc, char **argv) {
     freedv_set_profile_track(rx[k], v[k].pt);
     freedv_set_noise_weight(rx[k], v[k].nw);
     freedv_set_ldpc_early_stop(rx[k], v[k].es);
-    freedv_set_decision_directed(rx[k], v[k].dd);
     if (freedv_get_profile_track(rx[k]) != v[k].pt) {
       fprintf(stderr, "variant '%s': %s has too few carriers for profile tracking\n", v[k].name, argv[1]);
       return 1;

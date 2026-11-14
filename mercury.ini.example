@@ -279,20 +279,9 @@ rx_bandstop = false
 ; decoder.  MERCURY_RX_EARLY_STOP=1 overrides it.
 rx_early_stop = false
 
-; One more decode attempt for OFDM frames that every other attempt failed
-; (issue #20).  The receiver's channel estimate rests on 2 pilot symbols per
-; carrier and frame; here the decoder's own belief about the 4 data symbols
-; between them, weighted by how sure it is of each, is added to the pilots,
-; the channel is estimated again and the frame decoded again, up to twice.
-; Receiver only: it works with any peer.  true or false (default false).
-; Bench-measured only (docs/DECISION-DIRECTED-FINDINGS.md); not yet tried on
-; the air.  Costs up to two more LDPC decodes on a frame that failed.
-; MERCURY_DD=1 overrides it.
-rx_decision_directed = false
-
 ; For a trial: every receiver-only improvement above on at once, at its
 ; recommended setting (rx_chanest auto, rx_cp_recycle 4, rx_profile_track,
-; rx_noise_weight, rx_decision_directed, rx_notch, rx_bandstop, rx_blanker 8,
+; rx_noise_weight, rx_notch, rx_bandstop, rx_blanker 8,
 ; rx_early_stop).  All of them are receiver-side: the station works with any
 ; peer, and nothing it transmits changes.  Each key above can still switch
 ; its feature on without this one, and a feature's environment variable set

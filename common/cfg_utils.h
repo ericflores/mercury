@@ -81,7 +81,6 @@
 #define CFG_KEY_RX_IMPROVEMENTS     "audio:rx_improvements"
 #define CFG_KEY_CHANSTATS           "main:chanstats"
 #define CFG_KEY_RX_EARLY_STOP       "audio:rx_early_stop"
-#define CFG_KEY_RX_DECISION_DIRECTED "audio:rx_decision_directed"
 #define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
 #define CFG_KEY_TNC_BUFFER_REPORT_MS "tnc:buffer_report_ms"
@@ -192,10 +191,6 @@ typedef struct {
                                     * false (default) off. */
     bool     chanstats;             /* One telemetry line in the timing log per
                                     * OFDM packet received (issue #10).
-                                    * false (default) off. */
-    bool     rx_decision_directed;  /* Last decode attempt from a channel
-                                    * estimate that also uses the decoder's
-                                    * belief about the data (issue #20).
                                     * false (default) off. */
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (issue #23).  false (default)

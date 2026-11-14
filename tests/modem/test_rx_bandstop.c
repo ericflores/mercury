@@ -226,6 +226,51 @@ static void test_ft8_found(void)
     check_fsk(1200.0, 6.25, 44.0, 10.0, 5.0, 1178.0, 1222.0, 1000.0, 1400.0);
 }
 
+/* Two foreign signals at once get two stretches, and the filter cuts both. */
+static void test_two_signals_two_stretches(void)
+{
+    enum { N = 20 * FS };
+    static int16_t x[N], y[N];
+    double sigma = 1000.0;
+    for (int i = 0; i < N; i++) x[i] = clip16(sigma * gauss());
+    add_fsk(x, N, 1000.0, 45.45, 170.0, fsk_amp(sigma, 20.0), NULL);
+    add_fsk(x, N, 2100.0, 6.25, 44.0, fsk_amp(sigma, 20.0), NULL);
+    rx_bandstop_init(&g, true, FS);
+    analyse(x, N, false);
+    float lo[RX_BANDSTOP_MAX], hi[RX_BANDSTOP_MAX];
+    int na = rx_bandstop_active(&g, lo, hi, RX_BANDSTOP_MAX);
+    printf("    two signals: %d stretches", na);
+    for (int i = 0; i < na; i++) printf(" %.1f-%.1f", (double)lo[i], (double)hi[i]);
+    printf("\n");
+    TEST_ASSERT_EQUAL_INT(2, na);
+    TEST_ASSERT_TRUE(lo[0] <= 915.0 && hi[0] >= 1085.0 && lo[1] <= 2078.0 && hi[1] >= 2122.0);
+    /* the cut audio: both gone */
+    for (int pos = 0; pos < N; pos += 160) rx_bandstop_filter(&g, x + pos, y + pos, 160, true);
+    double in_b = tone_amp(x, N - 2 * FS, N, 1000.0 - 85.0), out_b = tone_amp(y, N - 2 * FS, N, 1000.0 - 85.0);
+    printf("    RTTY-like tone: %.1f dB down\n", 20.0 * log10(in_b / (out_b + 1e-9)));
+    TEST_ASSERT_TRUE(out_b < in_b * 0.01);
+}
+
+/* A stretch that moves by a band is followed, not released and found again. */
+static void test_a_moving_stretch_is_followed(void)
+{
+    enum { N = 40 * FS };
+    static int16_t x[N];
+    double sigma = 1000.0;
+    for (int i = 0; i < N; i++) x[i] = clip16(sigma * gauss());
+    add_fsk(x, 20 * FS, 2100.0, 45.45, 170.0, fsk_amp(sigma, 20.0), NULL);
+    add_fsk(x + 20 * FS, 20 * FS, 2160.0, 45.45, 170.0, fsk_amp(sigma, 20.0), NULL);
+    rx_bandstop_init(&g, true, FS);
+    analyse(x, N, false);
+    float lo[RX_BANDSTOP_MAX], hi[RX_BANDSTOP_MAX];
+    int na = rx_bandstop_active(&g, lo, hi, RX_BANDSTOP_MAX);
+    printf("    moved by 60 Hz: %d stretch(es) %.1f-%.1f, %llu engaged, %llu released\n", na, na ? (double)lo[0] : 0.0,
+           na ? (double)hi[0] : 0.0, (unsigned long long)g.engaged, (unsigned long long)g.released);
+    TEST_ASSERT_EQUAL_INT(1, na);
+    TEST_ASSERT_TRUE(lo[0] <= 2075.0 && hi[0] >= 2245.0);
+    TEST_ASSERT_EQUAL_UINT64(1, g.engaged);
+}
+
 /* ---- 5: Mercury's own signals ---- */
 
 enum { TRAIN_S = 120, TRAIN_N = TRAIN_S * FS };
@@ -421,22 +466,42 @@ static void test_mfsk_floor_never_engages(void)
 
 static void test_selective_fading_never_engages(void)
 {
-    const char *presets[] = { "ccir-good", "itur-mdv" };
-    for (int p = 0; p < 2; p++) {
-        int n = fill_bursts(FREEDV_MODE_DATAC1, 100.0, 1.0, 12000.0);
-        chanutil_t *ch = chanutil_open(chanutil_preset_from_name(presets[p]), -200.0f, 4321u);
-        TEST_ASSERT_NOT_NULL(ch);
-        float snr = 0.0f;
-        chanutil_run(ch, train, n, &snr);
-        chanutil_close(ch);
-        /* the fade, then white noise at +20 dB of what is left */
-        double ps = 0.0;
-        for (int i = 0; i < n; i++) ps += (double)train[i] * train[i];
-        ps /= n;
-        double sigma = sqrt(ps / (pow(10.0, 2.0) * (3000.0 / (FS / 2.0))));
-        for (int i = 0; i < n; i++) train[i] = clip16(train[i] + sigma * gauss());
+    const char *presets[] = { "ccir-good", "itur-mdv", "ccir-poor" };
+    const double snrs[] = { 20.0, 12.0 };
+    for (int p = 0; p < 3; p++)
+        for (int q = 0; q < 2; q++) {
+            int n = fill_bursts(FREEDV_MODE_DATAC1, 100.0, 1.0, 12000.0);
+            chanutil_t *ch = chanutil_open(chanutil_preset_from_name(presets[p]), -200.0f, 4321u + (unsigned)p);
+            TEST_ASSERT_NOT_NULL(ch);
+            float snr = 0.0f;
+            chanutil_run(ch, train, n, &snr);
+            chanutil_close(ch);
+            /* the fade, then white noise at snrs[q] dB of what is left */
+            double ps = 0.0;
+            for (int i = 0; i < n; i++) ps += (double)train[i] * train[i];
+            ps /= n;
+            double sigma = sqrt(ps / (pow(10.0, snrs[q] / 10.0) * (3000.0 / (FS / 2.0))));
+            for (int i = 0; i < n; i++) train[i] = clip16(train[i] + sigma * gauss());
+            memset(flag, 1, sizeof(flag));
+            check_own(presets[p], n, false, snrs[q]);
+        }
+}
+
+/* A static echo (no Doppler: a notch that stays where it is) splits a wide
+ * mode's band into pieces; they must not be taken for narrow signals. */
+static void test_static_echo_never_engages(void)
+{
+    const int delays[] = { 24, 56 };   /* 3 ms and 7 ms */
+    for (int d = 0; d < 2; d++) {
+        int n = fill_bursts(FREEDV_MODE_DATAC1, 100.0, 1.0, 6000.0);
+        static int16_t y[TRAIN_N];
+        for (int i = 0; i < n; i++) y[i] = clip16(train[i] + 0.95 * (i >= delays[d] ? train[i - delays[d]] : 0));
+        memcpy(train, y, sizeof(int16_t) * (size_t)n);
         memset(flag, 1, sizeof(flag));
-        check_own(presets[p], n, false, 20.0);
+        add_noise_snr3k(n, 20.0);
+        char name[40];
+        snprintf(name, sizeof(name), "DATAC1 with a %d ms echo", delays[d] / 8);
+        check_own(name, n, false, 20.0);
     }
 }
 
@@ -498,6 +563,9 @@ static void test_filter_depth_ripple_and_switching(void)
 
 int main(void)
 {
+    /* RX_BANDSTOP_TEST_SEED=n: another realisation of every signal, to see
+     * how much of a pass is luck (the default seed is what CI runs). */
+    if (getenv("RX_BANDSTOP_TEST_SEED")) rng_s ^= 0x9E3779B97F4A7C15ULL * (uint64_t)atoll(getenv("RX_BANDSTOP_TEST_SEED"));
     UNITY_BEGIN();
     RUN_TEST(test_off_is_passthrough);
     RUN_TEST(test_noise_alone_never_engages);
@@ -505,12 +573,15 @@ int main(void)
     RUN_TEST(test_rtty_at_0db_reported);
     RUN_TEST(test_ft8_found);
     RUN_TEST(test_found_at_other_places);
+    RUN_TEST(test_two_signals_two_stretches);
+    RUN_TEST(test_a_moving_stretch_is_followed);
     RUN_TEST(test_wide_modes_never_engage);
     RUN_TEST(test_narrow_modes_never_engage_with_the_gate);
     RUN_TEST(test_narrow_modes_without_the_gate_reported);
     RUN_TEST(test_datac16_polls_at_10_percent_duty);
     RUN_TEST(test_mfsk_floor_never_engages);
     RUN_TEST(test_selective_fading_never_engages);
+    RUN_TEST(test_static_echo_never_engages);
     RUN_TEST(test_filter_depth_ripple_and_switching);
     return UNITY_END();
 }

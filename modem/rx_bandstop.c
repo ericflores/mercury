@@ -7,24 +7,38 @@
  *  - a Hann-windowed 1024-point spectrum every 64 ms, its power summed in 38
  *    bands of 62.5 Hz (8 bins; the carrier spacing of the wide modes) over
  *    312.5 to 2687.5 Hz;
- *  - per band, the LOWER QUARTILE of its power over the last 160 accepted
- *    spectra (10 s).  The peer's bursts leave gaps, and inside a gap only
- *    noise and other people's signals are there, so a band's quiet moments
- *    are what is in it when the peer is not.  A keyed signal that is on
- *    75 % of the time or more shows in it; a Mercury burst train does not;
- *  - the reference R is the median of those 38 lower quartiles.  A wide
- *    Mercury mode is flat across the passband and makes up the median;
- *    frequency-selective fading of two paths gives peaks of at most about
- *    6 dB over it, so a band that stands 10 dB over R is out of its reach.
- *    Narrow Mercury modes are not flat, so they are kept out another way:
- *    spectra that arrive while one is in sync are not counted at all
- *    (own_narrow);
- *  - candidate bands are those over R + RX_BS_ON_DB; contiguous ones make a
- *    stretch, kept when it is 1 to 8 bands wide (wider is a signal that the
- *    cut would not pay for).  A stretch engages after 6 consecutive
- *    evaluations (3 s) as a candidate and is released after 20 (10 s)
- *    without it.  Never more than two engaged, never more than a third of
- *    300 to 2700 Hz cut in all (margins included).
+ *  - detection: for each window of 4 adjacent bands the strongest band's
+ *    power per spectrum, and of that its LOWER QUARTILE over the ring.  The
+ *    peer's bursts leave gaps, and inside a gap only noise and other
+ *    people's signals are there, so a window's quiet moments are what is in
+ *    it when the peer is not.  Windows, not single bands: a keyed 2-FSK
+ *    signal sits in one tone band or the other at any moment, so each band
+ *    is on about half the time and its lower quartile is noise (measured: an
+ *    FT8-like signal found after 10 s and in one band of two, an RTTY-like
+ *    one as two stretches); a window spanning both tones is always on;
+ *  - the reference is the LOWER QUARTILE of that statistic over the windows
+ *    (the written design had the median).  A flat wide signal cannot make a
+ *    stretch of itself: it lifts every band it covers together and the
+ *    stretch it would make is wider than 8 bands, which is refused.  Frequency-
+ *    selective fading of two paths gives peaks of at most about 6 dB over a
+ *    flat signal, so a window 10 dB over the reference is out of its reach.
+ *    The median was not robust to a wide signal that covers about half of the
+ *    38 bands (the 16-band MFSK floor, with skirts): the reference then sat
+ *    inside the signal, its bands flickered across the threshold from one
+ *    evaluation to the next, and 2 of 8 seeds of a 2-minute back-to-back
+ *    train engaged a 7-band stretch; with the lower quartile 0 of 16.  Narrow
+ *    Mercury modes are not flat, so they are kept out another way: spectra
+ *    that arrive while one is in sync are not counted at all (own_narrow);
+ *  - localisation: inside the contiguous run of windows found, the bands one
+ *    by one whose UPPER quartile stands 10 dB over the median band's upper
+ *    quartile (a keyed band is on half the time or more), grown outwards for
+ *    as long as bands stay on.  1 to 8 bands is a stretch; wider is refused
+ *    (the cut would not pay, and the 13-band MFSK floor lit only its middle
+ *    windows).  What is cut is the bands within 20 dB of the peak band;
+ *  - a stretch engages after 6 consecutive evaluations (3 s of accepted
+ *    audio, evaluated from 32 spectra on) as a candidate and is released
+ *    after 20 (10 s) without it.  Never more than two engaged, never more
+ *    than a third of 300 to 2700 Hz cut in all (margins included).
  *
  * Cut: a 401-tap Hamming-windowed sinc, delta minus band-pass, over the
  * stretch plus one band (62.5 Hz) each side, the same construction as the
@@ -45,6 +59,8 @@
 #include <string.h>
 
 #define RX_BS_ON_DB      10.0f   /* band over the reference to be a candidate  */
+#define RX_BS_CUT_REL_DB 20.0f   /* cut only bands this close to the peak band */
+#define RX_BS_REF_DIV    4       /* the reference is the lower quartile over the bands */
 #define RX_BS_BAND_HZ    62.5
 #define RX_BS_F0_HZ      312.5
 #define RX_BS_BINS       8       /* bins per band                              */
@@ -145,12 +161,14 @@ static void quartiles(const float *v, int n, float *lq, float *uq)
     *uq = s[(3 * n) / 4];
 }
 
-static float median_of(const float *v, int n)
+/* The reference level: a low percentile of the bands' statistic, RX_BS_REF_DIV
+ * as in n / RX_BS_REF_DIV (2 is the median). */
+static float reference_of(const float *v, int n)
 {
     float s[RX_BANDSTOP_NBANDS];
     memcpy(s, v, sizeof(float) * (size_t)n);
     qsort(s, (size_t)n, sizeof(float), cmp_float);
-    return s[n / 2];
+    return s[n / RX_BS_REF_DIV];
 }
 
 static void track_remove(rx_bandstop_t *b, rx_bandstop_track_t *t)
@@ -186,7 +204,7 @@ static void evaluate(rx_bandstop_t *b)
         }
         quartiles(v, n, &wl[w], &dummy);
     }
-    float ref = median_of(wl, nw);
+    float ref = reference_of(wl, nw);
     float thr = ref * powf(10.0f, RX_BS_ON_DB / 10.0f);
 
     /* Localisation: inside what was found, the bands that are on for half the
@@ -194,7 +212,7 @@ static void evaluate(rx_bandstop_t *b)
      * taken on the bands one by one).  A steady carrier is then one band, not
      * the four windows it lit. */
     for (int k = 0; k < RX_BANDSTOP_NBANDS; k++) quartiles(b->pw[k], n, &lq[k], &uq[k]);
-    float refu = median_of(uq, RX_BANDSTOP_NBANDS);
+    float refu = reference_of(uq, RX_BANDSTOP_NBANDS);
     float thru = refu * powf(10.0f, RX_BS_ON_DB / 10.0f);
 
     int clo[RX_BANDSTOP_NBANDS], chi[RX_BANDSTOP_NBANDS], nc = 0;
@@ -209,10 +227,34 @@ static void evaluate(rx_bandstop_t *b)
          * wider than the limit is not a narrow one whose middle was found
          * (the MFSK floor, 13 bands, lit only its 7 middle windows once) */
         if (lo >= 0) {
-            while (lo > 0 && uq[lo - 1] > thru) lo--;
-            while (hi < RX_BANDSTOP_NBANDS - 1 && uq[hi + 1] > thru) hi++;
+            /* a band that dips between two that are on is bridged: the floor's
+             * extent flickered between 15 bands and 7 from one evaluation to
+             * the next, and 5 of the 7-band ones in a row engaged it */
+            for (;;) {
+                if (lo > 0 && uq[lo - 1] > thru) lo--;
+                else if (lo > 1 && uq[lo - 2] > thru) lo -= 2;
+                else break;
+            }
+            for (;;) {
+                if (hi < RX_BANDSTOP_NBANDS - 1 && uq[hi + 1] > thru) hi++;
+                else if (hi < RX_BANDSTOP_NBANDS - 2 && uq[hi + 2] > thru) hi += 2;
+                else break;
+            }
         }
         if (lo >= 0 && hi - lo + 1 >= RX_BS_MIN_WIDTH && hi - lo + 1 <= RX_BS_MAX_WIDTH) {
+            /* What is cut is narrower than what was found when the signal is
+             * strong: only the bands within RX_BS_CUT_REL_DB of its peak band.
+             * The skirts of a keyed signal 20 dB over the burst reach 8 bands at
+             * the 10 dB threshold, and a 625 Hz cut costs more than the skirt
+             * does (DATAC1 at +5 dB, RTTY-like 20 dB over the burst: 1500 Hz,
+             * cut at 10 dB 2 of 20 delivered, within 15 dB 18, 20 dB 18, 25 dB
+             * 16, 30 dB 2) */
+            float pk = 0.0f;
+            for (int k = lo; k <= hi; k++) if (uq[k] > pk) pk = uq[k];
+            float tl = pk * powf(10.0f, -RX_BS_CUT_REL_DB / 10.0f);
+            if (tl < thru) tl = thru;
+            while (uq[lo] <= tl) lo++;
+            while (uq[hi] <= tl) hi--;
             clo[nc] = lo;
             chi[nc] = hi;
             nc++;

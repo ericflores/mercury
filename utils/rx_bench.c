@@ -386,6 +386,7 @@ int main(int argc, char **argv) {
 
   for (double x = lo; x <= hi + 1e-6; x += step) {
     int acq[16] = {0}, del[16] = {0}, eng[16] = {0}, uni = 0, any_bd = 0;
+    double bd_lo[16] = {0}, bd_hi[16] = {0};
     double cpu[16] = {0};
     double meas_sum = 0.0;
     chanutil_t *ch = chan != CHAN_AWGN ? chanutil_open(chan, (float)x, 1234u) : NULL;
@@ -582,7 +583,11 @@ int main(int argc, char **argv) {
           }
           for (int i = 0; i < nbd; i += 160) rx_bandstop_analyse(&bdet, (const int16_t *)bdpre + i, 160, 0);
           for (int i = 0; i < nbd; i += 160) rx_bandstop_filter(&bdet, (const int16_t *)bdpre + i, (int16_t *)bdscratch + i, 160, 0);
-          if (rx_bandstop_active(&bdet, NULL, NULL, 0)) { eng[k]++; any_bd = 1; }
+          {
+            float blo[RX_BANDSTOP_MAX], bhi[RX_BANDSTOP_MAX];
+            int nb = rx_bandstop_active(&bdet, blo, bhi, RX_BANDSTOP_MAX);
+            if (nb) { eng[k]++; any_bd = 1; bd_lo[k] += blo[0]; bd_hi[k] += bhi[nb > RX_BANDSTOP_MAX ? RX_BANDSTOP_MAX - 1 : nb - 1]; }
+          }
           rx_bandstop_filter(&bdet, (const int16_t *)wbuf, (int16_t *)wbuf, ntot, 1);
         }
         clock_t c0 = clock();
@@ -603,7 +608,10 @@ int main(int argc, char **argv) {
     if (any_bd) {
       printf("   bd engaged");
       for (int k = 0; k < nv; k++)
-        if (v[k].bd) printf(" %s %d/%d", v[k].name, eng[k], trials);
+        if (v[k].bd) {
+          printf(" %s %d/%d", v[k].name, eng[k], trials);
+          if (eng[k]) printf(" (mean stretch %.0f-%.0f Hz)", bd_lo[k] / eng[k], bd_hi[k] / eng[k]);
+        }
     }
     if (getenv("RX_BENCH_TIME")) {
       /* CPU seconds per trial spent in each variant's receiver */

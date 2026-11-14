@@ -27,6 +27,11 @@
  *                            before the blanker
  *               nt           the automatic carrier notch over the audio,
  *                            before the blanker (proposal 07)
+ *               bd           the band-stop for a narrow keyed foreign signal
+ *                            (modem/rx_bandstop.c, proposal 30) over the
+ *                            whole recording, after the blanker; ungated
+ *                            (mercury keeps its own narrow signals out of the
+ *                            detector, a recording cannot say when they were)
  *               es           early termination of LDPC decodes that are
  *                            going nowhere (proposal 23)
  *               dd           decision-directed channel estimation as the
@@ -69,6 +74,7 @@
 #include "codec2_ofdm.h"
 #include "rx_blanker.h"
 #include "rx_notch.h"
+#include "rx_bandstop.h"
 
 #define FS 8000
 #define MAX_VARIANTS 8
@@ -84,6 +90,7 @@ typedef struct {
   int nw;
   float blank;
   int notch;
+  int bd;
   int es;
   int dd;
   char name[64];
@@ -114,6 +121,7 @@ static int parse_variant(const char *s, variant_t *v) {
   v->nw = 0;
   v->blank = 0.0f;
   v->notch = 0;
+  v->bd = 0;
   v->es = 0;
   v->dd = 0;
   char *save = NULL;
@@ -123,6 +131,7 @@ static int parse_variant(const char *s, variant_t *v) {
     if (!strcmp(t, "pt")) { v->pt = 1; continue; }
     if (!strcmp(t, "nw")) { v->nw = 1; continue; }
     if (!strcmp(t, "nt")) { v->notch = 1; continue; }
+    if (!strcmp(t, "bd")) { v->bd = 1; continue; }
     if (!strcmp(t, "es")) { v->es = 1; continue; }
     if (!strcmp(t, "dd")) { v->dd = 1; continue; }
     if (t[0] == 'b' && t[1] >= '0' && t[1] <= '9') {
@@ -149,7 +158,7 @@ static int parse_variant(const char *s, variant_t *v) {
       v->cp = (int)n;
       continue;
     }
-    fprintf(stderr, "unknown variant token '%s' in '%s': stock, auto, t4, t4f3, t4f5, cpN, pt, nw, bK, nt, es, dd\n", t, s);
+    fprintf(stderr, "unknown variant token '%s' in '%s': stock, auto, t4, t4f3, t4f5, cpN, pt, nw, bK, nt, bd, es, dd\n", t, s);
     return -1;
   }
   return 0;
@@ -290,7 +299,7 @@ int main(int argc, char **argv) {
   short *sv[MAX_VARIANTS];
   for (int k = 0; k < nv; k++) {
     sv[k] = s;
-    if (v[k].blank > 0.0f || v[k].notch) {
+    if (v[k].blank > 0.0f || v[k].notch || v[k].bd) {
       sv[k] = malloc(sizeof(short) * (size_t)(n > 0 ? n : 1));
       if (!sv[k]) { fprintf(stderr, "out of memory\n"); return 1; }
       memcpy(sv[k], s, sizeof(short) * (size_t)n);
@@ -301,6 +310,24 @@ int main(int argc, char **argv) {
       rx_notch_process(&nt, sv[k], (int)n);
       printf("variant %s: the notch engaged %llu times, released %llu\n", v[k].name,
              (unsigned long long)nt.engaged, (unsigned long long)nt.released);
+    }
+    if (v[k].bd) {
+      /* the band-stop (modem/rx_bandstop.c) as mercury runs it for a wide
+       * mode's payload decoder, over the whole recording: the detector sees
+       * the audio as it is, the filter may switch at every chunk (offline
+       * there is no burst to protect) and the output is 25 ms late while a
+       * stretch is cut.  NOT gated: mercury keeps a narrow Mercury mode
+       * that is in sync out of the detector's statistics (own_narrow); here
+       * every sample counts, so engagements on the control bursts show. */
+      static rx_bandstop_t bs;
+      rx_bandstop_init(&bs, true, FS);
+      for (long pos = 0; pos < n; pos += 160) {
+        int m = n - pos < 160 ? (int)(n - pos) : 160;
+        rx_bandstop_analyse(&bs, (const int16_t *)s + pos, m, false);
+        rx_bandstop_filter(&bs, (const int16_t *)s + pos, (int16_t *)sv[k] + pos, m, true);
+      }
+      printf("variant %s: the band-stop engaged %llu times, released %llu\n", v[k].name,
+             (unsigned long long)bs.engaged, (unsigned long long)bs.released);
     }
     if (v[k].blank > 0.0f) {
       rx_blanker_t bl;

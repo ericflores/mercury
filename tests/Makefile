@@ -66,7 +66,7 @@ TEST_BINS = test_ring_buffer test_arq_protocol test_arq_timing test_arq_fsm \
             test_arq_conn test_cfg_utils test_arq_tnc test_channel_busy \
             test_freedv_harq test_sock_wire test_rtp_wire test_hl2_wire test_hl2_dsp test_virtual_clock test_watterson \
             test_mercury_prng test_bcast_file \
-            test_ofdm_acq test_ofdm_chanest test_ofdm_cprecycle test_ofdm_profile test_noise_weight test_chanstats test_rx_blanker test_rx_notch test_tx_clip test_ldpc_early_stop test_decision_directed test_tx_bpf test_crc_seed test_ui_status test_ui_devices test_ui_ptt_persist test_tx_pacing test_radio_port \
+            test_ofdm_acq test_ofdm_chanest test_ofdm_cprecycle test_ofdm_profile test_noise_weight test_chanstats test_rx_blanker test_rx_notch test_rx_bandstop test_tx_clip test_ldpc_early_stop test_decision_directed test_tx_bpf test_crc_seed test_ui_status test_ui_devices test_ui_ptt_persist test_tx_pacing test_radio_port \
             test_radio_io_frequency test_mfsk test_rs_erasure test_carousel test_carousel_sim test_car_explore \
             test_mfsk_harq test_mfsk_modem test_pattern_ack_detection \
             test_message_store test_ui_history test_ws_protocol \
@@ -447,6 +447,13 @@ test_mfsk_harq: modem/test_mfsk_harq.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/m
 # MFSK modem backend (burst TX/RX through the vtable); links libfreedvdata for CRC16
 test_mfsk_modem: modem/test_mfsk_modem.c $(UNITY_SRC) ../modem/modem_mfsk.c $(MFSK_SRC) $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# The band-stop's tests build Mercury's own signals (the OFDM modes, the MFSK
+# floor through its backend) and fade them through the project's Watterson
+# channel (utils/chanutil), so it needs those, and MFSK_SRC below.
+test_rx_bandstop: modem/test_rx_bandstop.c ../modem/rx_bandstop.c ../modem/rx_notch.c $(UNITY_SRC) \
+           ../modem/modem_mfsk.c $(MFSK_SRC) ../utils/chanutil.c ../common/watterson.c ../common/mercury_prng.c $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I.. -I../utils -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # Pattern ACK DSP (mfsk_pattern_tx/detect: noise rejects, real detects)
 test_pattern_ack_detection: modem/test_pattern_ack_detection.c $(UNITY_SRC) \

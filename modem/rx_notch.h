@@ -55,6 +55,10 @@ typedef struct {
     uint64_t engaged, released;            /* counters                         */
 } rx_notch_t;
 
+/* In-place radix-2 complex FFT, n a power of two.  Shared with rx_bandstop.c
+ * so the receive path has one FFT. */
+void rx_notch_fft(float *re, float *im, int n);
+
 /* on = false: rx_notch_process() leaves the buffer alone. */
 void rx_notch_init(rx_notch_t *s, bool on, int fs);
 

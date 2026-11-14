@@ -48,8 +48,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-/* In-place radix-2 FFT, n a power of two. */
-static void fft(float *re, float *im, int n)
+/* In-place radix-2 FFT, n a power of two (also used by rx_bandstop.c). */
+void rx_notch_fft(float *re, float *im, int n)
 {
     for (int i = 1, j = 0; i < n; i++) {
         int bit = n >> 1;
@@ -156,7 +156,7 @@ static void spectrum(rx_notch_t *s)
         re[i] = s->frame[(start + i) % RX_NOTCH_NFFT] * w;
         im[i] = 0.0f;
     }
-    fft(re, im, RX_NOTCH_NFFT);
+    rx_notch_fft(re, im, RX_NOTCH_NFFT);
     float *p = s->hist[s->hpos];
     for (int k = 0; k < RX_NOTCH_NBINS; k++) {
         p[k] = re[k] * re[k] + im[k] * im[k];

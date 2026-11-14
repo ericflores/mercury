@@ -82,7 +82,7 @@ rx_bench: rx_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/m
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
 # What the channel statistics read on known channels (docs/improvements/10).
-chanstats_bench: chanstats_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/chan_classify.c ../modem/freedv/libfreedvdata.a
+chanstats_bench: chanstats_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
 # The same comparison on a recording of what a station received

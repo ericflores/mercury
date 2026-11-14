@@ -15,8 +15,7 @@
  * (freedv_set_noise_stats); the statistics of the packet are read when it
  * finishes, decoded or not, as the chanstats: line does.  Per row: how many
  * packets finished and decoded, then the median and the 10 % / 90 % points of
- * snr, dopp (Hz), dly (ms), evm and evm_excess (dB), and the share of the
- * packets in each class of chan_classify() (reported, no policy).
+ * snr, dopp (Hz), dly (ms), evm, evm_excess and evm_resid (dB).
  *
  * The bursts are normalised to one peak (HEADROOM_PEAK) as in rx_bench, and
  * the channel is the project's Watterson model through chanutil.
@@ -31,7 +30,6 @@
 
 #include "bench_common.h"
 #include "chanutil.h"
-#include "chan_classify.h"
 #include "freedv_api.h"
 
 #define FS 8000.0
@@ -56,19 +54,6 @@ static void quant(float *v, int n, float *m, float *lo, float *hi)
     *hi = v[n - 1 - n / 10];
 }
 
-/* The rung's decode threshold, as datalink_arq/arq_protocol.h states it. */
-static float mode_thresh(int mode)
-{
-    switch (mode) {
-    case FREEDV_MODE_DATAC4: return -6.0f;
-    case FREEDV_MODE_DATAC3: return -1.0f;
-    case FREEDV_MODE_DATAC1: return 3.0f;
-    case FREEDV_MODE_DATAC17: return 7.0f;
-    case FREEDV_MODE_QAM16C2: return 13.0f;
-    default: return NAN;
-    }
-}
-
 int main(int argc, char **argv)
 {
     if (argc < 7) {
@@ -82,7 +67,6 @@ int main(int argc, char **argv)
     double tone_hz = argc > 8 ? atof(argv[7]) : 0.0;
     double tone_db = argc > 8 ? atof(argv[8]) : -99.0;
     if (mode < 0 || chan < 0) { fprintf(stderr, "bad mode/channel\n"); return 1; }
-    float thresh = mode_thresh(mode);
 
     struct freedv *tx = freedv_open(mode), *rx = freedv_open(mode);
     freedv_set_frames_per_burst(tx, 1);
@@ -104,13 +88,13 @@ int main(int argc, char **argv)
     float *v[7];
     for (int k = 0; k < 7; k++) v[k] = malloc(sizeof(float) * (size_t)trials);
 
-    printf("%s, chan %s, tone %.0f Hz %+.0f dB, rung threshold %+.0f dB, %d trials a row\n", argv[1],
-           chanutil_preset_name(chan), tone_hz, tone_db, (double)thresh, trials);
-    printf("%-7s %-7s %5s %4s  %-7s %-17s %-17s %-17s %-17s %-17s  share of packets by class (%%)\n", chan == CHAN_AWGN ? "SNR3k" : "No",
+    printf("%s, chan %s, tone %.0f Hz %+.0f dB, %d trials a row\n", argv[1],
+           chanutil_preset_name(chan), tone_hz, tone_db, trials);
+    printf("%-7s %-7s %5s %4s  %-7s %-17s %-17s %-17s %-17s %-17s\n", chan == CHAN_AWGN ? "SNR3k" : "No",
            "meas", "pkts", "ok", "snr", "dopp Hz", "dly ms", "evm dB", "excess dB", "resid dB");
 
     for (double x = lo; x <= hi + 1e-6; x += step) {
-        int npk = 0, nok = 0, nstat = 0, cls[CHAN_N_CLASSES] = {0};
+        int npk = 0, nok = 0, nstat = 0;
         double meas_sum = 0.0;
         chanutil_t *ch = chan != CHAN_AWGN ? chanutil_open(chan, (float)x, 1234u) : NULL;
         for (int t = 0; t < trials; t++) {
@@ -171,22 +155,12 @@ int main(int argc, char **argv)
                 v[5][nstat] = fs.evm_resid_db;
                 nstat++;
             }
-            /* what the modem has: the gap and blanker statistics are not built */
-            chan_class_in_t in = {.snr_db = fs.snr_db, .thresh_db = thresh, .nv_peak_db = fs.noise_peak_db,
-                                  .have_spread = (fs.chan_valid & 7) == 7, .evm_resid_db = fs.evm_resid_db,
-                                  .noise_evm_db = fs.evm_noise_db,
-                                  .dly_ms = fs.dly_ms, .dopp_hz = fs.dopp_hz, .cp_ms = fs.cp_ms,
-                                  .blank_frac = -1.0f, .gap_kurt = -1.0f, .gap_peaks = -1};
-            cls[chan_classify(&in)]++;
         }
         if (ch) chanutil_close(ch);
         float m[6], l[6], h[6];
         for (int k = 0; k < 6; k++) quant(v[k], nstat, &m[k], &l[k], &h[k]);
         printf("%+6.1f  %+6.2f  %5d %4d  %6.1f ", x, meas_sum / trials, npk, nok, (double)m[0]);
         for (int k = 1; k < 6; k++) printf(" %6.2f [%5.2f %5.2f]", (double)m[k], (double)l[k], (double)h[k]);
-        printf("  ");
-        for (int c = 0; c < CHAN_N_CLASSES; c++)
-            if (cls[c]) printf(" %s %.0f", chan_class_name((chan_class_t)c), npk ? 100.0 * cls[c] / npk : 0.0);
         printf("   (stats on %d)\n", nstat);
         fflush(stdout);
     }

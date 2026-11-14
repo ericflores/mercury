@@ -155,3 +155,64 @@ cost table).
 Voice-wide interference (move instead: 24); the narrow rungs (16); decoding
 and subtracting the foreign signal; interleaving carriers with another
 Mercury link (needs a common clock the stations do not have).
+
+## As built (phase 1, 2026-11-14)
+
+Findings: `docs/BANDSTOP-FINDINGS.md`. Phase 2 is not started.
+
+**Switch.** `MERCURY_BANDSTOP=1` / `[audio] rx_bandstop = true`
+(`modem_set_rx_bandstop()`), off by default; the bench token is `bd`. It is
+read once when the receive thread starts. With it off `rx_thread()` is the
+code it was (the detector and the filter are never called, no buffer is
+allocated, the payload ring is written from `capture_i16`). It is part of
+`MERCURY_RX_ALL` (the suite passed with it on, off and under RX_ALL).
+
+**Module.** `modem/rx_bandstop.{c,h}`: no globals, no clock, one FFT (the
+notch's, now exported as `rx_notch_fft`). `rx_bandstop_analyse()` feeds the
+detector, `rx_bandstop_filter()` produces the cut audio,
+`rx_bandstop_active()` lists the engaged stretches. 17 unit tests
+(`tests/modem/test_rx_bandstop.c`).
+
+**Wiring** (`modem/modem.c`, `rx_thread()`): after the notch and the blanker
+and before the tee. The detector gets the captured audio with `own_narrow` =
+control worker in sync, or a call listener in sync, or the payload worker in
+sync on a mode that is not DATAC1, DATAC17 or QAM16C2. Only the payload
+worker's ring, and only while its mode is one of those three, is written
+from the filtered copy; every other consumer (control, listeners, monitors,
+the pattern detector) gets the audio as captured. The filter runs on every
+chunk whatever the payload mode (scratch output), so its history is always
+the last 400 samples, and may switch only while the payload worker has no
+sync (`rx_worker_t.synced`, set after each decode step from the same `sync`
+that goes to `rx_metrics_update()`, cleared on flush). Log line
+`band-stop: 1890-2310 Hz` when the engaged stretches change, `band-stop:
+none` when released.
+
+**Where it departs from the design above**, each because a test or the
+bench said so (details and numbers in the findings document):
+
+- *Detection is per window of 4 bands, not per band.* A keyed 2-FSK signal
+  is in one tone band or the other at any moment, so each band is on about
+  half the time and its lower quartile is noise. The unit tests of the
+  written design failed exactly there: the FT8-like signal was found after
+  10.3 s in one band of two, the RTTY-like one came out as two stretches.
+  The statistic is now the lower quartile (160 spectra) of the strongest
+  band in a window of four, against a reference; the stretch is then
+  located with the upper quartile of the bands one by one, grown outwards
+  (bridging a one-band dip), and refused when wider than 8 bands, as
+  written.
+- *The reference is the lower quartile of the bands' statistic, not the
+  median.* A wide signal that covers half of the 38 bands (the 16-band MFSK
+  floor) put the median inside itself and engaged the detector in 2 of 8
+  seeds with the gate off; with the lower quartile 0 of 16 seeds.
+- *What is cut is the bands within 20 dB of the stretch's peak band*, not
+  all of those over the 10 dB threshold: at +20 dB over the burst the
+  skirts of an RTTY-like signal reach 8 bands and the 625 Hz cut cost more
+  than the skirt (2 of 20 delivered against 18 of 20).
+- *First evaluation after 32 accepted spectra (2 s)*, so that the first
+  burst on the air does not fill the ring.
+- The call listeners' sync counts as `own_narrow` too (they decode the MFSK
+  floor's 500 Hz geometries, which engage the detector when ungated).
+
+**Not built:** the explicit erasure of the cut carriers (step 3 above:
+"Weights" saw the emptied carriers as noisy and nothing more was needed in
+the cases measured), the timing-log line in proposal 10's format, and phase 2.

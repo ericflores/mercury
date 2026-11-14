@@ -277,7 +277,7 @@ rx_decision_directed = false
 
 ; For a trial: every receiver-only improvement above on at once, at its
 ; recommended setting (rx_chanest auto, rx_cp_recycle 4, rx_profile_track,
-; rx_noise_weight, rx_decision_directed, rx_notch, rx_blanker 8,
+; rx_noise_weight, rx_decision_directed, rx_notch, rx_bandstop, rx_blanker 8,
 ; rx_early_stop).  All of them are receiver-side: the station works with any
 ; peer, and nothing it transmits changes.  Each key above can still switch
 ; its feature on without this one, and a feature's environment variable set

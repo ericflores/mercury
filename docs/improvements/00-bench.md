@@ -189,6 +189,11 @@ AWGN points with the stock variant and checks the counts against
   (`RX_BENCH_TCP_MS`, `RX_BENCH_NS`, `RX_BENCH_NP`), the interferer's
   stretch taken out at the receiver (token `bs`), and a transmitter that
   leaves a stretch empty (`RX_BENCH_TX_HOLE`).
+- `rx_bench` token `bd` (and `rx_replay` token `bd`): the real band-stop
+  detector of proposal 30 in front of the decoder, with 10 s of the trial's
+  noise and interferer first; the row says in how many trials it engaged and
+  the mean stretch. `utils/watterson_test --fsk Hz,dBFS[,baud,shift]` and
+  `MERCURY_CH_FSK` put a keyed signal on a session's channel, as the tone.
 - `utils/ldpc_ir_sweep CODE`: a codeword sent in parts, the codes and the
   decoder alone (proposal 28). Built on demand.
 - Still to do: the inverter presets, a tone and impulses in `rx_bench`

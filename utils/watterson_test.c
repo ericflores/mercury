@@ -40,6 +40,7 @@
 #define PRESET_OPT_BASE 1000
 #define OPT_TONE     2001
 #define OPT_IMPULSES 2002
+#define OPT_FSK      2003
 #define MAX_TONES    4
 
 /* A small generator for the impulses, apart from the fading model's so that
@@ -57,6 +58,17 @@ static double imp_gauss(void)
     double u = imp_uniform(), v = imp_uniform();
     if (u < 1e-300) u = 1e-300;
     return sqrt(-2.0 * log(u)) * cos(2.0 * M_PI * v);
+}
+
+/* The same for the keyed signal (--fsk): its own generator, so asking for it
+ * moves neither the fade nor the impulses. */
+static unsigned long long fsk_state;
+static double fsk_uniform(void)
+{
+    fsk_state ^= fsk_state >> 12;
+    fsk_state ^= fsk_state << 25;
+    fsk_state ^= fsk_state >> 27;
+    return (double)((fsk_state * 2685821657736338717ULL) >> 11) / 9007199254740992.0;
 }
 
 static const char *USAGE_HEAD =
@@ -94,6 +106,13 @@ static const char *USAGE_HEAD =
     "                         dBFS is the carrier's peak against int16 full\n"
     "                         scale.  Up to 4.  It is there whether or not the\n"
     "                         input carries a signal.\n"
+    "  --fsk Hz,dBFS[,baud,shift]\n"
+    "                         Add a keyed signal to the output, as --tone does:\n"
+    "                         continuous-phase 2-FSK centred on Hz, random data,\n"
+    "                         45.45 baud and 170 Hz shift (RTTY) unless given\n"
+    "                         (FT8-like: 6.25,44).  dBFS is its peak against\n"
+    "                         int16 full scale.  One of them.  Its data follow\n"
+    "                         the fading seed (MERCURY_WATTERSON_SEED).\n"
     "  --impulses N,dBFS[,ms] Add N noise bursts a second, at random times, each\n"
     "                         ms long (default 2), of Gaussian noise whose rms\n"
     "                         is dBFS against int16 full scale: ignition and\n"
@@ -229,6 +248,8 @@ int main(int argc, char *argv[])
     int    ntones = 0;
     double imp_rate = 0.0, imp_rms = 0.0, imp_ms = 2.0;
     int    imp_left = 0;
+    double fsk_hz = 0.0, fsk_amp = 0.0, fsk_baud = 45.45, fsk_shift = 170.0, fsk_ph = 0.0, fsk_f = 0.0;
+    long long fsk_n = 0, fsk_sym = -1;
 
     /* ---- Defaults ---- */
 
@@ -259,6 +280,7 @@ int main(int argc, char *argv[])
             {"list-presets", no_argument,       0, 'l'},
             {"tone",         required_argument, 0, OPT_TONE},
             {"impulses",     required_argument, 0, OPT_IMPULSES},
+            {"fsk",          required_argument, 0, OPT_FSK},
         };
         const int nfixed = (int)(sizeof(fixed_opts) / sizeof(fixed_opts[0]));
         int npre;
@@ -396,6 +418,22 @@ int main(int argc, char *argv[])
                 tone_amp[ntones] = 32767.0 * pow(10.0, db / 20.0);
                 tone_ph[ntones] = 0.0;
                 ntones++;
+                break;
+            }
+            case OPT_FSK:
+            {
+                double hz, db, baud = 45.45, shift = 170.0;
+                int got = sscanf(optarg, "%lf,%lf,%lf,%lf", &hz, &db, &baud, &shift);
+                if ((got != 2 && got != 4) || hz <= 0.0 || db > 0.0 || baud <= 0.0 || baud > 1000.0 || shift <= 0.0)
+                {
+                    fprintf(stderr, "%s: invalid --fsk '%s'. Use: Hz,dBFS[,baud,shift]\n", argv[0], optarg);
+                    free(long_opts);
+                    return 1;
+                }
+                fsk_hz = hz;
+                fsk_amp = 32767.0 * pow(10.0, db / 20.0);
+                fsk_baud = baud;
+                fsk_shift = shift;
                 break;
             }
             case OPT_IMPULSES:
@@ -585,6 +623,11 @@ int main(int argc, char *argv[])
         fprintf(stderr, "  Tone %d: %.2f Hz, peak %.0f\n", i, tone_hz[i], tone_amp[i]);
     if (imp_rate > 0.0)
         fprintf(stderr, "  Impulses: %.2f per second, %.2f ms, rms %.0f\n", imp_rate, imp_ms, imp_rms);
+    if (fsk_amp > 0.0)
+        fprintf(stderr, "  FSK: %.2f Hz, %.2f baud, %.2f Hz shift, peak %.0f\n", fsk_hz, fsk_baud, fsk_shift, fsk_amp);
+    fsk_state = 0xC2B2AE3D27D4EB4FULL ^ ((unsigned long long)watterson_get_seed(&watterson) << 13);
+    if (fsk_amp > 0.0)
+        fsk_ph = 2.0 * M_PI * fsk_uniform();
     imp_state = 0x9E3779B97F4A7C15ULL ^ ((unsigned long long)watterson_get_seed(&watterson) << 17);
 
     if (watterson.num_paths > 0)
@@ -724,6 +767,20 @@ int main(int argc, char *argv[])
                     add_im += tone_amp[k] * sin(tone_ph[k]);
                     tone_ph[k] += 2.0 * M_PI * tone_hz[k] / Fs;
                     if (tone_ph[k] > 2.0 * M_PI) tone_ph[k] -= 2.0 * M_PI;
+                }
+                if (fsk_amp > 0.0)
+                {
+                    long long sym = (long long)floor((double)fsk_n * fsk_baud / Fs);
+                    if (sym != fsk_sym)
+                    {
+                        fsk_sym = sym;
+                        fsk_f = fsk_hz + (fsk_uniform() < 0.5 ? -0.5 : 0.5) * fsk_shift;
+                    }
+                    fsk_n++;
+                    add_re += fsk_amp * cos(fsk_ph);
+                    add_im += fsk_amp * sin(fsk_ph);
+                    fsk_ph += 2.0 * M_PI * fsk_f / Fs;
+                    if (fsk_ph > 2.0 * M_PI) fsk_ph -= 2.0 * M_PI;
                 }
                 if (imp_rate > 0.0)
                 {

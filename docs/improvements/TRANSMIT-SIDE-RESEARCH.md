@@ -455,9 +455,15 @@ weights 30; at 0 and +10 dB stock 0, weights 0, stretch taken out 30; at
   audio minus a band-pass around the signal, 412 Hz wide for the RTTY-like
   one, 129 Hz for the FT8-like one). The code then treats the missing
   carriers as erased. With it DATAC1 holds to +20 dB. In these runs the
-  bench knows where the signal is; **finding it is not built** (the
-  receiver knows when its peer is silent, so the spectrum of those gaps is
-  where to look: the gap statistics of proposal 10).
+  bench knows where the signal is. **Finding it was built afterwards**
+  (2026-11-14, `modem/rx_bandstop.c`, `docs/BANDSTOP-FINDINGS.md`): from
+  the spectrum of the captured audio over 10 s, not from the peer's gaps,
+  because a lower quartile over time already leaves out what is only there
+  while the peer transmits. With it DATAC1 at +5 dB delivers 37 of 40 under
+  an RTTY-like signal 10 dB over the burst; at +20 dB the cut alone gives 0,
+  and 38 to 40 of 40 together with the alternative estimate, the recycled
+  prefix and the weights (the numbers above were with the place known and
+  the skirts cut whole).
 
 **What the hole costs the link, and what the transmitter adds.** No
 foreign signal, DATAC1, cliff (50 %) on white noise:
@@ -618,7 +624,8 @@ have it.
   The 6 ms and 2 ms rows of section 3.1 are separate runs, not paired.
 - In section 4 the foreign signal is synthetic two-tone FSK at a known
   place, steady for the whole trial. Voice, a signal that comes and goes,
-  or several signals were not tried, and the detector does not exist.
+  or several signals were not tried (the detector of `BANDSTOP-FINDINGS.md`
+  was tested with two at once, in simulation only).
 - The transmitter's hole was made with the bench's 401-tap filter on the
   finished burst. In the modem it is a filter after the clipper, and the
   peak has to be restored after it; the 48 dB is that filter's depth, not

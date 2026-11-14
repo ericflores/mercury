@@ -60,6 +60,20 @@
  *                      docs/improvements/TRANSMIT-SIDE-RESEARCH.md: the
  *                      bench knows where the interferer is; what a receiver
  *                      that had found it could do alone.  Not in mercury.
+ *               bd     the real detector for what `bs` is given by hand
+ *                      (modem/rx_bandstop.c, docs/improvements/30-spectrum-
+ *                      sharing.md phase 1), in front of the decoder as mercury
+ *                      runs it for a wide mode's payload plane: the detector
+ *                      first sees BD_PREROLL_S seconds of the trial's noise
+ *                      and FSK interferer (which the decoder does not get),
+ *                      then the trial buffer is cut by rx_bandstop_filter
+ *                      with the stretch it found, if it found one.  It is not
+ *                      told where the interferer is.  With no interferer and
+ *                      no tone it must change nothing: bd columns equal stock
+ *                      (the neutrality control).  After the cut the audio is
+ *                      25 ms late; the lead of the trial is longer than that.
+ *                      A row also reports, per bd variant, in how many trials
+ *                      the detector had engaged by the burst ("bd engaged")
  *               es     early termination of LDPC decodes that are going
  *                      nowhere (proposal 23), on every attempt of the variant
  *               dd     decision-directed channel estimation as the last
@@ -125,17 +139,19 @@
 #include "ofdm_internal.h"
 #include "rx_blanker.h"
 #include "rx_notch.h"
+#include "rx_bandstop.h"
 
 #define FS 8000.0
 #define HEADROOM_PEAK 4000.0
 #define PREROLL_S 3
+#define BD_PREROLL_S 10 /* what the band-stop detector sees before the trial */
 
 
 static bench_rng rng = {1357911131517ULL};
 static double gauss(void) { return bench_rng_gauss(&rng); }
 static double zero_noise(void *ctx) { (void)ctx; return 0.0; }
 
-typedef struct { int chanest; int cp; int pt; int nw; int notch; int bp; int bs; int es; int dd; float blank; char name[64]; } variant_t;
+typedef struct { int chanest; int cp; int pt; int nw; int notch; int bp; int bs; int bd; int es; int dd; float blank; char name[64]; } variant_t;
 
 /* Parse one variant: '+'-joined exact tokens.  0 on success. */
 static int parse_variant(const char *s, variant_t *v) {
@@ -152,6 +168,7 @@ static int parse_variant(const char *s, variant_t *v) {
   v->notch = 0;
   v->bp = 0;
   v->bs = 0;
+  v->bd = 0;
   v->es = 0;
   v->dd = 0;
   char *save = NULL;
@@ -168,6 +185,7 @@ static int parse_variant(const char *s, variant_t *v) {
     else if (!strcmp(t, "nt")) { v->notch = 1; continue; }
     else if (!strcmp(t, "bp")) { v->bp = 1; continue; }
     else if (!strcmp(t, "bs")) { v->bs = 1; continue; }
+    else if (!strcmp(t, "bd")) { v->bd = 1; continue; }
     else if (!strcmp(t, "es")) { v->es = 1; continue; }
     else if (!strcmp(t, "dd")) { v->dd = 1; continue; }
     else if (!strcmp(t, "t4")) est = OFDM_CHANEST_T4;
@@ -195,10 +213,10 @@ static int parse_variant(const char *s, variant_t *v) {
       v->cp = (int)n;
       continue;
     }
-    fprintf(stderr, "unknown variant token '%s' in '%s': stock, t4, t4f3, t4f5, cpN, pt, nw, bK, nt, bp, es, dd\n", t, s);
+    fprintf(stderr, "unknown variant token '%s' in '%s': stock, t4, t4f3, t4f5, cpN, pt, nw, bK, nt, bp, bs, bd, es, dd\n", t, s);
     return -1;
   }
-  if (have_stock && (have_est || have_cp || have_pt || v->nw || v->blank > 0.0f || v->notch || v->bp || v->bs || v->es || v->dd)) {
+  if (have_stock && (have_est || have_cp || have_pt || v->nw || v->blank > 0.0f || v->notch || v->bp || v->bs || v->bd || v->es || v->dd)) {
     fprintf(stderr, "variant '%s': 'stock' cannot be combined\n", s);
     return -1;
   }
@@ -348,6 +366,11 @@ int main(int argc, char **argv) {
   short *wbuf = malloc(sizeof(short) * (size_t)ntot);
   const int npre = PREROLL_S * (int)FS;
   double *fsk = malloc(sizeof(double) * (size_t)(npre + ntot));
+  /* the band-stop detector's longer pre-roll: the interferer before fsk[0], same phase at the join */
+  const int nbd = BD_PREROLL_S * (int)FS, nbd_extra = nbd - npre;
+  double *fskpre = malloc(sizeof(double) * (size_t)nbd_extra);
+  static rx_bandstop_t bdet;
+  static short bdpre[BD_PREROLL_S * (int)FS], bdscratch[BD_PREROLL_S * (int)FS];
   unsigned char *payload = malloc((size_t)nbytes), *out = malloc((size_t)nbytes + 8);
 
   printf("%s %d B, burst %.2f s, chan %s, tone %.0f Hz %+.0f dB, impulses %.1f/s %+.0f dB", argv[1], nbytes,
@@ -362,7 +385,7 @@ int main(int argc, char **argv) {
   printf("   (acquired/delivered per %d)\n", trials);
 
   for (double x = lo; x <= hi + 1e-6; x += step) {
-    int acq[16] = {0}, del[16] = {0}, uni = 0;
+    int acq[16] = {0}, del[16] = {0}, eng[16] = {0}, uni = 0, any_bd = 0;
     double cpu[16] = {0};
     double meas_sum = 0.0;
     chanutil_t *ch = chan != CHAN_AWGN ? chanutil_open(chan, (float)x, 1234u) : NULL;
@@ -426,9 +449,11 @@ int main(int argc, char **argv) {
       int imp_left = 0;
       /* The interferer, PREROLL_S seconds before the buffer and through it,
        * from a generator of its own so no other trial's samples move. */
+      double fsk_ph0 = 0.0;
       if (fa > 0.0) {
         bench_rng frng = {4242ULL + (uint64_t)t};
         double ph = 2.0 * M_PI * bench_rng_uniform(&frng), f = fsk_hz;
+        fsk_ph0 = ph;
         long sym = -1;
         for (int i = 0; i < npre + ntot; i++) {
           long ns = (long)floor((double)i * fsk_baud / FS);
@@ -456,11 +481,38 @@ int main(int argc, char **argv) {
         if (s < -32768.0) s = -32768.0;
         buf[i] = (short)lrint(s);
       }
+      /* the interferer before fsk[0], for the band-stop detector's longer
+       * pre-roll: its own generator, run forward from a start phase chosen so
+       * that it ends at fsk[0]'s phase (continuous phase across the join) */
+      int need_bd = 0;
+      for (int k = 0; k < nv; k++) need_bd |= v[k].bd;
+      if (need_bd && fa > 0.0) {
+        bench_rng grng = {7777ULL + (uint64_t)t};
+        double sum = 0.0, f = fsk_hz;
+        long sym = -1;
+        for (int i = 0; i < nbd_extra; i++) {
+          long ns = (long)floor((double)i * fsk_baud / FS);
+          if (ns != sym) { sym = ns; f = fsk_hz + (bench_rng_uniform(&grng) < 0.5 ? -0.5 : 0.5) * fsk_shift; }
+          sum += 2.0 * M_PI * f / FS;
+        }
+        double ph;
+        /* second pass, same data, from the start phase that ends at fsk[0]'s */
+        bench_rng g2 = {7777ULL + (uint64_t)t};
+        ph = fmod(fsk_ph0 - sum, 2.0 * M_PI);
+        sym = -1;
+        for (int i = 0; i < nbd_extra; i++) {
+          long ns = (long)floor((double)i * fsk_baud / FS);
+          if (ns != sym) { sym = ns; f = fsk_hz + (bench_rng_uniform(&g2) < 0.5 ? -0.5 : 0.5) * fsk_shift; }
+          fskpre[i] = fa * sin(ph);
+          ph += 2.0 * M_PI * f / FS;
+          if (ph > 2.0 * M_PI) ph -= 2.0 * M_PI;
+        }
+      }
       int any = 0;
       for (int k = 0; k < nv; k++) {
         int ss = 0, got = 0;
         const short *src = buf;
-        if (v[k].blank > 0.0f || v[k].notch || v[k].bp || v[k].bs) {
+        if (v[k].blank > 0.0f || v[k].notch || v[k].bp || v[k].bs || v[k].bd) {
           memcpy(wbuf, buf, sizeof(short) * (size_t)ntot);
           src = wbuf;
         }
@@ -507,6 +559,32 @@ int main(int argc, char **argv) {
           rx_blanker_init(&bl, v[k].blank, (int)FS);
           rx_blanker_process(&bl, wbuf, ntot);
         }
+        if (v[k].bd) {
+          /* the real band-stop in front of the decoder (modem/rx_bandstop.c):
+           * the detector has been listening to the channel for BD_PREROLL_S
+           * seconds (the trial's noise level and interferer, continued
+           * backwards in time; its own noise generator, so the trials stay
+           * the same samples whether or not a variant asks for it), with
+           * own_narrow false: nothing of ours is on the air.  The filter then
+           * runs over the pre-roll too (to fill its history, output thrown
+           * away) and over the trial with the switch allowed at the start,
+           * as mercury does between bursts. */
+          bench_rng prng = {1977ULL + (uint64_t)t};
+          rx_bandstop_init(&bdet, true, (int)FS);
+          for (int i = 0; i < nbd; i++) {
+            int ti = i - nbd;
+            double s2 = sigma * bench_rng_gauss(&prng);
+            if (ta > 0.0) s2 += ta * cos(2.0 * M_PI * tone_hz * ti / FS + tph);
+            if (fa > 0.0) s2 += i < nbd_extra ? fskpre[i] : fsk[i - nbd_extra];
+            if (s2 > 32767.0) s2 = 32767.0;
+            if (s2 < -32768.0) s2 = -32768.0;
+            bdpre[i] = (short)lrint(s2);
+          }
+          for (int i = 0; i < nbd; i += 160) rx_bandstop_analyse(&bdet, (const int16_t *)bdpre + i, 160, 0);
+          for (int i = 0; i < nbd; i += 160) rx_bandstop_filter(&bdet, (const int16_t *)bdpre + i, (int16_t *)bdscratch + i, 160, 0);
+          if (rx_bandstop_active(&bdet, NULL, NULL, 0)) { eng[k]++; any_bd = 1; }
+          rx_bandstop_filter(&bdet, (const int16_t *)wbuf, (int16_t *)wbuf, ntot, 1);
+        }
         clock_t c0 = clock();
         bench_run_burst(rx[k], src, ntot, 0, 0.0, out, zero_noise, NULL, &ss, &got, NULL, NULL);
         cpu[k] += (double)(clock() - c0) / CLOCKS_PER_SEC;
@@ -522,6 +600,11 @@ int main(int argc, char **argv) {
     printf("%+7.1f  %+7.2f ", x, meas_sum / trials);
     for (int k = 0; k < nv; k++) printf("    %3d/%-3d  ", acq[k], del[k]);
     printf("   any %3d", uni);
+    if (any_bd) {
+      printf("   bd engaged");
+      for (int k = 0; k < nv; k++)
+        if (v[k].bd) printf(" %s %d/%d", v[k].name, eng[k], trials);
+    }
     if (getenv("RX_BENCH_TIME")) {
       /* CPU seconds per trial spent in each variant's receiver */
       printf("   cpu/trial");
@@ -532,6 +615,6 @@ int main(int argc, char **argv) {
   }
   for (int k = 0; k < nv; k++) freedv_close(rx[k]);
   freedv_close(tx);
-  free(fsk); free(burst); free(buf); free(wbuf); free(payload); free(out);
+  free(fskpre); free(fsk); free(burst); free(buf); free(wbuf); free(payload); free(out);
   return 0;
 }

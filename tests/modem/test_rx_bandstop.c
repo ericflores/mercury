@@ -464,6 +464,36 @@ static void test_mfsk_floor_never_engages(void)
 
 /* ---- 6: selective fading ---- */
 
+/* The foreign signal and the peer's wide bursts together: the statistic is the
+ * lower quartile, the gaps are what it reads, and the reference is made of
+ * the noise in them.  An RTTY-like signal 10 dB over a DATAC1 burst train
+ * (30 % duty and back to back) is found; the bursts do not hide it. */
+static void test_found_under_wide_traffic(void)
+{
+    const double duty[] = { 0.30, 1.0 };
+    for (int d = 0; d < 2; d++) {
+        int n = fill_bursts(FREEDV_MODE_DATAC1, 100.0, duty[d], 12000.0);
+        add_noise_snr3k(n, 12.0);
+        double ps = 0.0;
+        long cnt = 0;
+        for (int i = 0; i < n; i++)
+            if (flag[i]) { ps += (double)train[i] * train[i]; cnt++; }
+        ps /= (double)cnt;
+        /* power of the signal relative to the burst's whole power: +10 dB */
+        add_fsk(train, n, 2100.0, 45.45, 170.0, sqrt(2.0 * ps * 10.0), NULL);
+        rx_bandstop_init(&g, true, FS);
+        run_train(n, false);
+        float lo[RX_BANDSTOP_MAX], hi[RX_BANDSTOP_MAX];
+        int na = rx_bandstop_active(&g, lo, hi, RX_BANDSTOP_MAX);
+        char msg[160];
+        snprintf(msg, sizeof(msg), "DATAC1 at %.0f %% duty with an RTTY-like signal 10 dB over a burst: first engaged at %.1f s, %d stretch(es) %.1f-%.1f",
+                 duty[d] * 100.0, first_engaged_s, na, na ? (double)lo[0] : 0.0, na ? (double)hi[0] : 0.0);
+        printf("    %s\n", msg);
+        TEST_ASSERT_TRUE_MESSAGE(na >= 1 && lo[0] <= 2015.0 && hi[0] >= 2185.0, msg);
+        TEST_ASSERT_TRUE_MESSAGE(lo[0] >= 1850.0 && hi[na - 1] <= 2350.0, msg);
+    }
+}
+
 static void test_selective_fading_never_engages(void)
 {
     const char *presets[] = { "ccir-good", "itur-mdv", "ccir-poor" };
@@ -580,6 +610,7 @@ int main(void)
     RUN_TEST(test_narrow_modes_without_the_gate_reported);
     RUN_TEST(test_datac16_polls_at_10_percent_duty);
     RUN_TEST(test_mfsk_floor_never_engages);
+    RUN_TEST(test_found_under_wide_traffic);
     RUN_TEST(test_selective_fading_never_engages);
     RUN_TEST(test_static_echo_never_engages);
     RUN_TEST(test_filter_depth_ripple_and_switching);

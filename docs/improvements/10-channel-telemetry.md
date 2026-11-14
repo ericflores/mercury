@@ -130,6 +130,12 @@ contradicting SNR should cap the ladder"). Judge it on the NVIS sim channels
 
 Findings, tables and caveats: `docs/CHANSTATS-FINDINGS.md`.
 
+**The classification is not in this branch.** It was implemented and
+measured on branch `claude/mercury-adaptive-modem-o5hsi7`, not part of this
+proposal: labels disturbed NVIS as noise (58 of 58). Where the text below says `limit=`,
+`modem/chan_classify.{c,h}` or "the classification", it describes that
+branch; here the `chanstats:` line ends at `evmr=`.
+
 - `dopp` (Hz) and `dly` (ms) from the pilot rows, `evm` and `evm_excess` (dB)
   from the data symbols, accumulated per burst in `ofdm.c`
   (`ofdm_chan_acc_*`, only with the noise statistics on, never in a profile

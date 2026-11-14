@@ -5,6 +5,13 @@ Measured 2026-11-14 on the bench only (synthetic pilots, the project's
 Watterson model, AWGN). Nothing here has been on the air, and nothing in
 the receiver or the ARQ reads any of it: it is logging.
 
+**In this branch: the telemetry, not the classification.** The estimators
+and the log line are here. The classification (`modem/chan_classify.{c,h}`,
+the `limit=` field, the class shares printed by `utils/chanstats_bench`) was
+implemented and measured on branch `claude/mercury-adaptive-modem-o5hsi7`, not
+part of this proposal: labels disturbed NVIS as noise (58 of 58). Its results below are
+kept as the record of why.
+
 ## Question
 
 Can the receiver say, from one packet, *what* is degrading the link (white

@@ -4,6 +4,8 @@
 **Depends on:** 09, 19 (the attempt list and the alternative estimate), 23
 (time budget), 00-bench.
 **Switch:** `MERCURY_DD` / `[audio] rx_decision_directed`, default off.
+**Not in this branch.** Implemented and measured on branch
+`claude/mercury-adaptive-modem-o5hsi7`, not part of this proposal: about 0.3 dB on the long codes on top of 09 + 19, nothing on NVIS, up to half as much CPU again on frames that fail.
 
 ## Goal
 
@@ -140,9 +142,11 @@ is measured; it is the one known route to the rest of the NVIS loss.
   recovered; keep the feature if it is above a third on either.
 - False accepts: zero in 1000 noise-only windows per mode.
 
-## As built (2026-11-14)
+## As built (2026-11-14), on the development branch only
 
-Findings: `docs/DECISION-DIRECTED-FINDINGS.md`.
+What follows describes the code on branch
+`claude/mercury-adaptive-modem-o5hsi7`; none of it is in this branch. Findings:
+`docs/DECISION-DIRECTED-FINDINGS.md` on that branch.
 
 - It works on the packet's **already corrected** symbols, not on a stored
   grid of raw rows. For a carrier in a modem frame, with `y` the corrected

@@ -12,6 +12,12 @@ Read this file first, then the spec of the proposal you are working on.
 Work top to bottom unless told otherwise. "Depends on" lists what must exist
 first.
 
+**This branch is the subset proposed upstream.** Two things that were built
+and measured on the development branch (`claude/mercury-adaptive-modem-o5hsi7`) are not in
+it, and their rows below say why: the decision-directed attempt of proposal
+20 and the classification of proposal 10. Their code, tests, findings and
+bench tokens are on that branch.
+
 **Merged with upstream 1.9.26 on 2026-11-30** (448 commits since the
 1.9.23 base). What that changes for this table:
 
@@ -51,10 +57,10 @@ first.
 | 5 | [07-noise-aware-llr.md](07-noise-aware-llr.md) | #7 | receiver only | 00, 09 (shares the fallback path) | implemented: weights behind `MERCURY_NOISE_WEIGHT` and the automatic carrier notch behind `MERCURY_NOTCH`; findings in `docs/NOISE-WEIGHT-FINDINGS.md`: the notch for unmodulated carriers, the weights for a modulated narrow signal inside a wide mode (DATAC1 0 → 39 of 40 with an RTTY-like signal 3 dB under the burst); time weights, fading with an FSK interferer, on-air to do |
 | 6 | [08-impulse-blanker.md](08-impulse-blanker.md) | #8 | receiver only | 00 | implemented behind `MERCURY_BLANKER`, findings in `docs/BLANKER-FINDINGS.md`; MFSK bench, periodic mode, real static to do |
 | 7 | [02-qam16c2-tx-clip.md](02-qam16c2-tx-clip.md) | #2 | transmitter only | nothing | **done upstream** (1.9.25): QAM16C2 is clipped by default at the drive this proposal measured (2.0, gain 1.0), tried on the air there (`docs/CLIPPED-QAM16C2-FINDINGS.md`, "On the air"). This fork's switch `MERCURY_QAM16C2_CLIP` and its test were removed in the merge of 2026-11-30 |
-| 8 | [20-decision-directed.md](20-decision-directed.md) | #20 | receiver only | 09, 19, 23 | first phase implemented behind `MERCURY_DD`, findings in `docs/DECISION-DIRECTED-FINDINGS.md`; the genie as a bench variant, the NVIS phase to do |
+| 8 | [20-decision-directed.md](20-decision-directed.md) | #20 | receiver only | 09, 19, 23 | first phase implemented and measured on branch `claude/mercury-adaptive-modem-o5hsi7`, not part of this proposal: about 0.3 dB on the long codes on top of 09 + 19, nothing on NVIS, up to half as much CPU again on frames that fail (`docs/DECISION-DIRECTED-FINDINGS.md` on that branch) |
 | 9 | [03-directed-acquisition.md](03-directed-acquisition.md) | #3 | receiver only | 00 | not measured |
 | 10 | [21-full-frame-acquisition.md](21-full-frame-acquisition.md) | #21 | receiver only | 00; complements 03 | arithmetic only |
-| 11 | [10-channel-telemetry.md](10-channel-telemetry.md) | #10 | receiver only, logging | 07 (residuals) | implemented behind `MERCURY_CHANSTATS` (a line per packet: mode, ok, path, SNR, offset, parity, iterations, noisiest carrier, Doppler, delay, EVM, first classification), findings in `docs/CHANSTATS-FINDINGS.md`: AWGN, tone, flutter and a clipped transmitter named in 97-100 % of frames, the 7 ms disturbed NVIS case is not detected; gap statistics, blanker fraction, round line, status snapshot, `onair_logs.py` to do |
+| 11 | [10-channel-telemetry.md](10-channel-telemetry.md) | #10 | receiver only, logging | 07 (residuals) | telemetry implemented behind `MERCURY_CHANSTATS` (a line per packet: mode, ok, path, SNR, offset, parity, iterations, noisiest carrier, Doppler, delay, EVM), findings in `docs/CHANSTATS-FINDINGS.md`; the first classification was implemented and measured on branch `claude/mercury-adaptive-modem-o5hsi7`, not part of this proposal: labels disturbed NVIS as noise (58 of 58); gap statistics, blanker fraction, round line, status snapshot, `onair_logs.py` to do |
 | 12 | [06-mfsk-metrics.md](06-mfsk-metrics.md) | #6 | receiver only | 00 | not measured |
 | 13 | [05-apriori-redecode.md](05-apriori-redecode.md) | #5 | receiver only | 09 (fallback path) | not measured |
 | 14 | [12-osd.md](12-osd.md) | #12 | receiver only | nothing | not measured |
@@ -212,7 +218,6 @@ is in `[audio]`. "Token" is the name in `utils/rx_bench` and
 | 19 | `MERCURY_CP_RECYCLE=4` | `rx_cp_recycle = 4` | attempt from rows with the cyclic prefix averaged in (path 3) | `cpN` |
 | 26 | `MERCURY_PROFILE_TRACK=1` | `rx_profile_track = true` | the burst demodulated again with the FFT window following the delay profile (path 4) | `pt` |
 | 07 | `MERCURY_NOISE_WEIGHT=1` | `rx_noise_weight = true` | attempt with interfered carriers' soft bits scaled down (path 5) | `nw` |
-| 20 | `MERCURY_DD=1` | `rx_decision_directed = true` | attempt from a channel estimate that also uses the decoder's belief about the data (path 6) | `dd` |
 | 07 | `MERCURY_NOTCH=1` | `rx_notch = true` | automatic notch for steady carriers on the captured audio, every decoder | `nt` |
 | 30 | `MERCURY_BANDSTOP=1` | `rx_bandstop = true` | finds a narrow keyed foreign signal (RTTY, FT8) from the spectrum and cuts its stretch out of the audio of DATAC1, DATAC17 and QAM16C2's payload decoder only | `bd` (`bs` is the probe with the place given by hand) |
 | 08 | `MERCURY_BLANKER=8` | `rx_blanker = 8` | impulse blanker on the captured audio, every decoder | `bK` |
@@ -225,8 +230,8 @@ off. The transmit-side switch is not part of it.
 
 The order of the decode attempts on a packet whose stock decode failed:
 HARQ combine (where enabled), noise-weighted (only when the profile singles
-out a carrier), alternative estimate, recycled prefix, profile replay,
-decision-directed. Each stops the list when its CRC passes. Every attempt
+out a carrier), alternative estimate, recycled prefix, profile replay.
+Each stops the list when its CRC passes. Every attempt
 after the stock one is behind the same parity gate.
 
 To see them act in a session, the timing log (`-L file`) has one line per

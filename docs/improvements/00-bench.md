@@ -169,7 +169,7 @@ AWGN points with the stock variant and checks the counts against
 ## As built so far (2026-11-14)
 
 - `utils/rx_bench`: variants are `+`-joined tokens `stock t4 t4f3 t4f5 cpN pt
-  nw bK nt es dd`; a tone and impulses per trial; channel `noise` (no burst:
+  nw bK nt es`; a tone and impulses per trial; channel `noise` (no burst:
   the false-accept control) and `RX_BENCH_WRONG_SEED=1` (the wrong-session
   control); `RX_BENCH_TIME=1` for CPU time per variant.
 - `utils/rx_replay FILE variants modes seed`: the same variants on a

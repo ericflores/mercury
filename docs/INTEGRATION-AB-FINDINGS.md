@@ -48,6 +48,11 @@ it does not support a figure such as "3.2 times".
   which outruns the decoders), the Watterson engine, a pinned channel seed,
   incompressible payload. Each configuration is a separate run of the same
   test with the environment variables of the switches set or not.
+- The runs labelled "all" were made on the development branch
+  (`claude/mercury-adaptive-modem-o5hsi7`), where `MERCURY_RX_ALL` also turned on
+  the decision-directed attempt of proposal 20, which is not in this
+  branch; on the session recordings that attempt added one frame and lost
+  none.
 - "All" is `MERCURY_RX_ALL=1` (09 auto, 19 at 4, 26, 07 weights and notch,
   08, 20, 23's early termination), or the same set named one by one.
 - Time is the test's own duration: start-up, connect, transfer, disconnect.
@@ -179,7 +184,8 @@ both configurations of seed 3 had.
 Every optional attempt is one more chance for a wrong frame to pass the
 CRC. Two controls, stock against every receiver switch at once
 (`t4f3+cp4+pt+nw+dd+nt+b8+es`; `t4+cp4+nw+dd+nt+b8+es` for the modes under
-nine carriers), `utils/rx_bench`. A frame "delivered" here is a false
+nine carriers; run on the development branch, where the token `dd`, the
+decision-directed attempt, exists), `utils/rx_bench`. A frame "delivered" here is a false
 accept.
 
 **Noise only** (no burst at all; channel `noise`): frames accepted, stock
@@ -265,6 +271,6 @@ seed=$(grep -ho 'session CRC seed 0x[0-9a-f]*' /tmp/off/*.timing.log | head -1 |
 env $E MERCURY_CH_NO=-45 MERCURY_CH_GAIN=0.3 MERCURY_CH_TONE=1625,-10 MERCURY_TEST_PAYLOAD_B=600 \
     MERCURY_NOTCH=1 go test -count=1 -run '^TestMercuryARQTransfer$' -v ./...
 # false-accept controls: every "delivered" frame is a false accept
-(cd ../../utils && ./rx_bench DATAC1 1000 0 0 1 noise stock,t4f3+cp4+pt+nw+dd+nt+b8+es)
-(cd ../../utils && RX_BENCH_WRONG_SEED=1 ./rx_bench DATAC1 300 -1 1 2 awgn stock,t4f3+cp4+pt+nw+dd+nt+b8+es)
+(cd ../../utils && ./rx_bench DATAC1 1000 0 0 1 noise stock,t4f3+cp4+pt+nw+nt+b8+es)
+(cd ../../utils && RX_BENCH_WRONG_SEED=1 ./rx_bench DATAC1 300 -1 1 2 awgn stock,t4f3+cp4+pt+nw+nt+b8+es)
 ```

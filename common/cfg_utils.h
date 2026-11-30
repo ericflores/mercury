@@ -43,6 +43,8 @@
 #define CFG_KEY_RADIO_DEVICE        "main:radio_device"
 #define CFG_KEY_INPUT_DEVICE        "main:input_device"
 #define CFG_KEY_OUTPUT_DEVICE       "main:output_device"
+#define CFG_KEY_INPUT_DEVICE_NAME   "main:input_device_name"
+#define CFG_KEY_OUTPUT_DEVICE_NAME  "main:output_device_name"
 #define CFG_KEY_CAPTURE_CHANNEL     "main:capture_channel"
 #define CFG_KEY_SOUND_SYSTEM        "main:sound_system"
 #define CFG_KEY_ARQ_TCP_BASE_PORT   "main:arq_tcp_base_port"
@@ -81,11 +83,14 @@
 #define CFG_KEY_RX_EARLY_STOP       "audio:rx_early_stop"
 #define CFG_KEY_RX_DECISION_DIRECTED "audio:rx_decision_directed"
 #define CFG_KEY_QAM16C2_TX_CLIP     "audio:qam16c2_tx_clip"
+#define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
 #define CFG_KEY_TNC_BUFFER_REPORT_MS "tnc:buffer_report_ms"
+#define CFG_KEY_TNC_ABSORB_IDLE_DISCONNECT_S "tnc:absorb_idle_disconnect_s"
 #define CFG_KEY_ARQ_RETRY_STAGGER_MS          "arq:retry_stagger_ms"
 #define CFG_KEY_ARQ_SILENCE_FALLBACK_S        "arq:silence_fallback_s"
 #define CFG_KEY_ARQ_CALL_MAX_S                "arq:call_max_s"
+#define CFG_KEY_ARQ_CALL_MFSK500              "arq:call_mfsk500"
 #define CFG_KEY_ARQ_MFSK_TX_ONLY              "arq:mfsk_tx_only"
 #define CFG_KEY_ARQ_MAX_KEYDOWN_S             "arq:max_keydown_s"
 #define CFG_KEY_BUSY_DETECT                   "channel:busy_detect"
@@ -116,6 +121,11 @@ typedef struct {
     ptt_config_t ptt;               /* selected PTT method and backend config */
     char     input_device[512];
     char     output_device[512];
+    /* The two devices' names when they were chosen: used to find a device
+     * whose id is gone (Windows gives a USB codec a new id when it is
+     * re-plugged or re-enumerated, under the same name). */
+    char     input_device_name[512];
+    char     output_device_name[512];
     int      capture_channel;       /* LEFT / RIGHT / STEREO */
     int      sound_system;          /* AUDIO_SUBSYSTEM_* or -1 for auto */
     int      arq_tcp_base_port;
@@ -142,6 +152,10 @@ typedef struct {
     int      call_max_s;                /* ARQ: the longest a station calls,
                                          * seconds, whatever RETRIES says.
                                          * Default 300, 0 = no cap, max 3600. */
+    bool     call_mfsk500;              /* ARQ: wider than 500 Hz, also CALL
+                                         * on the 500 Hz MFSK (27 s frames).
+                                         * Default true; false suits calling
+                                         * scanning gateways.                */
     bool     mfsk_tx_only;              /* ARQ: transmit MFSK only (FSK-only
                                          * radios).  Default false.          */
     int      max_keydown_s;             /* ARQ: longest carousel round asked
@@ -200,11 +214,21 @@ typedef struct {
                                     * slow external PTT more time to key up
                                     * before the signal starts. Clamped
                                     * 0..2000. */
+    bool     pulse_keepalive;       /* PulseAudio: keep playback fed with
+                                    * silence between transmissions (#591);
+                                    * costs idle CPU, so off by default. */
     int      tnc_keepalive_s;       /* IAMALIVE interval on the TNC control
                                     * port. Default 60, clamped 5..600.   */
     int      tnc_buffer_report_ms;  /* BUFFER report interval on the TNC
                                     * control port. Default 1000, clamped
                                     * 100..10000.                          */
+    int      tnc_absorb_idle_disconnect_s; /* Answer OK to, and ignore, a
+                                    * DISCONNECT that comes in a session with
+                                    * no host data for this long (or with it
+                                    * held back by a full TX queue), unless one came in the
+                                    * last 60 s or one went through (Winlink Express
+                                    * P2P inactivity timeout, #392).  Default
+                                    * 0 (off); else 30..3600, 240 suggested. */
     bool     busy_detect;           /* Channel-busy detector on/off. Default
                                     * false (opt-in). Emits VARA "BUSY ON/OFF". */
     int      busy_threshold_db;     /* Passband peak dB above noise floor to

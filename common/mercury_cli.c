@@ -18,6 +18,7 @@
 #include "mercury_version.h"
 #include "freedv_api.h"
 #include "modem_mfsk.h"
+#include "modem_psk.h"
 #include "ldpc_codes.h"
 #include "audioio/audioio.h"
 #include "radio_io.h"
@@ -235,6 +236,7 @@ int mercury_cli_parse(int argc, char **argv,
             if (optarg)
             {
                 snprintf(out->cfg.input_device, sizeof(out->cfg.input_device), "%s", optarg);
+                out->cfg.input_device_name[0] = '\0';   /* the saved name is another device's */
                 cli_set_input = true;
             }
             break;
@@ -242,6 +244,7 @@ int mercury_cli_parse(int argc, char **argv,
             if (optarg)
             {
                 snprintf(out->cfg.output_device, sizeof(out->cfg.output_device), "%s", optarg);
+                out->cfg.output_device_name[0] = '\0';
                 cli_set_output = true;
             }
             break;
@@ -482,6 +485,7 @@ int mercury_cli_parse(int argc, char **argv,
                    cfg_sound_system_name(cfg_sound_system),
                    cfg_sound_system_name(out->cfg.sound_system));
             out->cfg.input_device[0] = '\0';
+            out->cfg.input_device_name[0] = '\0';
         }
         if (!cli_set_output && out->cfg.output_device[0])
         {
@@ -491,6 +495,7 @@ int mercury_cli_parse(int argc, char **argv,
                    cfg_sound_system_name(cfg_sound_system),
                    cfg_sound_system_name(out->cfg.sound_system));
             out->cfg.output_device[0] = '\0';
+            out->cfg.output_device_name[0] = '\0';
         }
     }
 
@@ -584,10 +589,10 @@ static void list_modulation_modes(int freedv_verbosity, bool verbose)
         printf("Mode index: %d\n", i);
         printf("Opening mode %s (%d)\n", freedv_mode_names[i], freedv_modes[i]);
 
-        if (mercury_mode_is_mfsk(freedv_modes[i]))
+        if (mercury_mode_is_mfsk(freedv_modes[i]) || mercury_mode_is_psk(freedv_modes[i]))
         {
             /* Non-FreeDV backend: ask it the same questions directly. */
-            const modem_backend_t *be = &modem_backend_mfsk;
+            const modem_backend_t *be = mercury_mode_is_psk(freedv_modes[i]) ? &modem_backend_psk : &modem_backend_mfsk;
             void *ctx = be->open(freedv_modes[i]);
             if (ctx == NULL) { printf("Failed to open mode %d\n", freedv_modes[i]); continue; }
             int bits = be->bits_per_frame(ctx);
@@ -601,7 +606,7 @@ static void list_modulation_modes(int freedv_verbosity, bool verbose)
                 printf("payload bitrate: %.0f bit/s\n",
                        (bits / 8 - 2) * 8.0 / ((double)nsam / fs));
             if (be->bandwidth_hz)
-                printf("occupied bandwidth: %d Hz (tone span)\n", be->bandwidth_hz(ctx));
+                printf("occupied bandwidth: %d Hz\n", be->bandwidth_hz(ctx));
             printf("\n");
             be->close(ctx);
             continue;

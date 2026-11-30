@@ -29,6 +29,7 @@ void tearDown(void)
 {
     unsetenv("CAR_CS_DECODABLE"); unsetenv("CAR_CHAT"); unsetenv("CAR_CHAT_REPLY_MS"); unsetenv("CAR_BW");
     unsetenv("CAR_SCRIPT"); unsetenv("CAR_MFSK_TX"); unsetenv("CAR_KBD");
+    unsetenv("CAR_CTL_SNR_OFFSET"); unsetenv("CAR_NOISE");
 }
 
 static void check(uint64_t seed, const char *chan, bool bidir)
@@ -308,8 +309,9 @@ static void test_carousel_dark_rounds_drop_the_rung(void)
  * air 14 s after each pair of unheard polls (on air, NW8L-KA8RYU, MPD -5 dB:
  * 97 s, and vARIM gave up on the /OK 25 s before it came).  The frames: A's
  * message (0), B's poll (1), A's poll (2), B's message, first round (3), A's
- * poll on DATAC4 (4), B's DATAC4 round (5), then A's floor polls for 2
- * frames (6, 7, 8), the three lost. */
+ * poll on the 2 kHz MFSK rung (4), B's round there (5), then A's floor polls
+ * (6, 7, 8), the three lost.  (Through 2.0's first ladder that rung was
+ * DATAC4, and the run 11 frames.) */
 static void test_carousel_unheard_polls_free_their_slots(void)
 {
     static const int lost[] = { 5, 6, 7, 8 };
@@ -318,7 +320,7 @@ static void test_carousel_unheard_polls_free_their_slots(void)
     carousel_sim_force_losses(NULL, 0);
     carousel_sim_run(1, "cliff:-7", false, LIMIT_MS, &r);
     TEST_ASSERT_TRUE(r.intact);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(11, r.frames, "the frame order changed: pick the lost frames again (CAR_TRACE=1)");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(8, r.frames, "the frame order changed: pick the lost frames again (CAR_TRACE=1)");
     carousel_sim_force_losses(lost, 4);
     carousel_sim_run(1, "cliff:-7", false, LIMIT_MS, &r);
     carousel_sim_force_losses(NULL, -1);
@@ -445,6 +447,222 @@ static void test_carousel_round_with_its_poll_scored_as_declared(void)
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, r.under_scored, "scored as fewer frames than were sent");
 }
 
+/* CAR_CTL_SNR_OFFSET: the control frames' estimate reads that much off, and
+ * only theirs (#501).  The frames are still decoded and delivered -- the knob
+ * is the estimate, not the channel -- so the session still completes, and the
+ * data frames' readings do not move.  The default (0) is the channel as it
+ * reads: the same run, down to the frame count. */
+static void test_carousel_ctl_snr_offset_moves_only_the_control_reading(void)
+{
+    car_sim_result_t plain, zero, off;
+    char what[96];
+
+    carousel_sim_run(3, "cliff:10", false, LIMIT_MS, &plain);
+    setenv("CAR_CTL_SNR_OFFSET", "0", 1);
+    carousel_sim_run(3, "cliff:10", false, LIMIT_MS, &zero);
+    unsetenv("CAR_CTL_SNR_OFFSET");
+    snprintf(what, sizeof(what), "the offset 0 run differs from the plain one (seed 3 cliff:10)");
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(plain.done_ms, zero.done_ms, what);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(plain.frames, zero.frames, what);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(plain.keydowns, zero.keydowns, what);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(plain.ctl_frames, zero.ctl_frames, what);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(plain.data_frames, zero.data_frames, what);
+
+    setenv("CAR_CTL_SNR_OFFSET", "-10", 1);
+    carousel_sim_run(3, "cliff:10", false, LIMIT_MS, &off);
+    unsetenv("CAR_CTL_SNR_OFFSET");
+
+    /* The control frames read ten dB lower than they did ... */
+    snprintf(what, sizeof(what), "the control frames read %.2f dB, the data frames %.2f dB",
+             off.ctl_snr_db, off.data_snr_db);
+    TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.5f, (float)(plain.ctl_snr_db - 10.0), (float)off.ctl_snr_db, what);
+    /* ... and the data frames read what they read. */
+    TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.5f, (float)plain.data_snr_db, (float)off.data_snr_db, what);
+    /* The frames are still decoded: the session completes, and what arrives is
+     * what was sent. */
+    TEST_ASSERT_TRUE_MESSAGE(off.intact, what);
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(0, off.done_ms, what);
+    TEST_ASSERT_GREATER_THAN_INT_MESSAGE(0, off.ctl_frames, what);
+    TEST_ASSERT_GREATER_THAN_INT_MESSAGE(0, off.data_frames, what);
+}
+
+/* Below the control mode's cliff the knob takes the frames out, not just the
+ * reading: at cliff:0 with the control mode reading -10 dB it sits below its
+ * -7 dB cliff, the polls mostly stop coming, and the session falls to the
+ * MFSK floor -- the control-deaf regime (#501's other half).  The same
+ * channel at offset 0 rides DATAC3. */
+static void test_carousel_ctl_snr_offset_below_the_cliff_falls_to_the_floor(void)
+{
+    car_sim_result_t plain, off;
+    char what[128];
+
+    carousel_sim_run(1, "cliff:0", false, LIMIT_MS, &plain);
+    setenv("CAR_CTL_SNR_OFFSET", "-10", 1);
+    carousel_sim_run(1, "cliff:0", false, LIMIT_MS, &off);
+    unsetenv("CAR_CTL_SNR_OFFSET");
+
+    TEST_ASSERT_TRUE_MESSAGE(plain.intact, "offset 0 baseline");
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(0, plain.done_ms, "offset 0 baseline");
+    snprintf(what, sizeof(what), "control reads %.1f dB, data %.1f dB, done in %llu ms against %llu ms",
+             off.ctl_snr_db, off.data_snr_db,
+             (unsigned long long)off.done_ms, (unsigned long long)plain.done_ms);
+    TEST_ASSERT_TRUE_MESSAGE(off.intact, what);
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(0, off.done_ms, what);
+    /* The frames that do come through read ten dB low; the data frames read
+     * as the channel reads them. */
+    TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.5f, (float)(plain.ctl_snr_db - 10.0), (float)off.ctl_snr_db, what);
+    TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.5f, (float)plain.data_snr_db, (float)off.data_snr_db, what);
+    /* ...and the ones below the cliff do not come: the session spends its
+     * time on the floor.  Twice the offset 0 run, not three times: with the
+     * data frames' readings taken for the estimate (#501) the data still
+     * goes on DATAC3 between the floor's stretches -- 986 s here, 2395 s
+     * before, and 523 to 1092 s on seeds 2-10 against 2071 to 2446. */
+    TEST_ASSERT_GREATER_THAN_MESSAGE(plain.done_ms * 2, off.done_ms, what);
+}
+
+/* Control frames reading low, the data frames reading true: the session
+ * still climbs, its rungs chosen by the data frames' readings (#501).  The
+ * offset's runs within a margin of the offset 0 run: the start rung still
+ * follows the connect hint, a control-mode reading, so one more step of the
+ * climb is left to pay.  Before the fix, the low readings held the estimate
+ * under the top rungs' gates: awgn:0.02 took 84.8 s at -6 and 68.7 s at -10
+ * against 52.1 s, and the messages on cliff:16 never went on QAM16C2. */
+static void test_carousel_low_control_readings_do_not_hold_the_ladder(void)
+{
+    car_sim_result_t zero, off;
+    char what[128];
+    static const char *const offs[] = { "-6", "-10" };
+
+    carousel_sim_run(1, "awgn:0.02", false, LIMIT_MS, &zero);
+    TEST_ASSERT_TRUE_MESSAGE(zero.intact && zero.done_ms, "offset 0 baseline (awgn:0.02)");
+    for (size_t i = 0; i < sizeof offs / sizeof *offs; i++) {
+        setenv("CAR_CTL_SNR_OFFSET", offs[i], 1);
+        carousel_sim_run(1, "awgn:0.02", false, LIMIT_MS, &off);
+        unsetenv("CAR_CTL_SNR_OFFSET");
+        snprintf(what, sizeof(what), "awgn:0.02 at %s dB: done in %llu ms against %llu ms", offs[i],
+                 (unsigned long long)off.done_ms, (unsigned long long)zero.done_ms);
+        TEST_ASSERT_TRUE_MESSAGE(off.intact && off.done_ms, what);
+        TEST_ASSERT_TRUE_MESSAGE(off.done_ms * 4 <= zero.done_ms * 5, what);   /* within 25 % */
+    }
+
+    /* Message traffic on a clean high-SNR channel, the shape of NW8L's MPD
+     * runs: few data frames between many control frames. */
+    setenv("CAR_SCRIPT", "A2500+1000,B300+2000,A2000+4000,B300+6000,"
+                         "A2000+8000,B300+10000,A1000+12000,B300+14000", 1);
+    carousel_sim_run(1, "cliff:16", false, LIMIT_MS, &zero);
+    setenv("CAR_CTL_SNR_OFFSET", "-10", 1);
+    carousel_sim_run(1, "cliff:16", false, LIMIT_MS, &off);
+    unsetenv("CAR_CTL_SNR_OFFSET");
+    unsetenv("CAR_SCRIPT");
+    snprintf(what, sizeof(what), "cliff:16 messages at -10 dB: done in %llu ms against %llu ms",
+             (unsigned long long)off.done_ms, (unsigned long long)zero.done_ms);
+    TEST_ASSERT_TRUE_MESSAGE(zero.intact && zero.done_ms, what);
+    TEST_ASSERT_TRUE_MESSAGE(off.intact && off.done_ms, what);
+    TEST_ASSERT_TRUE_MESSAGE(off.done_ms * 10 <= zero.done_ms * 11, what);   /* within 10 % */
+}
+
+/* The estimate's step up to the first data frame's reading (#501) corrects
+ * the estimate, not the channel: the reading the peer's last report of me is
+ * paired with moves with it.  Without that, peer_hears_me_db took the step
+ * for a channel risen both ways, and the caller, hearing the callee 3 dB up
+ * while the callee heard it 9 dB down, polled it on a DATAC16 it could not
+ * decode: these messages took 3936 s, against 2576 s with the control mode
+ * reading true. */
+static void test_carousel_estimate_step_is_not_a_channel_step(void)
+{
+    car_sim_result_t zero, off;
+    char what[128];
+
+    setenv("CAR_SCRIPT", "A2500+1000,B300+2000,A2000+4000,B300+6000,"
+                         "A2000+8000,B300+10000,A1000+12000,B300+14000", 1);
+    carousel_sim_run(4, "stepa:0:-9:20:12", false, LIMIT_MS, &zero);
+    setenv("CAR_CTL_SNR_OFFSET", "-8", 1);
+    carousel_sim_run(4, "stepa:0:-9:20:12", false, LIMIT_MS, &off);
+    unsetenv("CAR_CTL_SNR_OFFSET");
+    unsetenv("CAR_SCRIPT");
+    snprintf(what, sizeof(what), "stepa:0:-9:20:12 messages at -8 dB: done in %llu ms against %llu ms",
+             (unsigned long long)off.done_ms, (unsigned long long)zero.done_ms);
+    TEST_ASSERT_TRUE_MESSAGE(zero.intact && zero.done_ms, what);
+    TEST_ASSERT_TRUE_MESSAGE(off.intact && off.done_ms, what);
+    TEST_ASSERT_TRUE_MESSAGE(off.done_ms <= zero.done_ms, what);
+}
+
+
+/* A drop below the control mode mid-transfer (step:0:-10:60, messages:
+ * 5 KB from A, a line from B later).  B reads A at -10 dB, below the control
+ * mode, and polls for A's round at the floor; A, deaf to that DATAC16 poll,
+ * sends nothing there.  B stays at the floor (car_on_time, CAR_T_W): back on
+ * DATAC3, where nothing of A's decodes at -10 dB, it missed A's floor
+ * control until its own silence put it at the floor.  The longest B went
+ * without hearing A, over seeds 1-10: 121 s before, 91 s with this. */
+static void test_carousel_drop_below_the_control_mode_stays_at_the_floor(void)
+{
+    uint64_t worst = 0;
+    char what[96];
+    setenv("CAR_SCRIPT", "A5000+1000,B300+150000", 1);
+    for (uint64_t seed = 1; seed <= 10; seed++) {
+        car_sim_result_t r;
+        carousel_sim_run(seed, "step:0:-10:60", false, LIMIT_MS, &r);
+        snprintf(what, sizeof(what), "seed %llu", (unsigned long long)seed);
+        TEST_ASSERT_TRUE_MESSAGE(r.intact && r.done_ms, what);
+        if (r.silent_ms[1] > worst) worst = r.silent_ms[1];
+    }
+    unsetenv("CAR_SCRIPT");
+    snprintf(what, sizeof(what), "B's longest silence %llu ms", (unsigned long long)worst);
+    TEST_ASSERT_TRUE_MESSAGE(worst < 105000, what);
+}
+
+/* BUFFER at the floor (car_tx_inflight_unstopped): a block a BREAK said is
+ * in comes off the host's count ahead of the poll that retires it -- which on
+ * air came minutes later or was lost (VE4KLM -> K7EK, 15 Nov 2026: 753 bytes
+ * shown until the ABORT, the first block in for two minutes) -- and the count
+ * never claims a byte the peer has not delivered. */
+static void test_carousel_floor_buffer_follows_breaks(void)
+{
+    static const char *FLOOR[] = { "cliff:-9", "cliff:-11", "fade:-9:0.5" };
+    int drops = 0;
+    char what[96];
+    for (size_t c = 0; c < sizeof(FLOOR) / sizeof(FLOOR[0]); c++)
+        for (uint64_t seed = 1; seed <= 5; seed++)
+            for (int bidir = 0; bidir <= 1; bidir++) {
+                car_sim_result_t r;
+                carousel_sim_run(seed, FLOOR[c], bidir, LIMIT_MS, &r);
+                snprintf(what, sizeof(what), "seed %llu %s %s: %zu bytes shown as in, undelivered",
+                         (unsigned long long)seed, FLOOR[c], bidir ? "bidir" : "oneway", r.buffer_overclaim);
+                TEST_ASSERT_TRUE_MESSAGE(r.intact && r.done_ms, what);
+                TEST_ASSERT_EQUAL_size_t_MESSAGE(0, r.buffer_overclaim, what);
+                drops += r.buffer_break_drops;
+            }
+    TEST_ASSERT_TRUE_MESSAGE(drops > 0, "no BREAK ever lowered BUFFER at the floor");
+}
+
+/* The receiver's "done" at the floor, lost on its way back (#604): two floor
+ * rounds unanswered put the receiver's control on MFSK (CAR_DEAF_LOSS), so
+ * the sender learns the data is in well inside its 240 s lost-peer watchdog.
+ * On air (VE4KLM -> K7EK, 15 Nov 2026) both DATAC16 "done" polls were lost
+ * and the sender went on with floor rounds until its host gave up; before,
+ * here, seed 2 heard nothing of the receiver for 280 s and the tail reached
+ * 252 s. */
+static void test_carousel_floor_lost_done_moves_to_mfsk(void)
+{
+    setenv("CAR_SCRIPT", "A753", 1);
+    setenv("CAR_CONFIRM", "1", 1);
+    char what[128] = "";
+    bool ok = true;
+    for (uint64_t seed = 1; seed <= 10 && ok; seed++) {
+        car_sim_result_t r;
+        carousel_sim_run(seed, "ctlloss:-9:-3:0.85", false, LIMIT_MS, &r);
+        snprintf(what, sizeof(what), "seed %llu: done %llu ms, confirmed %llu ms, sender silent %llu ms",
+                 (unsigned long long)seed, (unsigned long long)r.done_ms, (unsigned long long)r.confirm_ms,
+                 (unsigned long long)r.silent_ms[0]);
+        ok = r.intact && r.done_ms && r.confirm_ms && r.confirm_ms - r.done_ms < 150000 && r.silent_ms[0] < 200000;
+    }
+    /* before the assert, which leaves the test: the runs after it read these */
+    unsetenv("CAR_CONFIRM");
+    unsetenv("CAR_SCRIPT");
+    TEST_ASSERT_TRUE_MESSAGE(ok, what);
+}
+
 static void test_carousel_drain_budget_fits_the_floor(void)
 {
     car_t *c = calloc(1, sizeof(*c));
@@ -477,26 +695,43 @@ static void test_carousel_piece_size_agrees(void)
 /* The bandwidth table, and the cap clamping the start rungs both ways. */
 static void test_carousel_bandwidth_max_level(void)
 {
-    TEST_ASSERT_EQUAL_INT(3, car_max_level_for_bw(500));          /* DATAC3 */
+    /* every bandwidth has all seven rungs, each its own modes on top */
+    TEST_ASSERT_EQUAL_INT(CAR_NLEVELS - 1, car_max_level_for_bw(500));
     TEST_ASSERT_EQUAL_INT(CAR_NLEVELS - 1, car_max_level_for_bw(2300));
     TEST_ASSERT_EQUAL_INT(CAR_NLEVELS - 1, car_max_level_for_bw(2750));
     TEST_ASSERT_EQUAL_INT(CAR_NLEVELS - 1, car_max_level_for_bw(0));
-    TEST_ASSERT_EQUAL_INT(FREEDV_MODE_DATAC3, car_level_mode(car_max_level_for_bw(500)));
+    TEST_ASSERT_EQUAL_INT(FREEDV_MODE_QAM16N2, car_bw_level_mode(500, CAR_NLEVELS - 1));
+    TEST_ASSERT_EQUAL_INT(FREEDV_MODE_DATAN1, car_bw_level_mode(500, 4));
+    TEST_ASSERT_EQUAL_INT(FREEDV_MODE_DATAC17W, car_bw_level_mode(2750, 5));
+    TEST_ASSERT_EQUAL_INT(FREEDV_MODE_QAM16C2, car_bw_level_mode(2300, CAR_NLEVELS - 1));
 
+    /* a cap still clamps the start rungs both ways */
     car_t *c = calloc(1, sizeof(*c));
     car_io_t io = {0};
     car_init(c, &io, 6, 5);
-    car_set_max_level(c, car_max_level_for_bw(500));
+    car_set_max_level(c, 3);
     car_start_sender(c, 0);
     TEST_ASSERT_EQUAL_INT(3, c->snr_level);
     TEST_ASSERT_EQUAL_INT(3, c->peer_snr_level);
     TEST_ASSERT_EQUAL_INT(3, c->tx_level);
     TEST_ASSERT_EQUAL_INT(3, c->poll_level);
-    /* rung 0 is the session's floor; the rest of the ladder is everyone's */
+    /* the session's ladder is its bandwidth's: BW2300's until set */
     TEST_ASSERT_EQUAL_INT(MERCURY_MODE_MFSK, car_session_level_mode(c, 0));
-    car_set_floor_mode(c, MERCURY_MODE_MFSK_N32);
+    car_set_bandwidth(c, 500, MERCURY_MODE_MFSK_N32);
     TEST_ASSERT_EQUAL_INT(MERCURY_MODE_MFSK_N32, car_session_level_mode(c, 0));
     TEST_ASSERT_EQUAL_INT(FREEDV_MODE_DATAC15, car_session_level_mode(c, 1));
+    TEST_ASSERT_EQUAL_INT(FREEDV_MODE_QAM16N1, car_session_level_mode(c, 5));
+    /* a wider session on the deep floor: the 500 Hz MFSK under its own rungs */
+    car_set_bandwidth(c, 2300, MERCURY_MODE_MFSK_N32);
+    TEST_ASSERT_EQUAL_INT(MERCURY_MODE_MFSK_N32, car_session_level_mode(c, 0));
+    for (int lv = 1; lv < CAR_NLEVELS; lv++)
+        TEST_ASSERT_EQUAL_INT(car_bw_level_mode(2300, lv), car_session_level_mode(c, lv));
+    car_set_bandwidth(c, 2750, MERCURY_MODE_MFSK_N32);
+    TEST_ASSERT_EQUAL_INT(MERCURY_MODE_MFSK_N32, car_session_level_mode(c, 0));
+    for (int lv = 1; lv < CAR_NLEVELS; lv++)
+        TEST_ASSERT_EQUAL_INT(car_bw_level_mode(2750, lv), car_session_level_mode(c, lv));
+    car_set_bandwidth(c, 2300, MERCURY_MODE_MFSK);
+    TEST_ASSERT_EQUAL_INT(MERCURY_MODE_MFSK, car_session_level_mode(c, 0));
     free(c);
 }
 
@@ -597,12 +832,85 @@ static void test_carousel_max_keydown(void)
     kd_check("cliff:-5", 8, true, "CAR_KEYDOWN_A", 1, false);
 }
 
+/* A control loss (CAR_DEAF_LOSS) on a link where control is not being lost:
+ * BW500, -5 dB both ways, where DATAC16 decodes every frame.  Counting an
+ * unanswered round as a lost answer set it 13-45 times a run, and held to the
+ * end of the session it kept the callee's control on 26 s MFSK frames: these
+ * seeds' A->B did not finish in 2 h (rafael2k's bench on #538: 2, 9, 12, 16,
+ * 17, 26; 31, 45, 107, 118 of 120), where mercuryv2 took 5187-7028 s.  Asks
+ * only, but held for good, 2 and 44 still did not.  Asks only, held 60 s:
+ * all finish, the slowest in 6606 s. */
+void test_carousel_bw500_control_loss_does_not_stall(void)
+{
+    static const uint64_t SEEDS[] = { 2, 9, 12, 16, 17, 26, 31, 44, 45, 107, 118 };
+    setenv("CAR_BW", "500", 1);
+    for (size_t k = 0; k < sizeof(SEEDS) / sizeof(SEEDS[0]); k++) {
+        car_sim_result_t r;
+        char what[64];
+        carousel_sim_run(SEEDS[k], "cliff:-5", true, 7200000, &r);
+        snprintf(what, sizeof(what), "seed %llu cliff:-5 bidir BW500: a2b %d b2a %d",
+                 (unsigned long long)SEEDS[k], (int)r.a2b, (int)r.b2a);
+        TEST_ASSERT_TRUE_MESSAGE(r.intact, what);
+        TEST_ASSERT_EQUAL_MESSAGE(CAR_SIM_BYTES, r.a2b, what);
+        TEST_ASSERT_EQUAL_MESSAGE(CAR_SIM_BYTES, r.b2a, what);
+    }
+}
+
+/* QRM that keeps looking like a frame's start holds the caller's keydown for
+ * at most one keydown's length, then it keys: the peer keys only in its slots,
+ * which the caller keeps clear of anyway.  On air (N3JXB-VE4KLM, 2026-11-16)
+ * the hold had no end: 116 s, and the lost-peer watchdog ended the session.
+ * Here 300 s of it from 20 s on: without the cap these finished only after
+ * it (427 s one way, 495 s both), with it inside it (112 s, 260 s).  Only a
+ * reservation is capped -- a caught preamble, a NAV header -- never a live
+ * sign: a decoder in sync, or the busy detector, holds the caller as long as
+ * it lasts, so it does not key over a station it senses (#607 review). */
+static void test_carousel_noise_does_not_hold_the_caller(void)
+{
+    static const struct { const char *chan; bool bidir; bool timed; } RUNS[] = {
+        { "clean", false, true }, { "clean", true, true },
+        { "fade:8:1.0", true, false }, { "cliff:3", true, false },
+    };
+    static const char *RESERVED[] = { "20000:300000:pre", "20000:300000:nav" };
+    for (size_t n = 0; n < 2; n++) {
+        setenv("CAR_NOISE", RESERVED[n], 1);
+        for (size_t k = 0; k < sizeof(RUNS) / sizeof(RUNS[0]); k++)
+            for (uint64_t seed = 1; seed <= 3; seed++) {
+                car_sim_result_t r;
+                char what[96];
+                check(seed, RUNS[k].chan, RUNS[k].bidir);
+                carousel_sim_run(seed, RUNS[k].chan, RUNS[k].bidir, LIMIT_MS, &r);
+                snprintf(what, sizeof(what), "%s seed %llu %s %s, done at %llu ms", RESERVED[n],
+                         (unsigned long long)seed, RUNS[k].chan, RUNS[k].bidir ? "bidir" : "oneway",
+                         (unsigned long long)r.done_ms);
+                if (RUNS[k].timed) TEST_ASSERT_LESS_THAN_UINT64_MESSAGE(320000, r.done_ms, what);
+            }
+    }
+    /* A live sign is waited out, however long: done only after the noise. */
+    static const char *LIVE[] = { "20000:300000:sync", "20000:300000:busy" };
+    for (size_t n = 0; n < 2; n++) {
+        setenv("CAR_NOISE", LIVE[n], 1);
+        for (int bidir = 0; bidir < 2; bidir++) {
+            car_sim_result_t r;
+            char what[96];
+            check(1, "clean", bidir);
+            carousel_sim_run(1, "clean", bidir, LIMIT_MS, &r);
+            snprintf(what, sizeof(what), "%s clean %s, done at %llu ms", LIVE[n],
+                     bidir ? "bidir" : "oneway", (unsigned long long)r.done_ms);
+            TEST_ASSERT_GREATER_OR_EQUAL_UINT64_MESSAGE(320000, r.done_ms, what);
+        }
+    }
+    unsetenv("CAR_NOISE");
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_carousel_bidir_completes_intact);
     RUN_TEST(test_carousel_oneway_completes_intact);
     RUN_TEST(test_carousel_floor_control_plane);
+    RUN_TEST(test_carousel_floor_buffer_follows_breaks);
+    RUN_TEST(test_carousel_floor_lost_done_moves_to_mfsk);
     RUN_TEST(test_carousel_lost_probe_poll);
     RUN_TEST(test_carousel_fading_no_blind_repoll);
     RUN_TEST(test_carousel_floor_handover_not_keyed_over);
@@ -624,6 +932,13 @@ int main(void)
     RUN_TEST(test_carousel_short_round_scored_as_sent);
     RUN_TEST(test_carousel_m_scores_a_short_round_as_sent);
     RUN_TEST(test_carousel_round_with_its_poll_scored_as_declared);
+    RUN_TEST(test_carousel_ctl_snr_offset_moves_only_the_control_reading);
+    RUN_TEST(test_carousel_ctl_snr_offset_below_the_cliff_falls_to_the_floor);
+    RUN_TEST(test_carousel_low_control_readings_do_not_hold_the_ladder);
+    RUN_TEST(test_carousel_estimate_step_is_not_a_channel_step);
+    RUN_TEST(test_carousel_drop_below_the_control_mode_stays_at_the_floor);
     RUN_TEST(test_carousel_idle_keeps_hearing_the_peer);
+    RUN_TEST(test_carousel_bw500_control_loss_does_not_stall);
+    RUN_TEST(test_carousel_noise_does_not_hold_the_caller);
     return UNITY_END();
 }

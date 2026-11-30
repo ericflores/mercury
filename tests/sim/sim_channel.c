@@ -5,6 +5,7 @@
 #include "arq_protocol.h"
 #include "freedv_api.h"
 #include "modem_mfsk.h"   /* MERCURY_MODE_MFSK */
+#include "modem_psk.h"    /* MERCURY_MODE_PSK3 */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,11 +24,15 @@ struct sim_channel {
     double   return_cliff_db; /* with per-mode PER: direction 1 also below this
                                * SNR, as a cliff (sim_channel_set_return_snr) */
     double   snr_dir_db[2];
+    int      ret_mode;        /* direction ret_dir (1 unless set) also loses */
+    double   ret_per;         /* this share of this mode's frames */
+    int      ret_dir;         /* (sim_channel_set_return_mode_per, _dir_mode_per) */
     sim_mode_per_t mode_per[SIM_MODE_PER_MAX]; /* empirical per-mode erasure */
     int      mode_per_count;
     bool     fading;          /* time-varying SNR (see sim_channel_set_fading) */
     double   fade_mean_db, fade_doppler_hz;
     double   fade_w[2][FADE_OSC], fade_ph[2][FADE_OSC][2];  /* per direction */
+    double   ctl_snr_offset;  /* the control mode's SNR reads this much off */
     uint32_t stat_sent[SIM_STAT_MODES], stat_ok[SIM_STAT_MODES];
     uint64_t stat_air_ms[SIM_STAT_MODES];
 };
@@ -40,6 +45,14 @@ static double mode_cliff_db(int freedv_mode)
     {
     case FREEDV_MODE_QAM16C2: return 13.0;
     case FREEDV_MODE_DATAC17: return  8.0;
+    /* the 2.0 bandwidth ladders, by what rung_sweep measured against the
+     * modes above: BW2750's 44-carrier rungs 1 dB over their BW2300
+     * versions; BW500's 9-carrier ones 1, 5 and 7 dB over DATAC3 */
+    case FREEDV_MODE_QAM16C2W: return 14.0;
+    case FREEDV_MODE_DATAC17W: return  9.0;
+    case FREEDV_MODE_QAM16N2:  return  7.0;
+    case FREEDV_MODE_QAM16N1:  return  5.0;
+    case FREEDV_MODE_DATAN1:   return  1.0;
     case FREEDV_MODE_DATAC1:  return  5.0;
     case FREEDV_MODE_DATAC3:  return  0.0;
     case FREEDV_MODE_DATAC4:  return -4.0;
@@ -49,6 +62,8 @@ static double mode_cliff_db(int freedv_mode)
     /* BW500's floor: 3 dB below (twice the airtime a bit), sim AWGN 90 %
      * at -14.1 dB against the 1 kHz floor's -11.1 (mfsk_channel_sweep) */
     case MERCURY_MODE_MFSK_N32: return -16.0;
+    case MERCURY_MODE_MFSK_W2:  return -10.0;   /* the floor + 3 dB (twice the rate) */
+    case MERCURY_MODE_PSK3:     return -3.0;    /* 90 % at -3.1 dB carrier S/N (psk_sweep) */
     case SIM_MODE_PATTERN: {  /* ~10 dB below DATAC16 (mfsk-margin) */
         /* SIM_PATTERN_CLIFF: utils/pattern_probe measures the real detector
          * at 50 % near -14.5 dB, -14 with a +25 Hz offset. */
@@ -73,6 +88,8 @@ sim_channel_t *sim_channel_create(const sim_channel_cfg_t *cfg)
     ch->per      = cfg->per;
     ch->guard_ms = cfg->guard_ms;
     ch->return_cliff_db = NAN;
+    ch->ret_mode = -1;
+    ch->ret_dir  = 1;
     return ch;
 }
 
@@ -119,6 +136,25 @@ void sim_channel_set_return_snr(sim_channel_t *ch, double snr_db)
 
 /* Direction 1 behind the return path's cliff (nvisa:B), on top of the
  * per-mode PER. */
+void sim_channel_set_return_mode_per(sim_channel_t *ch, int freedv_mode, double per)
+{
+    sim_channel_set_dir_mode_per(ch, 1, freedv_mode, per);
+}
+
+void sim_channel_set_dir_mode_per(sim_channel_t *ch, int dir, int freedv_mode, double per)
+{
+    if (!ch) return;
+    ch->ret_dir = dir & 1;
+    ch->ret_mode = freedv_mode;
+    ch->ret_per = per;
+}
+
+/* At least that direction's share for its mode (sim_channel_set_dir_mode_per). */
+static double return_per(const sim_channel_t *ch, int dir, int freedv_mode, double per)
+{
+    return (dir & 1) == ch->ret_dir && freedv_mode == ch->ret_mode && per < ch->ret_per ? ch->ret_per : per;
+}
+
 static bool below_return(const sim_channel_t *ch, int dir, int freedv_mode)
 {
     return (dir & 1) && !isnan(ch->return_cliff_db) && ch->return_cliff_db < mode_cliff_db(freedv_mode);
@@ -152,6 +188,40 @@ void sim_channel_set_fading(sim_channel_t *ch, double mean_snr_db, double dopple
         }
 }
 
+/* The control mode's SNR reads this much off (see sim_channel.h). */
+void sim_channel_set_ctl_snr_offset(sim_channel_t *ch, double db)
+{
+    if (ch) ch->ctl_snr_offset = db;
+}
+
+double sim_channel_ctl_snr_offset(const sim_channel_t *ch)
+{
+    return ch ? ch->ctl_snr_offset : 0.0;
+}
+
+/* The control mode's offset (0 for every other mode).  Applied where the
+ * channel judges a frame's SNR, not where the caller stamps it: a reading
+ * that low decides too, so the frames stop decoding once the mode is below
+ * its cliff -- the same narrowband deficit that reads low takes the mode
+ * out (#501). */
+static double ctl_off(const sim_channel_t *ch, int freedv_mode)
+{
+    return freedv_mode == ARQ_CONTROL_MODE ? ch->ctl_snr_offset : 0.0;
+}
+
+static double ctl_adj(const sim_channel_t *ch, int freedv_mode, double db)
+{
+    return db + ctl_off(ch, freedv_mode);
+}
+
+double sim_channel_mode_snr_db(const sim_channel_t *ch, uint64_t t0_ms, int dir,
+                               int freedv_mode, double fallback_db)
+{
+    if (!ch) return fallback_db;
+    if (ch->fading) return sim_channel_frame_snr(ch, t0_ms, dir, freedv_mode);
+    return ctl_adj(ch, freedv_mode, fallback_db);
+}
+
 /* |h(t)|^2 for one direction, mean 1. */
 static double fade_power(const sim_channel_t *ch, int dir, double t_s)
 {
@@ -170,14 +240,14 @@ static double fade_power(const sim_channel_t *ch, int dir, double t_s)
  * scales with the mode's operating point (its cliff), as in EESM: a fixed
  * small beta would reduce every fast mode to its worst instant. */
 static double frame_snr_db(const sim_channel_t *ch, int dir, uint64_t t0_ms,
-                           uint32_t air_ms, double cliff_db)
+                           uint32_t air_ms, double cliff_db, double snr_off_db)
 {
     double beta = pow(10.0, cliff_db / 10.0);
     if (beta < 0.5) beta = 0.5;
     double acc = 0;
     for (int i = 0; i < 8; i++) {
         double t = (t0_ms + (air_ms * (i + 0.5)) / 8.0) / 1000.0;
-        double snr = pow(10.0, ch->fade_mean_db / 10.0) * fade_power(ch, dir & 1, t);
+        double snr = pow(10.0, (ch->fade_mean_db + snr_off_db) / 10.0) * fade_power(ch, dir & 1, t);
         acc += exp(-snr / beta);
     }
     double eff = -beta * log(acc / 8.0);
@@ -196,7 +266,7 @@ double sim_channel_frame_snr(const sim_channel_t *ch, uint64_t t0_ms, int dir, i
     double acc = 0;
     for (int i = 0; i < 8; i++) {
         double t = (t0_ms + (air_ms * (i + 0.5)) / 8.0) / 1000.0;
-        acc += pow(10.0, ch->fade_mean_db / 10.0) * fade_power(ch, dir & 1, t);
+        acc += pow(10.0, (ch->fade_mean_db + ctl_off(ch, freedv_mode)) / 10.0) * fade_power(ch, dir & 1, t);
     }
     acc /= 8.0;
     return acc > 1e-9 ? 10.0 * log10(acc) : -90.0;
@@ -231,7 +301,8 @@ bool sim_channel_syncable(const sim_channel_t *ch, uint64_t now_ms,
 {
     double cliff = mode_cliff_db(freedv_mode);
     if (ch->fading)
-        return frame_snr_db(ch, dir, now_ms, sim_channel_airtime_ms(freedv_mode, 0), cliff) >= cliff;
+        return frame_snr_db(ch, dir, now_ms, sim_channel_airtime_ms(freedv_mode, 0),
+                            cliff, ctl_off(ch, freedv_mode)) >= cliff;
     if (ch->mode_per_count > 0) {
         for (int i = 0; i < ch->mode_per_count; i++)
             if (ch->mode_per[i].freedv_mode == freedv_mode)
@@ -239,7 +310,8 @@ bool sim_channel_syncable(const sim_channel_t *ch, uint64_t now_ms,
         return !below_return(ch, dir, freedv_mode);
     }
     if (ch->cliff_enabled)
-        return (ch->asym ? ch->snr_dir_db[dir & 1] : ch->snr_db) >= cliff;
+        return ctl_adj(ch, freedv_mode,
+                       ch->asym ? ch->snr_dir_db[dir & 1] : ch->snr_db) >= cliff;
     return true;
 }
 
@@ -249,16 +321,17 @@ double sim_channel_frame_per(const sim_channel_t *ch, uint64_t now_ms, int dir, 
     if (ch->fading) {
         uint32_t air = sim_channel_airtime_ms(freedv_mode, 0);
         double cliff = mode_cliff_db(freedv_mode);
-        if (frame_snr_db(ch, dir, now_ms, air, cliff) < cliff) per = SIM_CLIFF_PER;
+        if (frame_snr_db(ch, dir, now_ms, air, cliff, ctl_off(ch, freedv_mode)) < cliff) per = SIM_CLIFF_PER;
     } else if (ch->mode_per_count > 0) {
         for (int i = 0; i < ch->mode_per_count; i++)
             if (ch->mode_per[i].freedv_mode == freedv_mode) { per = ch->mode_per[i].per; break; }
         if (below_return(ch, dir, freedv_mode)) per = SIM_CLIFF_PER;
     } else if (ch->cliff_enabled &&
-               (ch->asym ? ch->snr_dir_db[dir & 1] : ch->snr_db) < mode_cliff_db(freedv_mode)) {
+               ctl_adj(ch, freedv_mode,
+                       ch->asym ? ch->snr_dir_db[dir & 1] : ch->snr_db) < mode_cliff_db(freedv_mode)) {
         per = SIM_CLIFF_PER;
     }
-    return per;
+    return return_per(ch, dir, freedv_mode, per);
 }
 
 bool sim_channel_schedule(sim_channel_t *ch, uint64_t now_ms,
@@ -270,7 +343,7 @@ bool sim_channel_schedule(sim_channel_t *ch, uint64_t now_ms,
     {
         uint32_t air = sim_channel_airtime_ms(freedv_mode, frame_size);
         double cliff = mode_cliff_db(freedv_mode);
-        if (frame_snr_db(ch, dir, now_ms, air, cliff) < cliff)
+        if (frame_snr_db(ch, dir, now_ms, air, cliff, ctl_off(ch, freedv_mode)) < cliff)
             per = SIM_CLIFF_PER;
     }
     else if (ch->mode_per_count > 0)
@@ -285,8 +358,10 @@ bool sim_channel_schedule(sim_channel_t *ch, uint64_t now_ms,
             per = SIM_CLIFF_PER;
     }
     else if (ch->cliff_enabled &&
-             (ch->asym ? ch->snr_dir_db[dir & 1] : ch->snr_db) < mode_cliff_db(freedv_mode))
+             ctl_adj(ch, freedv_mode,
+                     ch->asym ? ch->snr_dir_db[dir & 1] : ch->snr_db) < mode_cliff_db(freedv_mode))
         per = SIM_CLIFF_PER;
+    per = return_per(ch, dir, freedv_mode, per);
     bool erased = sim_channel_next_rand(ch) < per;
     uint32_t air = sim_channel_airtime_ms(freedv_mode, frame_size);
     if (freedv_mode >= 0 && freedv_mode < SIM_STAT_MODES) {

@@ -12,6 +12,7 @@
  */
 #include "unity.h"
 #include "modem_mfsk.h"
+#include "modem_psk.h"             /* MERCURY_MODE_PSK3 */
 #include "sim_clock.h"
 #include "sim_channel.h"
 #include "sim_endpoint.h"
@@ -25,6 +26,7 @@
 #include "freedv_api.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern int arq_test_session_bw_hz;   /* arq_test_stubs.c: the negotiated BW */
@@ -73,6 +75,17 @@ static bool intact_prefix(sim_endpoint_t *dst, const uint8_t *sent, size_t sent_
 }
 
 static arq_conn_state_t state(sim_endpoint_t *ep) { return sim_endpoint_session(ep)->conn_state; }
+
+/* Measured NVIS (pathsim --midlat-dist-nvis --snr 10), per-mode erasure: as
+ * ab_bench, conn_bench and carousel_sim.c. */
+static const sim_mode_per_t NVIS[] = {
+    { FREEDV_MODE_DATAC15, 0.20 }, { FREEDV_MODE_DATAC16, 0.20 },
+    { FREEDV_MODE_DATAC13, 0.30 }, { FREEDV_MODE_DATAC14, 0.30 },
+    { FREEDV_MODE_DATAC4,  0.45 }, { FREEDV_MODE_DATAC3,  0.67 },
+    { FREEDV_MODE_DATAC1,  0.89 }, { FREEDV_MODE_DATAC17, 0.93 },
+    { FREEDV_MODE_QAM16C2, 0.95 }, { MERCURY_MODE_PSK3,   0.05 },   /* as carousel_sim.c */
+};
+#define NVIS_N ((int)(sizeof(NVIS) / sizeof(NVIS[0])))
 
 void test_car_connect_seeds_both_ends(void)
 {
@@ -194,12 +207,14 @@ static sim_t *idle_session(uint64_t seed, double snr_db)
 
 /* #384: the peer leaves an idle session.  The lost-peer watchdog ran only
  * with data in flight, and the caller polled the vanished peer for 10 min,
- * until the operator aborted. */
+ * until the operator aborted.  The caller ends 331 s after the loss: its
+ * silence moves its control to the floor, and it waits for a floor poll the
+ * callee would be listening for (car_recover_by_ms, #623). */
 void test_car_idle_peer_loss_disconnects(void)
 {
     sim_t *s = idle_session(9, 10.0);
     sim_set_per(s, 1.0);
-    sim_run_until_idle(s, 300000);
+    sim_run_until_idle(s, 360000);
     TEST_ASSERT_NOT_EQUAL(ARQ_CONN_CONNECTED, state(sim_a(s)));
     TEST_ASSERT_NOT_EQUAL(ARQ_CONN_CONNECTED, state(sim_b(s)));
     sim_destroy(s);
@@ -303,6 +318,91 @@ void test_car_callee_hangup_acks_last_bytes(void)
         TEST_ASSERT_NOT_EQUAL(ARQ_CONN_DISCONNECTING, state(sim_b(s)));
         TEST_ASSERT_EQUAL_UINT16(0, sim_endpoint_crc_seed(sim_a(s)));
         TEST_ASSERT_EQUAL_UINT16(0, sim_endpoint_crc_seed(sim_b(s)));
+        TEST_ASSERT_EQUAL_INT(0, sim_collisions(s));
+        sim_destroy(s);
+    }
+}
+
+/* The mirror case (#585): the callee's last bytes reach the caller, whose
+ * application hangs up on them at once, with nothing of its own left.  The
+ * ack the caller owed waits APP_GRACE_MS for an answer to carry, and its
+ * DISCONNECT, keyed inside that wait, took the ack's place: the callee logged
+ * "20 bytes of ours unconfirmed" with every byte delivered (P2P and a TNC
+ * probe, 2026-11-16).  Now the caller acks first, then ends the session. */
+void test_car_caller_hangup_acks_last_bytes(void)
+{
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        sim_t *s = idle_session(seed, 10.0);
+        uint8_t last[20] = "B2A-twenty-bytes-yy";
+        static uint8_t rx[64];
+        queue(s, sim_b(s), last, sizeof(last));
+        for (int i = 0; i < 6000 && sim_endpoint_delivered(sim_a(s), rx, sizeof(rx)) < sizeof(last); i++)
+            sim_run_until_idle(s, 100);
+        TEST_ASSERT_EQUAL_size_t(sizeof(last), sim_endpoint_delivered(sim_a(s), rx, sizeof(rx)));
+        arq_event_t disc = { .id = ARQ_EV_APP_DISCONNECT };
+        sim_inject(s, sim_a(s), &disc);
+
+        const car_t *car = sim_endpoint_session(sim_b(s))->car;
+        size_t inflight = car_tx_inflight(car);
+        /* ...read as the callee leaves CONNECTED, on the DISCONNECT that took
+         * it out: what it would call unconfirmed */
+        for (int i = 0; i < 6000 && state(sim_b(s)) == ARQ_CONN_CONNECTED; i++) {
+            inflight = car_tx_inflight(car);
+            sim_run_until_idle(s, 100);
+        }
+        sim_run_until_idle(s, 60000);
+
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(0, inflight, "the callee was hung up on with its last bytes unconfirmed");
+        TEST_ASSERT_NOT_EQUAL(ARQ_CONN_CONNECTED, state(sim_a(s)));
+        TEST_ASSERT_NOT_EQUAL(ARQ_CONN_DISCONNECTING, state(sim_a(s)));
+        TEST_ASSERT_NOT_EQUAL(ARQ_CONN_CONNECTED, state(sim_b(s)));
+        TEST_ASSERT_NOT_EQUAL(ARQ_CONN_DISCONNECTING, state(sim_b(s)));
+        TEST_ASSERT_EQUAL_UINT16(0, sim_endpoint_crc_seed(sim_a(s)));
+        TEST_ASSERT_EQUAL_UINT16(0, sim_endpoint_crc_seed(sim_b(s)));
+        TEST_ASSERT_EQUAL_INT(0, sim_collisions(s));
+        sim_destroy(s);
+    }
+}
+
+/* #585 at the floor: the caller's ack of the callee's last bytes is a
+ * 13.5 s MFSK keydown, and its teardown ends 31 s after the hang-up, past
+ * the 30 s at which a Winlink client forces its own.  Its second DISCONNECT
+ * then finds the drain over (the ack went at 14 s) and the teardown under
+ * way, which it lets carry on: the callee still has its bytes acknowledged. */
+void test_car_caller_hangup_at_floor_survives_second_disconnect(void)
+{
+    for (uint64_t seed = 1; seed <= 4; seed++) {
+        sim_t *s = idle_session(seed, -10.0);
+        uint8_t last[20] = "B2A-twenty-bytes-yy";
+        static uint8_t rx[64];
+        queue(s, sim_b(s), last, sizeof(last));
+        for (int i = 0; i < 12000 && sim_endpoint_delivered(sim_a(s), rx, sizeof(rx)) < sizeof(last); i++)
+            sim_run_until_idle(s, 100);
+        TEST_ASSERT_EQUAL_size_t(sizeof(last), sim_endpoint_delivered(sim_a(s), rx, sizeof(rx)));
+        arq_event_t disc = { .id = ARQ_EV_APP_DISCONNECT };
+        sim_inject(s, sim_a(s), &disc);
+        uint64_t t0 = sim_clock_now();
+
+        const car_t *car = sim_endpoint_session(sim_b(s))->car;
+        size_t inflight = car_tx_inflight(car);
+        while (sim_clock_now() - t0 < 30000) {
+            if (state(sim_b(s)) == ARQ_CONN_CONNECTED) inflight = car_tx_inflight(car);
+            sim_run_until_idle(s, 100);
+        }
+        /* the client's own, 30 s on: the drain is over by then */
+        TEST_ASSERT_NOT_EQUAL_MESSAGE(ARQ_CONN_CONNECTED, state(sim_a(s)), "the caller still drains at 30 s");
+        sim_inject(s, sim_a(s), &disc);
+        for (int i = 0; i < 6000 && state(sim_b(s)) == ARQ_CONN_CONNECTED; i++) {
+            inflight = car_tx_inflight(car);
+            sim_run_until_idle(s, 100);
+        }
+        sim_run_until_idle(s, 120000);
+
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(0, inflight, "the callee was hung up on with its last bytes unconfirmed");
+        TEST_ASSERT_NOT_EQUAL(ARQ_CONN_CONNECTED, state(sim_a(s)));
+        TEST_ASSERT_NOT_EQUAL(ARQ_CONN_DISCONNECTING, state(sim_a(s)));
+        TEST_ASSERT_NOT_EQUAL(ARQ_CONN_CONNECTED, state(sim_b(s)));
+        TEST_ASSERT_NOT_EQUAL(ARQ_CONN_DISCONNECTING, state(sim_b(s)));
         TEST_ASSERT_EQUAL_INT(0, sim_collisions(s));
         sim_destroy(s);
     }
@@ -617,8 +717,9 @@ void test_car_abort_during_teardown_ends_it(void)
 
 /* The callee hangs up, its DISCONNECT waiting for a slot of the caller's
  * that never comes (the caller hears nothing more), and then ABORTs, as a
- * BBS's BPQ32 does 30 s on: free within ARQ_CAR_ABORT_WAIT_MS, not at the
- * end of the callee's 180 s end wait. */
+ * BBS's BPQ32 does 30 s on: its DISCONNECT keys without the slot and it is
+ * free within the 15 s before BPQ32's scan hops (abort_key_by), not at the
+ * end of the callee's 180 s end wait, nor of the 30 s slot wait #514 had. */
 void test_car_callee_abort_caps_the_slot_wait(void)
 {
     sim_t *s = idle_session(9, 10.0);
@@ -634,10 +735,12 @@ void test_car_callee_abort_caps_the_slot_wait(void)
     TEST_ASSERT_EQUAL_INT(ARQ_CONN_DISCONNECTING, state(sim_b(s)));
     arq_event_t ab = { .id = ARQ_EV_APP_DISCONNECT, .abort = true };
     sim_inject(s, sim_b(s), &ab);
-    uint64_t t = ms_to_leave(s, sim_b(s), 240000, NULL);
+    int n;
+    uint64_t t = ms_to_leave(s, sim_b(s), 240000, &n);
     char msg[64];
-    snprintf(msg, sizeof msg, "free after %llu ms", (unsigned long long)t);
-    TEST_ASSERT_TRUE_MESSAGE(t <= 31000, msg);
+    snprintf(msg, sizeof msg, "%d keydowns, free after %llu ms", n, (unsigned long long)t);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, n, msg);
+    TEST_ASSERT_TRUE_MESSAGE(t <= 15000, msg);
     sim_destroy(s);
 }
 
@@ -697,6 +800,233 @@ void test_car_abort_then_redial_keeps_clear_of_the_reply(void)
     sim_destroy(s);
 }
 
+/* An ABORT on a link whose control mode reaches the other end only part of
+ * the time, though its MFSK does (on air, KG9NI calling K7EK, 2026-11-11,
+ * 16:15: KG9NI heard K7EK at -6 to -7 dB; K7EK's acknowledgement of the B2
+ * "FQ" and both its DISCONNECTs were lost, and KG9NI sat out its 240 s
+ * watchdog).  The aborting end's host ABORTs 30 s after B has the last of
+ * A's data, as K7EK's did 37 s after the FQ.  callee_aborts: B (the callee)
+ * ABORTs and the B-to-A direction is the lossy one, else A (the caller)
+ * ABORTs and A-to-B is.  Returns how many of n peers were told (left
+ * CONNECTED within 60 s of the ABORT). */
+static int ctl_loss_abort_told_by(int n, uint64_t seed0, bool callee_aborts)
+{
+    static uint8_t blob[3000];
+    fill(blob, sizeof(blob), 7);
+    int told = 0;
+    for (int k = 0; k < n; k++) {
+        sim_t *s = make_sim(seed0 + (uint64_t)k, 0.0);
+        if (callee_aborts) {
+            sim_set_snr_asym(s, 5.0, -6.5);
+            sim_set_return_mode_per(s, FREEDV_MODE_DATAC16, 0.4);
+        } else {
+            sim_set_snr_asym(s, -6.5, 5.0);
+            sim_set_dir_mode_per(s, 0, FREEDV_MODE_DATAC16, 0.4);
+        }
+        connect_ab(s);
+        for (int i = 0; i < 1200 && !(state(sim_a(s)) == ARQ_CONN_CONNECTED &&
+                                      state(sim_b(s)) == ARQ_CONN_CONNECTED); i++)
+            sim_run_until_idle(s, 100);
+        if (state(sim_a(s)) != ARQ_CONN_CONNECTED || state(sim_b(s)) != ARQ_CONN_CONNECTED) {
+            sim_destroy(s);
+            continue;
+        }
+        sim_endpoint_queue_tx(sim_a(s), blob, sizeof(blob));
+        static uint8_t rx[4096];
+        for (int i = 0; i < 6000 && sim_endpoint_delivered(sim_b(s), rx, sizeof(rx)) < sizeof(blob); i++)
+            sim_run_until_idle(s, 100);
+        sim_run_until_idle(s, 30000);
+        arq_event_t ab = { .id = ARQ_EV_APP_DISCONNECT, .abort = true };
+        sim_endpoint_t *ender = callee_aborts ? sim_b(s) : sim_a(s);
+        sim_endpoint_t *peer  = callee_aborts ? sim_a(s) : sim_b(s);
+        sim_inject(s, ender, &ab);
+        for (int i = 0; i < 600 && state(peer) == ARQ_CONN_CONNECTED; i++)
+            sim_run_until_idle(s, 100);
+        if (state(peer) != ARQ_CONN_CONNECTED) told++;
+        sim_destroy(s);
+    }
+    return told;
+}
+
+static int ctl_loss_abort_told(int n, uint64_t seed0) { return ctl_loss_abort_told_by(n, seed0, true); }
+
+/* Without CAR_DEAF_LOSS, 20 of 30.  A caller that misses two answers to its
+ * asks in a row while it still hears the callee takes itself deaf to the
+ * control mode for 60 s (carousel.c, ctl_deaf_on_asks), and the callee's
+ * DISCONNECT goes on MFSK: 25.  The 5 left lost single answers, or an answer
+ * to a round, then the one DISCONNECT on DATAC16.  That one DISCONNECT now
+ * goes twice in its keydown to a caller that hears the control mode below
+ * -3 dB (unretried_disconnect_copies): 28 (115 of 120 from seed 1000,
+ * against 105). */
+void test_car_ctl_loss_callee_abort_tells_the_caller(void)
+{
+    int told = ctl_loss_abort_told(30, 300);
+    char msg[64];
+    snprintf(msg, sizeof msg, "%d of 30 callers told", told);
+    TEST_ASSERT_TRUE_MESSAGE(told >= 28, msg);
+}
+
+/* The same with the caller ABORTing and its direction the lossy one (on air,
+ * 2026-11-15 23:05: VE4KLM's JNOS reset the forward, and its one DISCONNECT
+ * on DATAC16 to K7EK, which heard VE4KLM's DATAC16 at -3 to -9 dB, was lost;
+ * K7EK sat out its 240 s watchdog).  With one DISCONNECT, 17 of 30 (72 of
+ * 120 from seed 1000); with two (unretried_disconnect_copies), 21 (99). */
+void test_car_ctl_loss_caller_abort_tells_the_callee(void)
+{
+    int told = ctl_loss_abort_told_by(30, 300, false);
+    char msg[64];
+    snprintf(msg, sizeof msg, "%d of 30 callees told", told);
+    TEST_ASSERT_TRUE_MESSAGE(told >= 21, msg);
+}
+
+/* What became of an ABORT's one DISCONNECT, from the ABORT on. */
+typedef struct {
+    uint64_t own;       /* a keydown of ep's on the air at the ABORT ran on this long */
+    bool     keyed;     /* the DISCONNECT went out */
+    uint64_t off;       /* ...and was off the air this long after the ABORT */
+    uint64_t both;      /* ms it was on the air with the peer keyed too */
+    uint64_t told;      /* the peer left CONNECTED this long after the ABORT; 0: not within ms */
+    bool     cut;       /* ep left the session with its DISCONNECT still on the air */
+} abort_fate_t;
+
+static abort_fate_t abort_fate(sim_t *s, sim_endpoint_t *ep, sim_endpoint_t *peer, uint64_t ms)
+{
+    const arq_session_t *ss = sim_endpoint_session(ep);
+    abort_fate_t f = { 0 };
+    bool own = ss->tx_active && ss->teardown != ARQ_TD_SENT;
+    for (uint64_t t = 0; t < ms; t += 50) {
+        bool sent = ss->teardown == ARQ_TD_SENT &&
+                    (ss->conn_state == ARQ_CONN_DISCONNECTING || f.keyed);
+        if (own && !ss->tx_active) { own = false; f.own = t; }
+        if (sent && !f.keyed) f.keyed = true;
+        bool on = f.keyed && !f.off && sim_keyed(s, ep);
+        if (f.keyed && !f.off && !on && !own) f.off = t;
+        if (on && sim_keyed(s, peer)) f.both += 50;
+        if (on && ss->conn_state != ARQ_CONN_DISCONNECTING) f.cut = true;
+        if (!f.told && state(peer) != ARQ_CONN_CONNECTED) f.told = t ? t : 1;
+        if (f.told && (f.off || !f.keyed) && state(ep) != ARQ_CONN_DISCONNECTING) break;
+        sim_run_until_idle(s, 50);
+    }
+    return f;
+}
+
+/* BPQ32 takes the radio as it sends ABORT, and its scan's first hop comes
+ * 15 s later (abort_key_by).  Both directions busy, BPQ32's timing:
+ * DISCONNECT, then ABORT 30 s on with the drain still running, swept over
+ * the moment of the hang-up as the slots move.  Whoever ABORTs, its one
+ * DISCONNECT is never keyed over the peer (a half-duplex peer can't hear it,
+ * and it is not retried), and a callee's that no slot carried in time goes
+ * out of turn on a clear channel.  Asserted as the peer sees it: told, its
+ * session left, and ours not left before the DISCONNECT is off the air.
+ * Returns the worst time the peer was told in, from the ABORT, where no
+ * keydown of ours was on the air at it (a keydown goes to the modem whole,
+ * and the peer answers it before anything else can go); *untold counts the
+ * peers never told within 60 s. */
+static uint64_t abort_sweep(bool callee, int n, double snr_db, int *untold, int *cases)
+{
+    static uint8_t blob[6000];
+    fill(blob, sizeof(blob), 5);
+    uint64_t worst = 0;
+    *untold = *cases = 0;
+    for (int k = 0; k < n; k++) {
+        sim_t *s = idle_session(31 + k, snr_db);
+        sim_endpoint_t *me = callee ? sim_b(s) : sim_a(s);
+        sim_endpoint_t *peer = callee ? sim_a(s) : sim_b(s);
+        sim_endpoint_queue_tx(sim_a(s), blob, sizeof(blob));
+        sim_endpoint_queue_tx(sim_b(s), blob, sizeof(blob));
+        sim_run_until_idle(s, 8000 + 1700 * k);
+        if (state(me) != ARQ_CONN_CONNECTED) { sim_destroy(s); continue; }
+        arq_event_t disc = { .id = ARQ_EV_APP_DISCONNECT };
+        sim_inject(s, me, &disc);
+        sim_run_until_idle(s, 30000);        /* BPQ32: 30 s with no DISCONNECTED */
+        if ((state(me) != ARQ_CONN_CONNECTED && state(me) != ARQ_CONN_DISCONNECTING) ||
+            sim_endpoint_session(me)->teardown == ARQ_TD_SENT) {
+            sim_destroy(s);                  /* done, or its DISCONNECT already out */
+            continue;
+        }
+        arq_event_t ab = { .id = ARQ_EV_APP_DISCONNECT, .abort = true };
+        sim_inject(s, me, &ab);
+        abort_fate_t f = abort_fate(s, me, peer, 60000);
+        (*cases)++;
+        char msg[160];
+        snprintf(msg, sizeof msg, "%s case %d: DISCONNECT %s at %llu ms%s, %llu ms over the peer, "
+                 "peer told at %llu ms (our keydown ran %llu ms on)", callee ? "callee" : "caller", k,
+                 f.keyed ? "off the air" : "never keyed", (unsigned long long)f.off,
+                 f.cut ? " (session left before it)" : "", (unsigned long long)f.both,
+                 (unsigned long long)f.told, (unsigned long long)f.own);
+        sim_destroy(s);
+        TEST_ASSERT_EQUAL_UINT64_MESSAGE(0, f.both, msg);
+        TEST_ASSERT_FALSE_MESSAGE(f.cut, msg);
+        if (!f.told) { (*untold)++; printf("  %s\n", msg); continue; }
+        if (!f.own && f.told > worst) worst = f.told;
+    }
+    return worst;
+}
+
+/* The caller's DISCONNECT keeps clear of the callee's slots, ABORT or not:
+ * keyed before them, it landed on the callee's keydown and told nobody (#531
+ * review: 7 of 12 never told, 6 of them told at 21-28 s on mercuryv2).  Nor
+ * does the channel deferral's cap key it over a keydown we hear: on
+ * mercuryv2 it did, 10 s into a 19.5 s round (case 11), and that peer was
+ * never told.  Every peer is told, none of it over the peer. */
+void test_car_abort_disconnect_before_the_hop(void)
+{
+    int untold, cases;
+    abort_sweep(false, 12, 6.0, &untold, &cases);
+    TEST_ASSERT_TRUE_MESSAGE(cases > 0, "no case reached the ABORT with the DISCONNECT still held");
+    TEST_ASSERT_EQUAL_INT(0, untold);
+}
+
+/* The callee: its DISCONNECT goes in its next slot, or out of turn on a
+ * clear channel by the key-by time, so the caller is told before the hop.
+ * On mercuryv2 two callees (cases 8, 9) never keyed it, their slot wait over
+ * first, and case 1 was told at 15.3 s. */
+void test_car_callee_abort_disconnect_before_the_hop(void)
+{
+    int untold, cases;
+    uint64_t worst = abort_sweep(true, 12, 6.0, &untold, &cases);
+    TEST_ASSERT_TRUE_MESSAGE(cases > 0, "no case reached the ABORT with the DISCONNECT still held");
+    TEST_ASSERT_EQUAL_INT(0, untold);
+    TEST_ASSERT_TRUE(worst <= 15000);
+}
+
+/* The callee, over the full sweep (60 ABORT moments): every caller is told.
+ * Where the caller's round holds the channel past the scan's first hop, the
+ * DISCONNECT goes out once it ends, up to the caller's longest keydown (30 s)
+ * after the holds start.  Bounded at 30 s from the ABORT, 9 callees gave up
+ * while a round begun after their own keydown was still on the air. */
+void test_car_callee_abort_tells_the_caller_whole_sweep(void)
+{
+    int untold, cases;
+    abort_sweep(true, 60, 6.0, &untold, &cases);
+    TEST_ASSERT_TRUE_MESSAGE(cases > 0, "no case reached the ABORT with the DISCONNECT still held");
+    TEST_ASSERT_EQUAL_INT(0, untold);
+}
+
+/* ...and at -1 dB, where the caller's rounds go on PSK3: its decoder finds a
+ * frame only once it has ended and reports no sync, so nothing senses the
+ * round.  The callee took the channel for clear once its reply window was
+ * over, and keyed its DISCONNECT 2.8 s into the caller's round (case 20,
+ * #628 review); it waits out the round its last poll asked for. */
+void test_car_callee_abort_keeps_off_a_psk_round(void)
+{
+    int untold, cases;
+    abort_sweep(true, 60, -1.0, &untold, &cases);
+    TEST_ASSERT_TRUE_MESSAGE(cases > 0, "no case reached the ABORT with the DISCONNECT still held");
+    TEST_ASSERT_EQUAL_INT(0, untold);
+}
+
+/* ...and the caller the same: its poll asked the callee for a PSK3 round,
+ * which nothing senses, and its DISCONNECT keyed 2350 and 650 ms into it
+ * (cases 12 and 13, -1 dB, #628 review). */
+void test_car_caller_abort_keeps_off_a_psk_round(void)
+{
+    int untold, cases;
+    abort_sweep(false, 60, -1.0, &untold, &cases);
+    TEST_ASSERT_TRUE_MESSAGE(cases > 0, "no case reached the ABORT with the DISCONNECT still held");
+    TEST_ASSERT_EQUAL_INT(0, untold);
+}
+
 /* Request and reply, as UUCP talks: A's request arrives, B's application
  * answers while B's last poll (nothing left either way) is on the air.  The
  * reply came too late for that poll and B was not idle yet, so it waited for
@@ -745,12 +1075,6 @@ void test_car_fuzz(void)
         { "cliff 3", 0.02, 3, 0, 0 }, { "cliff 10", 0.02, 10, 0, 0 }, { "nvis", 0.02, 0, 1, 0 },
         { "fade 8", 0.02, 0, 0, 8 }, { "fade 15", 0.02, 0, 0, 15 },
     };
-    static const sim_mode_per_t NVIS[] = {
-        { FREEDV_MODE_DATAC15, 0.20 }, { FREEDV_MODE_DATAC16, 0.20 },
-        { FREEDV_MODE_DATAC4,  0.45 }, { FREEDV_MODE_DATAC3,  0.67 },
-        { FREEDV_MODE_DATAC1,  0.89 }, { FREEDV_MODE_DATAC17, 0.93 },
-        { FREEDV_MODE_QAM16C2, 0.95 },
-    };
     for (size_t c = 0; c < sizeof(CH) / sizeof(CH[0]); c++)
         for (uint64_t seed = 1; seed <= 8; seed++)
         {
@@ -758,7 +1082,7 @@ void test_car_fuzz(void)
             snprintf(what, sizeof(what), "%s seed %llu", CH[c].name, (unsigned long long)seed);
             sim_t *s = make_sim(seed, CH[c].per);
             if (CH[c].snr) sim_set_snr(s, CH[c].snr);
-            if (CH[c].nvis) sim_set_mode_per(s, NVIS, (int)(sizeof(NVIS) / sizeof(NVIS[0])), 10.0f);
+            if (CH[c].nvis) sim_set_mode_per(s, NVIS, NVIS_N, 10.0f);
             if (CH[c].fade) sim_set_fading(s, CH[c].fade, 1.0);
             sim_endpoint_queue_tx(sim_a(s), ab, sizeof(ab));
             sim_endpoint_queue_tx(sim_b(s), ba, sizeof(ba));
@@ -780,10 +1104,21 @@ void test_car_fuzz(void)
  * has BW2300's ladder (no wider rung yet).  The full-band run shows the
  * channel lets the climb happen, so a pass at 500 is the cap, not the
  * channel. */
+/* Frames on the BW2300 modes above DATAC3 (1.7 to 2.25 kHz), on BW2750's
+ * 44-carrier ones, and on BW500's 9-carrier ones. */
 static int wideband_frames(sim_t *s)
 {
     return sim_mode_frames(s, FREEDV_MODE_DATAC1) + sim_mode_frames(s, FREEDV_MODE_DATAC17) +
            sim_mode_frames(s, FREEDV_MODE_QAM16C2);
+}
+static int wide_frames(sim_t *s)
+{
+    return sim_mode_frames(s, FREEDV_MODE_DATAC17W) + sim_mode_frames(s, FREEDV_MODE_QAM16C2W);
+}
+static int narrow_frames(sim_t *s)
+{
+    return sim_mode_frames(s, FREEDV_MODE_DATAN1) + sim_mode_frames(s, FREEDV_MODE_QAM16N1) +
+           sim_mode_frames(s, FREEDV_MODE_QAM16N2);
 }
 
 static sim_t *bw_transfer(int bw_hz, const uint8_t *blob, size_t len)
@@ -812,15 +1147,18 @@ void test_car_bandwidth_caps_the_rungs(void)
 
     sim_t *s = bw_transfer(ARQ_BANDWIDTH_FULL_HZ, blob, sizeof(blob));
     TEST_ASSERT_TRUE_MESSAGE(wideband_frames(s) > 0, "BW2300 never climbed past DATAC3");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, wide_frames(s) + narrow_frames(s), "BW2300 keyed another ladder's mode");
     sim_destroy(s);
 
     s = bw_transfer(ARQ_BANDWIDTH_TACTICAL_HZ, blob, sizeof(blob));
-    TEST_ASSERT_TRUE_MESSAGE(wideband_frames(s) > 0, "BW2750 never climbed past DATAC3");
+    TEST_ASSERT_TRUE_MESSAGE(wide_frames(s) > 0, "BW2750 never reached its 44-carrier rungs");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, sim_mode_frames(s, FREEDV_MODE_DATAC17) + sim_mode_frames(s, FREEDV_MODE_QAM16C2) +
+                                      narrow_frames(s), "BW2750 keyed another ladder's mode");
     sim_destroy(s);
 
     s = bw_transfer(ARQ_BANDWIDTH_NARROW_HZ, blob, sizeof(blob));
-    TEST_ASSERT_EQUAL_INT_MESSAGE(0, wideband_frames(s), "BW500 keyed a wideband mode");
-    TEST_ASSERT_TRUE_MESSAGE(sim_mode_frames(s, FREEDV_MODE_DATAC3) > 0, "BW500 never reached DATAC3");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, wideband_frames(s) + wide_frames(s), "BW500 keyed a wideband mode");
+    TEST_ASSERT_TRUE_MESSAGE(narrow_frames(s) > 0, "BW500 never climbed past DATAC3 onto its 9-carrier rungs");
     sim_destroy(s);
 }
 
@@ -904,6 +1242,220 @@ void test_car_mfsk_tx_only(void)
     }
 }
 
+
+/* A step drop mid-transfer, BW500: 5 KB from the caller at 5 dB, then the
+ * channel falls to -11 dB both ways, below DATAC16 and the OFDM rungs, where
+ * only the MFSK floor still decodes.  The caller hears nothing until the
+ * session reaches the floor, and its lost-peer watchdog's 240 s may fall
+ * inside the callee's floor answer, a 27 s keydown already on the air.  It
+ * waits that answer out (car_answer_due_ms): every transfer completes, and
+ * no session ends with the callee keyed.  Ended at the 240 s mark, 10 of
+ * these 108 transfers were lost, each with the callee keyed (as NW8L's IONOS
+ * MPD at -10 dB, 1.9.23: 6 s short), and counting the idle sessions after a
+ * transfer, still at -11 dB, 53 of the 108 ended with the callee keyed. */
+void test_car_step_drop_watchdog_waits_for_the_floor_answer(void)
+{
+    static uint8_t blob[5000];
+    fill(blob, sizeof(blob), 41);
+    int bw = arq_conn.bw;
+    arq_conn.bw = ARQ_BANDWIDTH_NARROW_HZ;
+    arq_test_session_bw_hz = ARQ_BANDWIDTH_NARROW_HZ;
+    int runs = 0, done = 0, cut = 0;
+    for (uint64_t seed = 1; seed <= 12; seed++)
+        for (int at = 30; at <= 150; at += 15) {
+            sim_t *s = make_sim(seed, 0.0);
+            sim_set_snr(s, 5.0);
+            sim_endpoint_queue_tx(sim_a(s), blob, sizeof(blob));
+            connect_ab(s);
+            sim_run_until_idle(s, (uint64_t)at * 1000);
+            sim_set_snr(s, -11.0);
+            for (int t = 0; t < 3 * 3600 * 10; t++) {
+                sim_run_until_idle(s, 100);
+                if (state(sim_a(s)) != ARQ_CONN_CONNECTED) {
+                    cut += sim_keyed(s, sim_b(s));
+                    break;
+                }
+            }
+            size_t got = 0;
+            TEST_ASSERT_TRUE(intact_prefix(sim_b(s), blob, sizeof(blob), &got));
+            runs++;
+            done += got == sizeof(blob);
+            sim_destroy(s);
+        }
+    arq_conn.bw = bw;
+    char what[96];
+    snprintf(what, sizeof(what), "%d of %d transfers complete, %d ended with the callee keyed", done, runs, cut);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, cut, what);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(runs, done, what);
+}
+
+/* #623: the caller's silence moves its control to the floor, while the
+ * callee, bound to a rung above, heard the caller's last DATAC16 frame before
+ * the move and listens at the floor only S_FALLBACK_MS (90 s) after it.  The
+ * lost-peer watchdog counted 240 s from the last frame heard, which left the
+ * caller those same 90 s: it ended the session with its MFSK polls unheard,
+ * as the callee was about to listen for them.  B2F-shaped exchanges (the
+ * callee speaks first), seeds that failed so: 13 of 3000 sessions on nvis
+ * and 6 of 3000 at fade:-5 with the shorter script, none with
+ * car_recover_by_ms. */
+static bool script_completes(uint64_t seed, int chan, const char *script)
+{
+    sim_channel_cfg_t chan_cfg = { .seed = seed, .per = 0.0, .guard_ms = 150 };
+    sim_t *s = sim_create(&chan_cfg, "A0AAA", "B0BBB");
+    TEST_ASSERT_NOT_NULL(s);
+    if (chan == 0) {
+        sim_set_mode_per(s, NVIS, NVIS_N, 10.0f);
+    } else {
+        sim_set_rx_snr(s, -5.0f);
+        sim_set_fading(s, -5.0, 0.5);
+    }
+    sim_set_half_duplex(s, true);
+    sim_set_carrier_sense(s, true, 400);
+    connect_ab(s);
+    for (int i = 0; i < 36000 && !(state(sim_a(s)) == ARQ_CONN_CONNECTED &&
+                                   state(sim_b(s)) == ARQ_CONN_CONNECTED); i++)
+        sim_run_until_idle(s, 100);
+    bool ok = state(sim_a(s)) == ARQ_CONN_CONNECTED && state(sim_b(s)) == ARQ_CONN_CONNECTED;
+    static uint8_t buf[1024], rx[16 * 1024];
+    size_t want[2] = { 0, 0 };                          /* bytes to A, to B */
+    for (const char *p = script; ok && *p; ) {
+        bool from_a = *p == 'A';
+        int n = atoi(p + 1);
+        sim_endpoint_t *from = from_a ? sim_a(s) : sim_b(s), *to = from_a ? sim_b(s) : sim_a(s);
+        memset(buf, *p, (size_t)n);
+        queue(s, from, buf, (size_t)n);
+        want[from_a] += (size_t)n;
+        for (int i = 0; i < 36000 && sim_endpoint_delivered(to, rx, sizeof(rx)) < want[from_a]; i++) {
+            if (state(sim_a(s)) != ARQ_CONN_CONNECTED || state(sim_b(s)) != ARQ_CONN_CONNECTED) break;
+            sim_run_until_idle(s, 100);
+        }
+        ok = sim_endpoint_delivered(to, rx, sizeof(rx)) >= want[from_a];
+        p = strchr(p, '/');
+        p = p ? p + 1 : "";
+    }
+    sim_destroy(s);
+    return ok;
+}
+
+void test_car_watchdog_waits_for_the_callee_at_the_floor(void)
+{
+    static const struct { uint64_t seed; int chan; const char *script; } RUN[] = {
+        { 125,  0, "B90/A120/B6/A600/B45/A5/B400/A3/B3" },
+        { 153,  0, "B90/A120/B6/A600/B45/A5/B400/A3/B3" },
+        { 746,  0, "B90/A120/B6/A600/B45/A5/B400/A3/B3" },
+        { 504,  1, "B90/A85/B5/A300/B3/A3" },
+        { 1121, 1, "B90/A85/B5/A300/B3/A3" },
+        { 1147, 1, "B90/A85/B5/A300/B3/A3" },
+    };
+    for (size_t r = 0; r < sizeof(RUN) / sizeof(RUN[0]); r++) {
+        char what[64];
+        snprintf(what, sizeof(what), "%s seed %llu", RUN[r].chan ? "fade:-5" : "nvis",
+                 (unsigned long long)RUN[r].seed);
+        TEST_ASSERT_TRUE_MESSAGE(script_completes(RUN[r].seed, RUN[r].chan, RUN[r].script), what);
+    }
+}
+
+/* The same race from the callee's side (#623 follow-up): its watchdog counts
+ * from the last frame it decoded, the caller's silence from the callee's
+ * answer to it -- at BW500 an MFSK keydown of 27 s more -- and the callee
+ * ended the session 1.2-7.4 s into the caller's first floor poll.  BW500,
+ * fade:-5, the shorter B2F-shaped script: 3 of 3000 sessions so (18 with the
+ * longer one), none with car_recover_by_ms's callee bound. */
+void test_car_callee_watchdog_waits_for_the_floor_poll(void)
+{
+    static const uint64_t SEED[] = { 2211, 2473, 2763 };
+    int bw = arq_conn.bw;
+    arq_conn.bw = ARQ_BANDWIDTH_NARROW_HZ;         /* both ends' own (arq_get_bw) */
+    arq_test_session_bw_hz = ARQ_BANDWIDTH_NARROW_HZ;
+    for (size_t r = 0; r < sizeof(SEED) / sizeof(SEED[0]); r++) {
+        char what[64];
+        snprintf(what, sizeof(what), "BW500 fade:-5 seed %llu", (unsigned long long)SEED[r]);
+        bool ok = script_completes(SEED[r], 1, "B90/A85/B5/A300/B3/A3");
+        if (!ok) arq_conn.bw = bw;
+        TEST_ASSERT_TRUE_MESSAGE(ok, what);
+    }
+    arq_conn.bw = bw;
+}
+
+/* On air, 2026-11-16 18:32 (KG9NI calling K7EK, 1.9.24): K7EK sent its BBS's
+ * last 3 bytes, KG9NI's BPQ32 hung up as they arrived, and KG9NI's one
+ * DISCONNECT went unheard.  Its retry waited for K7EK's answer slot until
+ * 34 s after the host's DISCONNECT, BPQ32 ABORTed at 30.8 s ("no more
+ * retries"), and K7EK sat out its 240 s watchdog.  Returns, for one seed, the
+ * ms from the host's DISCONNECT to the caller's second DISCONNECT keydown (0:
+ * none within 60 s); with abort_at_ms, the caller's host ABORTs then, and
+ * *told says whether the callee left CONNECTED within 60 s of it. */
+static uint64_t lost_disconnect_retry_ms(uint64_t seed, int bw_hz, uint64_t abort_at_ms, bool *told)
+{
+    int bw = arq_conn.bw, sbw = arq_test_session_bw_hz;
+    arq_conn.bw = bw_hz;
+    arq_test_session_bw_hz = bw_hz;
+    sim_t *s = make_sim(seed, 0.0);
+    sim_set_snr_asym(s, 7.0, -3.0);         /* B hears A at +7, A hears B at -3 */
+    connect_ab(s);
+    for (int i = 0; i < 1200 && !(state(sim_a(s)) == ARQ_CONN_CONNECTED &&
+                                  state(sim_b(s)) == ARQ_CONN_CONNECTED); i++)
+        sim_run_until_idle(s, 100);
+    TEST_ASSERT_EQUAL_INT(ARQ_CONN_CONNECTED, state(sim_a(s)));
+    sim_run_until_idle(s, 20000);
+    static uint8_t rx[64];
+    uint8_t fq[3] = { 'F', 'Q', '\r' };
+    sim_endpoint_queue_tx(sim_b(s), fq, sizeof(fq));
+    for (int i = 0; i < 6000 && sim_endpoint_delivered(sim_a(s), rx, sizeof(rx)) < sizeof(fq); i++)
+        sim_run_until_idle(s, 100);
+    TEST_ASSERT_EQUAL_size_t(sizeof(fq), sim_endpoint_delivered(sim_a(s), rx, sizeof(rx)));
+    arq_event_t disc = { .id = ARQ_EV_APP_DISCONNECT };
+    sim_inject(s, sim_a(s), &disc);
+    /* everything of A's lost until its first DISCONNECT is off the air */
+    sim_set_dir_mode_per(s, 0, FREEDV_MODE_DATAC16, 1.0);
+    const arq_session_t *sa = sim_endpoint_session(sim_a(s));
+    uint64_t t = 0, retry = 0;
+    for (; t < 30000 && !(sa->teardown == ARQ_TD_SENT && !sa->tx_active); t += 100)
+        sim_run_until_idle(s, 100);
+    sim_set_dir_mode_per(s, 0, FREEDV_MODE_DATAC16, 0.0);
+    bool was = sim_keyed(s, sim_a(s));
+    for (; t < 60000; t += 100) {
+        if (abort_at_ms && t == abort_at_ms) {
+            arq_event_t ab = { .id = ARQ_EV_APP_DISCONNECT, .abort = true };
+            sim_inject(s, sim_a(s), &ab);
+        }
+        sim_run_until_idle(s, 100);
+        bool k = sim_keyed(s, sim_a(s));
+        if (k && !was && !retry) retry = t + 100;
+        was = k;
+    }
+    if (told) {
+        for (int i = 0; i < 600 && state(sim_b(s)) == ARQ_CONN_CONNECTED; i++)
+            sim_run_until_idle(s, 100);
+        *told = state(sim_b(s)) != ARQ_CONN_CONNECTED;
+    }
+    sim_destroy(s);
+    arq_conn.bw = bw;
+    arq_test_session_bw_hz = sbw;
+    return retry;
+}
+
+/* Its retry goes before BPQ32's ABORT, 30.8 s after the host's DISCONNECT
+ * as on air, at both bandwidths, and the callee is told.  The retry waited
+ * for the callee's answer slot sized for the floor frame, which it answers a
+ * DISCONNECT on only to a caller deaf to the control mode: at 500 Hz, 26.6 s
+ * of MFSK, and no retry before the ABORT in 12 of 12 seeds (2300 Hz: at
+ * 21 s).  Sized for the control mode, as a poll's (s_ctl_for), at 11.2 s. */
+void test_car_lost_disconnect_retried_before_the_hosts_abort(void)
+{
+    const int bws[] = { ARQ_BANDWIDTH_NARROW_HZ, ARQ_BANDWIDTH_FULL_HZ };
+    for (size_t b = 0; b < sizeof(bws) / sizeof(bws[0]); b++)
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            bool told = false;
+            uint64_t r = lost_disconnect_retry_ms(seed, bws[b], 30800, &told);
+            char msg[96];
+            snprintf(msg, sizeof msg, "%d Hz seed %llu: retry at %llu ms, callee told %d",
+                     bws[b], (unsigned long long)seed, (unsigned long long)r, told);
+            TEST_ASSERT_TRUE_MESSAGE(r > 0 && r < 30800, msg);
+            TEST_ASSERT_TRUE_MESSAGE(told, msg);
+        }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -915,10 +1467,15 @@ int main(void)
     RUN_TEST(test_car_accept_fallback_seed_expires);
     RUN_TEST(test_car_idle_peer_loss_disconnects);
     RUN_TEST(test_car_idle_lossy_link_stays_connected);
+    RUN_TEST(test_car_step_drop_watchdog_waits_for_the_floor_answer);
+    RUN_TEST(test_car_watchdog_waits_for_the_callee_at_the_floor);
+    RUN_TEST(test_car_callee_watchdog_waits_for_the_floor_poll);
     RUN_TEST(test_car_disconnect_quiet_peer_one_try);
     RUN_TEST(test_car_disconnect_after_reply_is_prompt);
     RUN_TEST(test_car_winlink_tail_ends_cleanly);
     RUN_TEST(test_car_callee_hangup_acks_last_bytes);
+    RUN_TEST(test_car_caller_hangup_acks_last_bytes);
+    RUN_TEST(test_car_caller_hangup_at_floor_survives_second_disconnect);
     RUN_TEST(test_car_callee_hangup_is_ended_by_the_caller);
     RUN_TEST(test_car_callee_last_word_then_hangup);
     RUN_TEST(test_car_callee_hangup_then_silence_ends_early);
@@ -929,6 +1486,14 @@ int main(void)
     RUN_TEST(test_car_abort_then_redial_keeps_clear_of_the_reply);
     RUN_TEST(test_car_callee_abort_caps_the_slot_wait);
     RUN_TEST(test_car_callee_abort_one_disconnect);
+    RUN_TEST(test_car_ctl_loss_callee_abort_tells_the_caller);
+    RUN_TEST(test_car_ctl_loss_caller_abort_tells_the_callee);
+    RUN_TEST(test_car_lost_disconnect_retried_before_the_hosts_abort);
+    RUN_TEST(test_car_abort_disconnect_before_the_hop);
+    RUN_TEST(test_car_callee_abort_disconnect_before_the_hop);
+    RUN_TEST(test_car_callee_abort_tells_the_caller_whole_sweep);
+    RUN_TEST(test_car_callee_abort_keeps_off_a_psk_round);
+    RUN_TEST(test_car_caller_abort_keeps_off_a_psk_round);
     RUN_TEST(test_car_reply_during_final_poll);
     RUN_TEST(test_car_fuzz);
     RUN_TEST(test_car_bandwidth_caps_the_rungs);

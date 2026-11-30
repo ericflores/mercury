@@ -18,6 +18,7 @@
  */
 #include "carousel_sim.h"
 #include "modem_mfsk.h"            /* MERCURY_MODE_MFSK */
+#include "modem_psk.h"             /* MERCURY_MODE_PSK3 */
 #include "sim_channel.h"
 #include "carousel.h"
 #include "arq_protocol.h"
@@ -110,6 +111,12 @@ typedef struct {
 static station_t S[2];
 static sim_channel_t *ch;
 static int collisions;
+/* BUFFER's estimate (car_tx_inflight_unstopped) against what the peer really
+ * has: the most bytes it ever counted as in beyond those delivered, and how
+ * often a BREAK took bytes off it ahead of their poll. */
+static size_t buffer_overclaim;
+static int    buffer_break_drops;
+static size_t buffer_unstopped_last[2];
 static const int *spurious_idx;
 static int spurious_n;
 void carousel_sim_force_spurious_break(const int *kd_idx, int n) { spurious_idx = kd_idx; spurious_n = n; }
@@ -156,36 +163,61 @@ static uint64_t now_ms;
 static bool trace;
 static double snr_now = 12.0;          /* the SNR stamped on delivered frames */
 static bool cs_decodable;              /* CAR_CS_DECODABLE: carrier sense needs a decodable frame */
+/* CAR_NOISE=from_ms:len_ms[:kind]: the caller's carrier sense reads busy all
+ * that while, peer or not, by that sign: pre (default) a caught preamble --
+ * QRM that keeps looking like the start of a frame (on air, N3JXB
+ * 2026-11-16: 116 s held, then link lost) -- nav a NAV header, sync a
+ * decoder in sync, busy the energy detector: another station on the air. */
+static uint64_t noise_from, noise_len;
+static int noise_kind = CAR_KEYED_PREAMBLE;
 static int nav_mode;                   /* CAR_NAV: 0 off, 1 modelled header, 2 always heard */
 static uint32_t nav_air;               /* CAR_NAV_AIR: the header's lead, header + gap */
 /* CAR_SNR_BIAS: the estimate as the bench read it at 10 %: DATAC15, DATAC4 and
  * DATAC16 frames about 3.5 dB below DATAC3 and DATAC1 on the same link. */
 static bool snr_biased;
 static bool asym;                                      /* an asym:A:B channel */
+/* CAR_TXEND_LATE_MS: a station learns its keydown has ended this long after
+ * its audio left the air -- as Mercury does, at TX_COMPLETE, once the sound
+ * card has played out its buffer (on air, KG9NI: ~0.25 s).  Its peer, which
+ * dates the end from its decode, sees it on time. */
+static uint64_t txend_late_ms;
 static double snr_dir[2];                              /* its SNR, by sender */
 /* Never exactly 0.0: car_on_frame takes that for "no estimate", which a
  * decoded frame always has -- at 0 dB (cliff:0, fade:0) the sim ran with no
- * SNR at all. */
+ * SNR at all.  The control mode's offset is the channel's: this asks the
+ * channel what such a frame reads. */
 static double frame_snr(const station_t *rx, uint64_t f_start, int mode)
 {
-    /* Under fading, what the modem reports for this frame: on air the
-     * estimate swings with the fade, and everything that reads it -- the
-     * start rung, the control-deaf switch -- sees that. */
-    double snr = sim_channel_frame_snr(ch, f_start, rx->id ^ 1, mode);
-    if (isnan(snr)) snr = asym ? snr_dir[rx->id ^ 1] : snr_now;
+    double snr = sim_channel_mode_snr_db(ch, f_start, rx->id ^ 1, mode,
+                                         asym ? snr_dir[rx->id ^ 1] : snr_now);
     return snr == 0.0 ? 0.001 : snr;
 }
 /* CAR_SNR_OFFSET=<dB>: every estimate reads that much off, as a receiver
  * whose estimate reads low (on air estacao2 read 5-7 dB on every mode where
- * DATAC17, rated 7 dB, delivered all its frames). */
+ * DATAC17, rated 7 dB, delivered all its frames).  The control mode's offset
+ * (CAR_CTL_SNR_OFFSET) is the channel's, applied where the channel judges and
+ * reports its frames. */
 static double snr_offset;
 static double snr_bias(int mode)
 {
-    if (!snr_biased) return snr_offset;
-    return snr_offset + (mode == FREEDV_MODE_DATAC15 || mode == FREEDV_MODE_DATAC4 || mode == ARQ_CONTROL_MODE ? -3.5 : 0.0);
+    double b = snr_offset;
+    if (snr_biased && (mode == FREEDV_MODE_DATAC15 || mode == FREEDV_MODE_DATAC4 || mode == ARQ_CONTROL_MODE))
+        b -= 3.5;
+    return b;
 }
 static double step_from, step_to, step_at_s = -1.0;   /* a step:A:B:T channel */
+static bool ctl_step;                                  /* ctlloss:A:B:P:T: the step ends the loss */
 static double step_back = NAN;                         /* stepa: the way back, this much better */
+
+/* What the delivered frames' estimates read: the control frames' and the
+ * data frames', so a run can say how far apart the two read (#501's knob). */
+static double ctl_snr_sum, data_snr_sum;
+static int ctl_snr_n, data_snr_n;
+static void note_snr(int mode, double snr)
+{
+    if (mode == ARQ_CONTROL_MODE) { ctl_snr_sum += snr; ctl_snr_n++; }
+    else                          { data_snr_sum += snr; data_snr_n++; }
+}
 
 /* The detector reports a pattern this long after it ends (0.23-0.24 s on air,
  * Pi 4); a poll, by contrast, is decoded as it ends. */
@@ -296,7 +328,7 @@ static void io_keydown(void *ctx, const car_frame_t *fr, int n)
     if (s->tx_end - s->tx_start > s->max_kd_ms) s->max_kd_ms = s->tx_end - s->tx_start;
     if (trace) printf("  until %.1f\n", s->tx_end / 1000.0);
     check_slot(s);
-    event_t e = { .t = s->tx_end, .type = EV_TXEND, .st = s->id };
+    event_t e = { .t = s->tx_end + txend_late_ms, .type = EV_TXEND, .st = s->id };
     push(e);
 }
 
@@ -306,6 +338,7 @@ static void io_bind_rx(void *ctx, int mode)
     if (mode != s->rx_mode) { s->rx_mode = mode; s->bound_at = now_ms; }
 }
 static int recv_fallbacks;
+static int floor_blind;
 static int app_wait_says;              /* "tx: my application's data waits for" lines */
 static int gated_probes;
 static int dark_polls;
@@ -325,12 +358,17 @@ static bool round_marked_out(const station_t *s, int lv)
     while (*p && *p != ' ') p++;
     return p[-1] == 'x';
 }
+static int done_polls, done_heard, floor_continues;
 static void io_trace(void *ctx, const char *line)
 {
     station_t *s = ctx;
+    if (!strcmp(line, "rx -> done")) done_polls++;
+    if (!strncmp(line, "tx polled lv=", 13) && strstr(line, " n=0 ")) done_heard++;
+    if (!strncmp(line, "tx: no answer -- continuing (", 29)) floor_continues++;
     /* the fall-back to ok_lv taken as the turn passes (m_decide_recv, #448) is
      * traced right after "turn: mine"; m_decide_send's is not */
     if (s->turn_mine && !strncmp(line, "tx: no answer on lv=", 20) && strstr(line, "back to")) recv_fallbacks++;
+    if (!strncmp(line, "tx: no answer -- continuing", 27)) floor_blind++;   /* #529 */
     /* A poll naming a rung the last round left out and the SNR gates: a
      * re-probe the SNR forbids (on air 2026-11-05: DATAC3 at -4.2 dB). */
     if (!strncmp(line, "rx round lv=", 12)) {
@@ -409,13 +447,15 @@ static void io_pattern(void *ctx, int kind)
     }
     s->tx_end = t + air + TAIL_MS;
     check_slot(s);
-    event_t e = { .t = s->tx_end, .type = EV_TXEND, .st = s->id };
+    event_t e = { .t = s->tx_end + txend_late_ms, .type = EV_TXEND, .st = s->id };
     push(e);
 }
 
 static int io_peer_keyed(void *ctx)
 {
     const station_t *l = ctx, *p = &S[l->id ^ 1];
+    if (l->id == 0 && noise_len && now_ms >= noise_from && now_ms < noise_from + noise_len)
+        return noise_kind;
     /* CAR_CS_DECODABLE: carrier sense is a decoder in sync, so a keydown the
      * listener cannot decode is not sensed (on air: a DATAC1 probe at 4.5 dB,
      * and patterns, which no OFDM decoder syncs on) -- nor the part of it
@@ -615,6 +655,9 @@ sim_channel_t *carousel_sim_channel(uint64_t seed, const char *chan, double *snr
         { FREEDV_MODE_DATAC4,  0.45 }, { FREEDV_MODE_DATAC3,  0.67 },
         { FREEDV_MODE_DATAC1,  0.89 }, { FREEDV_MODE_DATAC17, 0.93 },
         { FREEDV_MODE_QAM16C2, 0.95 },
+        /* PSK3, measured as the others (psk_sweep psk3 80 12 12 1 itur-mdv):
+         * 76/80 delivered, where DATAC4 delivers 56/80 and DATAC3 28/80. */
+        { MERCURY_MODE_PSK3,   0.05 },
     };
     double snr_db = 12.0;
     if (!strncmp(chan, "fade:", 5)) {
@@ -646,6 +689,16 @@ sim_channel_t *carousel_sim_channel(uint64_t seed, const char *chan, double *snr
         asym = true;
         snr_db = snr_dir[0] < snr_dir[1] ? snr_dir[0] : snr_dir[1];
     }
+    else if (!strncmp(chan, "ctlloss:", 8)) {   /* ctlloss:A:B:P[:T]  asym:A:B, and P of B's DATAC16
+                                                 * lost; from T s on, A dB both ways and none lost */
+        double p = 0, t = -1.0;
+        sscanf(chan + 8, "%lf:%lf:%lf:%lf", &snr_dir[0], &snr_dir[1], &p, &t);
+        if (t >= 0) { step_at_s = t; step_to = snr_dir[0]; step_back = 0.0; ctl_step = true; }
+        sim_channel_set_snr_asym(ch, snr_dir[0], snr_dir[1]);
+        sim_channel_set_return_mode_per(ch, FREEDV_MODE_DATAC16, p);
+        asym = true;
+        snr_db = snr_dir[0] < snr_dir[1] ? snr_dir[0] : snr_dir[1];
+    }
     else if (!strcmp(chan, "nvis")) {
         sim_channel_set_mode_per(ch, NVIS, (int)(sizeof(NVIS) / sizeof(NVIS[0])));
         snr_db = 10.0;
@@ -672,8 +725,18 @@ static void heard(station_t *s)
 void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limit_ms, car_sim_result_t *res)
 {
     trace = getenv("CAR_TRACE") != NULL;
-    asym = false; step_back = NAN;
+    asym = false; step_back = NAN; ctl_step = false;
+    txend_late_ms = getenv("CAR_TXEND_LATE_MS") ? (uint64_t)atoll(getenv("CAR_TXEND_LATE_MS")) : 0;
     cs_decodable = getenv("CAR_CS_DECODABLE") != NULL;
+    noise_from = noise_len = 0;
+    noise_kind = CAR_KEYED_PREAMBLE;
+    if (getenv("CAR_NOISE")) {
+        unsigned long long f = 0, l = 0;
+        char kind[8] = "";
+        if (sscanf(getenv("CAR_NOISE"), "%llu:%llu:%7s", &f, &l, kind) >= 2) { noise_from = f; noise_len = l; }
+        noise_kind = !strcmp(kind, "nav") ? CAR_KEYED_NAV : !strcmp(kind, "sync") ? CAR_KEYED_SYNC
+                   : !strcmp(kind, "busy") ? CAR_KEYED_BUSY : CAR_KEYED_PREAMBLE;
+    }
     nav_mode = getenv("CAR_NAV") ? (strcmp(getenv("CAR_NAV"), "perfect") ? 1 : 2) : 0;
     nav_air = !nav_mode ? 0 : getenv("CAR_NAV_AIR") ? (uint32_t)atoi(getenv("CAR_NAV_AIR")) : 700;
     car_set_nav_ms(nav_air);
@@ -682,9 +745,16 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
     car_set_nav_loss(getenv("CAR_NAV_LOSS") ? atof(getenv("CAR_NAV_LOSS")) : 0.3);
     snr_biased = getenv("CAR_SNR_BIAS") != NULL;
     snr_offset = getenv("CAR_SNR_OFFSET") ? atof(getenv("CAR_SNR_OFFSET")) : 0.0;
+    /* CAR_CTL_SNR_OFFSET=<dB>: the control frames' estimate reads that much
+     * off, and only theirs (#501).  0: as the channel reads. */
+    double ctl_snr_offset = getenv("CAR_CTL_SNR_OFFSET") ? atof(getenv("CAR_CTL_SNR_OFFSET")) : 0.0;
     nev = 0;
     collisions = 0;
+    buffer_overclaim = 0; buffer_break_drops = 0;
+    buffer_unstopped_last[0] = buffer_unstopped_last[1] = 0;
+    done_polls = done_heard = floor_continues = 0;
     recv_fallbacks = 0;
+    floor_blind = 0;
     app_wait_says = 0;
     gated_probes = 0;
     dark_polls = 0;
@@ -699,10 +769,13 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
     keydown_no = 0;
     kd_overlaps = 0;
     kd_unexplained = 0;
+    ctl_snr_sum = data_snr_sum = 0.0;
+    ctl_snr_n = data_snr_n = 0;
     memset(S, 0, sizeof(S));
 
     double snr_db = 12.0;                  /* what the sim stamps on frames */
     ch = carousel_sim_channel(seed, chan, &snr_db);
+    sim_channel_set_ctl_snr_offset(ch, ctl_snr_offset);
     snr_now = snr_db;
     if (getenv("CAR_NOHINT")) snr_db = -99.0;
 
@@ -720,6 +793,12 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
         /* What each end hears, and what its peer hears of it. */
         double hears = asym ? snr_dir[i ^ 1] : snr_db, heard = asym ? snr_dir[i] : snr_db;
         hears += snr_offset; heard += snr_offset;   /* the connect estimate reads off too */
+        /* ...and the connect hint is a control-mode reading too: on the air it
+         * is the SNR field of the peer's ACCEPT, a DATAC16 frame, so with
+         * CAR_CTL_SNR_OFFSET it reads low by the same bias and the session
+         * starts below where the data modes would put it (#501: the slow
+         * climb at session start on MPD). */
+        hears += ctl_snr_offset; heard += ctl_snr_offset;
         if (getenv("CAR_NOHINT")) hears = heard = -99.0;
         /* CAR_MFSK_TX=A, B or AB: that station transmits only MFSK, and both
          * ends know it from the connect (arq_fsm.c); a, b: its peer does not */
@@ -730,13 +809,13 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
         car_seed_ctl_deaf(&s->car, peers ? CAR_DEAF_MFSK_TX : hears < ARQ_SNR_MIN_DATAC15_DB,
                           mine ? CAR_DEAF_MFSK_TX : heard < ARQ_SNR_MIN_DATAC15_DB);
         if (!getenv("CAR_NOHINT")) car_seed_snr(&s->car, (float)hears, (float)heard);   /* as arq_fsm.c's car_start */
-        /* CAR_BW=500: a BW500 session, capped at DATAC3 on the 500 Hz floor */
-        if (getenv("CAR_BW")) {
-            int bw = atoi(getenv("CAR_BW"));
+        /* CAR_BW=500 or 2750: that bandwidth's ladder (car_set_bandwidth);
+         * CAR_DEEP=1: a wider session connected on the 500 Hz MFSK, its floor */
+        if (getenv("CAR_BW") || getenv("CAR_DEEP")) {
+            int bw = getenv("CAR_BW") ? atoi(getenv("CAR_BW")) : 2300;
             car_set_max_level(&s->car, car_max_level_for_bw(bw));
-            car_set_floor_mode(&s->car, arq_floor_mode(bw));
+            car_set_bandwidth(&s->car, bw, getenv("CAR_DEEP") ? MERCURY_MODE_MFSK_N32 : arq_floor_mode(bw));
         }
-        if (getenv("CAR_FLOOR")) car_set_floor_mode(&s->car, atoi(getenv("CAR_FLOOR")));   /* A/B */
         s->rx_mode = -1;
     }
     for (int i = 0; i < CAR_SIM_BYTES; i++) {
@@ -757,7 +836,8 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
     car_start_receiver(&S[1].car, 0);
     car_start_sender(&S[0].car, 0);
 
-    uint64_t done_ms = 0;
+    uint64_t done_ms = 0, confirm_ms = 0;
+    bool wait_confirm = getenv("CAR_CONFIRM") != NULL;
     for (;;) {
         uint64_t t = next_event_time();
         for (int i = 0; i < 2; i++) {
@@ -771,6 +851,7 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
             if (!isnan(step_back)) {
                 snr_dir[0] = step_to; snr_dir[1] = step_to + step_back;
                 sim_channel_set_snr_asym(ch, snr_dir[0], snr_dir[1]);
+                if (ctl_step) sim_channel_set_return_mode_per(ch, -1, 0.0);
             } else {
                 sim_channel_set_snr(ch, step_to); snr_now = step_to;
             }
@@ -803,10 +884,14 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
                 }
             } else if (e.mode == ARQ_CONTROL_MODE) {
                 heard(s);
-                car_on_frame(&s->car, now_ms, e.bytes, e.len, e.mode, true, (float)(frame_snr(s, e.f_start, e.mode) + snr_bias(e.mode)), 0);
+                float snr = (float)(frame_snr(s, e.f_start, e.mode) + snr_bias(e.mode));
+                note_snr(e.mode, snr);
+                car_on_frame(&s->car, now_ms, e.bytes, e.len, e.mode, true, snr, 0);
             } else if (e.mode == s->rx_mode && (!cs_decodable || s->bound_at <= e.f_start)) {
                 heard(s);
-                car_on_frame(&s->car, now_ms, e.bytes, e.len, e.mode, false, (float)(frame_snr(s, e.f_start, e.mode) + snr_bias(e.mode)), 0);
+                float snr = (float)(frame_snr(s, e.f_start, e.mode) + snr_bias(e.mode));
+                note_snr(e.mode, snr);
+                car_on_frame(&s->car, now_ms, e.bytes, e.len, e.mode, false, snr, 0);
             }
             free(e.bytes);
         }
@@ -816,14 +901,28 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
             for (int i = 0; i < 2; i++) if (S[i].tx_len != len[i]) car_on_app_data(&S[i].car, now_ms);
         }
         for (int i = 0; i < 2; i++) car_on_time(&S[i].car, now_ms);
+        for (int i = 0; i < 2; i++) {
+            size_t inflight = car_tx_inflight(&S[i].car), shown = car_tx_inflight_unstopped(&S[i].car);
+            size_t in = S[i].tx_read - shown, have = S[i ^ 1].rx_len;
+            if (in > have && in - have > buffer_overclaim) buffer_overclaim = in - have;
+            if (shown < inflight && shown < buffer_unstopped_last[i]) buffer_break_drops++;
+            buffer_unstopped_last[i] = shown;
+        }
         if (car_failed(&S[0].car) || car_failed(&S[1].car)) break;   /* the session ends */
         /* Done when everything has arrived and been checked: data reaches the
          * application ahead of its block's check, and a corrupt piece in a
          * block whose check piece had not come yet passed as a completed
          * transfer. */
-        if (S[1].rx_len >= S[0].tx_len && S[0].rx_len >= S[1].tx_len &&
+        if (!done_ms && S[1].rx_len >= S[0].tx_len && S[0].rx_len >= S[1].tx_len &&
             car_rx_verified(&S[0].car) && car_rx_verified(&S[1].car) &&
-            (!script || sc_done())) { done_ms = now_ms; break; }
+            (!script || sc_done())) {
+            done_ms = now_ms;
+            if (!wait_confirm) break;
+        }
+        /* CAR_CONFIRM: ...and each sender knows it (its blocks retired). */
+        if (done_ms && wait_confirm &&
+            car_tx_inflight(&S[0].car) == 0 && S[0].tx_read == S[0].tx_len &&
+            car_tx_inflight(&S[1].car) == 0 && S[1].tx_read == S[1].tx_len) { confirm_ms = now_ms; break; }
     }
     while (nev) { event_t e; pop(&e); free(e.bytes); }
 
@@ -832,19 +931,25 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
     res->intact = !memcmp(S[1].rx, S[0].tx, S[1].rx_len < S[0].tx_len ? S[1].rx_len : S[0].tx_len) &&
                   !memcmp(S[0].rx, S[1].tx, S[0].rx_len < S[1].tx_len ? S[0].rx_len : S[1].tx_len);
     res->done_ms = done_ms;
+    res->confirm_ms = confirm_ms;
+    res->done_polls = done_polls; res->done_heard = done_heard;
+    res->floor_continues = floor_continues;
     res->air_ms[0] = S[0].air_ms; res->air_ms[1] = S[1].air_ms;
     res->max_kd_ms[0] = S[0].max_kd_ms; res->max_kd_ms[1] = S[1].max_kd_ms;
-    now_ms = done_ms ? done_ms : limit_ms;              /* ...and the silence still running */
+    now_ms = confirm_ms ? confirm_ms : done_ms ? done_ms : limit_ms;   /* ...and the silence still running */
     for (int i = 0; i < 2; i++) { heard(&S[i]); res->silent_ms[i] = S[i].silent_ms; }
     res->msgs = script ? sc_n : 0;
     for (int k = 0; k < res->msgs; k++)
         res->msg_delay_ms[k] = sc[k].delivered ? sc[k].delivered - sc[k].written : UINT64_MAX;
     res->collisions = collisions;
+    res->buffer_overclaim = buffer_overclaim;
+    res->buffer_break_drops = buffer_break_drops;
     res->frames = frame_no;
     res->non_mfsk[0] = non_mfsk[0]; res->non_mfsk[1] = non_mfsk[1];
     res->keydowns = keydown_no;
     res->kd_overlaps = kd_overlaps;
     res->recv_fallbacks = recv_fallbacks;
+    res->floor_blind = floor_blind;
     res->app_wait_says = app_wait_says;
     res->gated_probes = gated_probes;
     res->dark_polls = dark_polls;
@@ -856,6 +961,12 @@ void carousel_sim_run(uint64_t seed, const char *chan, bool bidir, uint64_t limi
     res->failed = car_failed(&S[0].car) ? car_failed(&S[0].car) : car_failed(&S[1].car);
     res->bad_frames = bad_frames;
     res->overruns = car_overruns(&S[0].car) + car_overruns(&S[1].car) + slot_breaches;
+    /* What the delivered frames' estimates read, each way round: the control
+     * frames' and the data frames' (CAR_CTL_SNR_OFFSET). */
+    res->ctl_snr_db  = ctl_snr_n  ? ctl_snr_sum  / ctl_snr_n  : NAN;
+    res->data_snr_db = data_snr_n ? data_snr_sum / data_snr_n : NAN;
+    res->ctl_frames  = ctl_snr_n;
+    res->data_frames = data_snr_n;
     /* No timer either side, and nobody on the air: a station keyed when the
      * run ends arms its timers only as the keydown ends (a 27 s BW500 floor
      * frame often straddles the limit). */

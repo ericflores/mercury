@@ -216,7 +216,9 @@ extern _Atomic int arq_retry_stagger_ms;
  * (the carousel's SILENT_MS), in seconds.  The receiver's own wait for the
  * floor (S_FALLBACK_MS) is 60 % of it.  Default 150 (so 90), range 110..600.
  * Shorter reacts faster to QRM but moved multipath links to a floor they did
- * not need in the sim (#442); see carousel.c.
+ * not need in the sim (#442); see carousel.c.  Longer also holds the
+ * caller's lost-peer watchdog longer once its control is on the floor, and
+ * the callee's (car_recover_by_ms, #623).
  *
  * The minimum keeps each timer at least one exchange long, which is what
  * specs/rungs/FloorSilence.tla counts them in (specs/rungs/README.md): the
@@ -240,6 +242,15 @@ void arq_protocol_set_silence_fallback_s(int seconds);
 #define ARQ_CALL_MAX_S_MAX     3600
 extern _Atomic int arq_call_max_s;
 void arq_protocol_set_call_max_s(int seconds);
+
+/* Whether a caller wider than 500 Hz also calls on the 500 Hz MFSK, the
+ * deep floor (arq_call_carrier).  Off, its CALLs after the fast ones are
+ * the floor and the control mode in turn, as in 1.9.24.  A scanning callee
+ * never catches a 27 s CALL: no stay on a channel is that long, and its
+ * lock does not hold the scanner (modem.c, rx_inflight_call). */
+#define ARQ_CALL_MFSK500_DEFAULT 1
+extern _Atomic int arq_call_mfsk500;
+void arq_protocol_set_call_mfsk500(bool on);
 
 /* Deterministic per-node retry rank from the exchanged callsign pair.
  * strcmp() is antisymmetric, so the two peers always disagree: one returns 0
@@ -303,6 +314,18 @@ void arq_protocol_session_calls(bool we_called, const char *remote_call,
  * deferral step: a decode at the allowance's very end otherwise ties with the
  * CALL (specs/connect/ConnectCarrier.tla, DW). */
 #define ARQ_CALL_DECODE_WAIT_MS       (4500 + ARQ_CHANNEL_DEFER_MS)
+/* After a session we ended with a DISCONNECT the peer never answered
+ * (ABORT's one, or retries spent): how long LISTENING keeps its seed, so
+ * that a poll of the peer's -- it never heard us hang up -- still decodes
+ * and is answered with the DISCONNECT again, at most LINGER_REPLIES times.
+ * The peer polls every 11-15 s above the floor, so 60 s is four or five of
+ * them.  On air (K7EK, callee, N3JXB caller, 2026-11-26 19:30:41Z): the
+ * host's ABORT came 0.3 s before the end of K7EK's DISCONNECT, N3JXB never
+ * decoded it, and polled for 70 s until its operator pressed Stop; K7EK's
+ * decoders locked on three of those polls in 30 s and could not read them
+ * (the seed was gone). */
+#define ARQ_LINGER_MS                 60000
+#define ARQ_LINGER_REPLIES            2
 /* Before a DISCONNECT: how long past the longer reply guard to leave for a
  * frame our last transmission invited to start and be heard, before keying
  * over the gap. */
@@ -311,20 +334,41 @@ void arq_protocol_session_calls(bool we_called, const char *remote_call,
 /* Decode thresholds (dB) of the rungs, which set the carousel's start rung
  * (carousel.c, car_start_level) and MFSK's place below DATAC15. */
 #define ARQ_SNR_HYST_DB               5.0f
+/* The 2 kHz MFSK rung (BW2300/BW2750 rung 1): 90 % at -8 dB on white noise
+ * (MFSK reads the burst's SNR3k, constant-envelope: the carrier axis), plus
+ * the ~1.5 dB the OFDM rungs keep; -5 under CCIR Moderate/Poor. */
+#define ARQ_SNR_MIN_MFSK_W2_DB       -6.5f
+/* The PSK rung (BW2300/BW2750 rung 2), by the rule below: 90 % reads at
+ * -4.5 dB on white noise (utils/psk_sweep, 80 frames a point; the reading
+ * is the burst's S/N), plus 1.5 dB.  Faded it needs ~5 dB more (CCIR
+ * Moderate/Poor 90 % at +1.6/+1.8 dB carrier, 0.2/0.4 dB burst). */
+#define ARQ_SNR_MIN_PSK3_DB          -3.0f
 #define ARQ_SNR_MIN_DATAC15_DB       -7.0f  /* its cliff (sim, bench): below
                                              * it the carousel's MFSK rung wins */
 #define ARQ_SNR_MIN_DATAC4_DB        -6.0f  /* bench (docs/MODES.md):
                                              * DATAC15/DATAC4 goodput crossover
                                              * ~-7.5 dB MPP / -8.5 dB AWGN     */
-#define ARQ_SNR_MIN_DATAC3_DB        -1.0f
-#define ARQ_SNR_MIN_DATAC1_DB         3.0f
-#define ARQ_SNR_MIN_DATAC17_DB        7.0f  /* bench (docs/MODES.md): goodput
-                                             * crossover vs DATAC1 ~ +6 dB MPP;
-                                             * 89/100 delivery at +8          */
-#define ARQ_SNR_MIN_QAM16C2_DB       13.0f  /* bench: goodput crossover vs
-                                             * DATAC17 ~ +11 dB MPP, 84/100 at
-                                             * +13.7; upstream's published
-                                             * operating point is +15        */
+/* From DATAC3 up, each rung's threshold is the S/N the modem reports where
+ * 90 % of its frames decode on white noise (utils/rung_sweep, 40 bursts a
+ * 0.5 dB point; the reading equals the burst S/N since the maps were refit)
+ * plus about 1.5 dB, the margin DATAC3 (-3.0) and DATAC1 (1.7) keep.
+ * Each lands ~2 dB over its goodput crossover with the rung below on the
+ * same sweep (DATAC1->DATAC17 3.8, DATAC17->QAM16C2 9.6; DATAC3->DATAC1
+ * 0.8 against its 3.0), so a first probe, allowed SNR_GATE_DB/2 under the
+ * threshold, comes just above the crossover.  The
+ * old DATAC17 (7) and QAM16C2 (13) values were set on readings ~2 dB high:
+ * on air the refit maps read ~11 dB where the old read 12.9, and QAM16C2
+ * was never reached (QAM16C2's moved with its map, #575).                                    90 % reads at   */
+#define ARQ_SNR_MIN_DATAC3_DB        -1.0f  /* -3.0 */
+#define ARQ_SNR_MIN_DATAC1_DB         3.0f  /*  1.7 */
+#define ARQ_SNR_MIN_DATAC17_DB        5.5f  /*  3.9 */
+#define ARQ_SNR_MIN_QAM16C2_DB       11.5f  /* 10.2 */
+/* The 2.0 bandwidth ladders' rungs (car_set_bandwidth), by the same rule. */
+#define ARQ_SNR_MIN_DATAC17W_DB       6.5f  /*  4.8 */
+#define ARQ_SNR_MIN_QAM16C2W_DB      13.5f  /* 11.9 */
+#define ARQ_SNR_MIN_DATAN1_DB         0.0f  /* -1.7 */
+#define ARQ_SNR_MIN_QAM16N1_DB        6.0f  /*  4.4 */
+#define ARQ_SNR_MIN_QAM16N2_DB        7.5f  /*  5.9 */
 
 /* Absolute cap on how long an APP_DISCONNECT may stay deferred while the FSM
  * tries to drain the last app bytes.  Once the application has asked to
@@ -439,7 +483,7 @@ int arq_protocol_build_disconnect(uint8_t *buf, size_t buf_len,
  *
  * 14 bytes (a DATAC16 frame), padded to the frame on MFSK.  Byte 0 is the
  * framer: type CALL2, and in its extension the bandwidth token (2 bits), the
- * 2.x minor revision (2 bits, 1) and the TX-MFSK-only bit.  Every 1.9.x
+ * 2.x minor revision (2 bits, ARQ_CONNECT_MINOR) and the TX-MFSK-only bit.  Every 1.9.x
  * release drops the type,
  * and a CALL of theirs (PACKET_TYPE_ARQ_CALL) addressed to this station is
  * logged, not answered: the versions do not connect (docs/CAROUSEL-ARQ.md,
@@ -462,15 +506,33 @@ int arq_protocol_build_disconnect(uint8_t *buf, size_t buf_len,
  * frames as before too.  Only a station that sets the bit needs a peer that
  * reads it, so it ignores frames of minor 0 (arq_protocol_connect_minor).
  *
- *   CALL    1: 0 | session id   2-3: CRC16 of the called callsign
+ *   CALL    1: 0 | session id (its low bit: the encryption offer)
+ *           2-3: CRC16 of the called callsign
  *           4-13: the caller's callsign, arithmetic-coded
  *   ACCEPT  1: 1 | session id   2-3: CRC16 of the caller's callsign
  *           4-5: CRC16 of the called callsign   6-7: the callee's nonce
  *           8: the caller's start rung (3 bits), the callee hears the caller
- *              below the control mode (bit 3), 4 bits zero
+ *              below the control mode (bit 3), the answer to the encryption
+ *              offer (bit 4), 3 bits zero
  *           9: the SNR the callee read the CALL at, dB + 128 (0: unknown)
- *           10-13: zero */
-#define ARQ_CONNECT_MINOR             1
+ *           10-13: zero
+ *
+ * The encryption offer and answer are reserved: this station sends both 0
+ * and ignores them.  The offer is part of the session id, which the ACCEPT
+ * and every frame of the session carry; an ACCEPT of the id answers that
+ * id's offer. */
+#define ARQ_CONNECT_MINOR             3
+/* The lowest minor this station connects to.  Minor 2 (1.9.25) gave each
+ * bandwidth its own ladder (BW2300 rung 1 the 2 kHz MFSK, the BW500 and
+ * BW2750 ladders, the 500 Hz deep floor) and changed the QAM16C2 and DATAC17
+ * frames.  Minor 3 put the three-carrier PSK (PSK3) at rung 2 of BW2300 and
+ * BW2750, where DATAC4 was.  The wire carries a rung's level, not its
+ * mode, so a pair that maps a level to different modes would lose every
+ * round there: the versions do not connect.  An older station still ACCEPTs
+ * our CALL (1.9.20-1.9.24 read any minor, 1.9.25 any from 2); we ignore its
+ * ACCEPT and do not answer its CALL.  3 is the last value the two bits
+ * hold. */
+#define ARQ_CONNECT_MINOR_MIN         3
 #define ARQ_CONNECT_EXT_BW_MASK       0x03
 #define ARQ_CONNECT_EXT_MINOR_SHIFT   2
 #define ARQ_CONNECT_EXT_MINOR_MASK    0x0C
@@ -481,6 +543,10 @@ int arq_protocol_build_disconnect(uint8_t *buf, size_t buf_len,
 #define ARQ_ACCEPT_LEVEL_MASK         0x07
 #define ARQ_ACCEPT_CTL_DEAF_BIT       0x08  /* the callee hears the caller below
                                                the control mode */
+#define ARQ_ACCEPT_CRYPTO_BIT         0x10  /* the callee takes the encryption
+                                               offer (reserved: 0) */
+#define ARQ_CALL_CRYPTO_OFFER         0x01  /* in the session id: the caller
+                                               offers encryption (reserved: 0) */
 #define ARQ_ACCEPT_SNR_IDX            9
 
 /** Build a CALL.  tx_mfsk: this station can only transmit MFSK.  @return
@@ -507,6 +573,8 @@ bool arq_protocol_connect_version_ok(const uint8_t *buf, size_t buf_len);
 
 /** The 2.x minor revision of a CALL or ACCEPT (version_ok already checked). */
 int arq_protocol_connect_minor(const uint8_t *buf);
+/** Does this station connect to the sender of buf (minor >= ARQ_CONNECT_MINOR_MIN)? */
+bool arq_protocol_connect_compatible(const uint8_t *buf);
 
 /** Is a CALL or ACCEPT addressed to callsign (bytes 2-3, all 16 bits)?
  *  Requires at least ARQ_CONNECT_PAYLOAD_IDX + 2 bytes in @p buf. */
@@ -531,8 +599,9 @@ typedef struct {
     bool     tx_mfsk;        /* the callee can only transmit MFSK */
 } arq_accept_t;
 
-/** Parse an ACCEPT.  @return 0, or -1 (wrong version, bad bandwidth token,
- *  a reserved bit set, a start rung off the ladder). */
+/** Parse an ACCEPT (the encryption answer ignored).  @return 0, or -1
+ *  (wrong version, bad bandwidth token, a reserved bit set, a start rung off
+ *  the ladder). */
 int arq_protocol_parse_accept(const uint8_t *buf, size_t buf_len, arq_accept_t *out);
 
 /**

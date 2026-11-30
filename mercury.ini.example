@@ -15,6 +15,9 @@
 ui_enabled = false
 
 ; UI WebSocket port (default: 10000)
+; Mercury listens on every interface, so a remote UI, BPQ32 or Pat on another
+; host can reach it.  To limit who can, use a host firewall rule: see
+; "Restricting network access" in the README for an nftables example.
 ui_port = 10000
 
 ; WebSocket protocol: ws (plain) or wss (TLS) (default: ws)
@@ -38,11 +41,22 @@ waterfall_enabled = true
 ; device across replug and reboot and is distinct between two units of the
 ; same model.  Do NOT store the enumeration index shown by other tools: it is
 ; not an identity, and once the device is replugged it addresses nothing.
+;
+; With pulse, empty or "default" lets PulseAudio choose: its default device,
+; or the one you moved Mercury to in pavucontrol, which it remembers.  A device
+; id here always wins over pavucontrol.
 input_device =
 
 ; Audio playback (output) device id (e.g. "plughw:0,0")
 ; Run mercury -z to list available devices, and store the id it prints.
 output_device =
+
+; The two devices' names, written by the GUI with the ids above.  On Windows
+; (wasapi, dsound), when a saved id is no longer present -- Windows gives a USB
+; sound card a new id when it is re-plugged -- the device with this exact name
+; is used instead, if exactly one has it.  Leave empty to turn that off.
+;input_device_name =
+;output_device_name =
 
 ; Capture input channel: left, right, or stereo (default: left)
 capture_channel = left
@@ -152,9 +166,10 @@ hamlib_log_level = 0
 [audio]
 
 ; TX audio gain in dB applied to modulator output samples (default: 0.0).
-; 0.0 dB = no change.  Use this to set Mercury's TX level independently
-; of the host audio mixer, so other modems sharing the radio aren't
-; disturbed when you tune Mercury's drive.  Saturation is applied at the
+; At 0.0 every mode peaks at about -2 dBFS (since 1.9.25; before, at -6
+; dBFS, so -4.0 keeps an older station's drive).  Use this to set Mercury's
+; TX level independently of the host audio mixer, so other modems sharing
+; the radio aren't disturbed when you tune Mercury's drive.  Saturation is applied at the
 ; int32 PCM ceiling so any value clips cleanly.
 ; Range: -20.0 .. +20.0 (values outside are clamped).
 tx_gain_db = 0.0
@@ -306,6 +321,16 @@ qam16c2_tx_clip = false
 ; Range: 0 .. 2000 (values outside are clamped).
 tx_delay_ms = 10
 
+; PulseAudio only (-x pulse): keep the playback stream fed with silence
+; between transmissions (default: false).  Turn it on if, after Mercury has
+; been idle for a while, a transmission keys the radio but sends no audio:
+; some USB sound cards on PipeWire do not start their output again after a
+; long idle spell (issue #591).  With it on, the log says "pulse_keepalive:
+; playback is fed with silence between transmissions".  It costs a little
+; CPU while idle, in Mercury and in the PulseAudio server, and keeps the
+; card from suspending.  ALSA and the other sound systems ignore it.
+pulse_keepalive = false
+
 [arq]
 
 ; Older files may still set no_progress_timeout_s, data_retry_slots,
@@ -341,7 +366,15 @@ retry_stagger_ms = 2000
 ; out, slower on multipath, which it moves to the slow floor it did not need
 ; (in the sim, 30 seeds both ways against 150: 110 s is ~1-2 % faster when the
 ; channel steps down and 11 % slower on NVIS; 300 s the reverse).  The sim has
-; no QRM, so the gain under interference is not measured (#442).
+; no QRM, so the gain under interference is not measured (#442).  It also
+; lengthens the caller's lost-peer watchdog: once its control is on the floor
+; the caller waits for the receiver to listen there and for one floor poll
+; (#623), so it gives up on a vanished peer about 1.6 times this setting plus
+; two floor exchanges after the last frame heard (at 150: ~330 s at 2300 Hz,
+; ~400 s at 500 Hz) instead of 240 s.  The receiver waits for the caller's
+; control to reach the floor and for one floor poll: this setting plus two
+; floor exchanges after its own last transmission (at 150: ~250 s at 2300 Hz,
+; ~320 s at 500 Hz).
 silence_fallback_s = 150
 
 ; The longest a station calls, in seconds, whatever the host's RETRIES asks
@@ -349,6 +382,17 @@ silence_fallback_s = 150
 ; is keyed past it.  BPQ32's RETRIES 20 is ~8 minutes of CALLs on the
 ; frequency; on air nearly every connect came within 5 minutes.
 call_max_s = 300
+
+; Wider than 500 Hz (BW2300, BW2750), also CALL on the 500 Hz MFSK (default:
+; true).  After the fast DATAC16 CALLs a call goes on the 1 kHz MFSK floor and
+; then twice on the 500 Hz MFSK, a 27 s frame that connects about 3 dB deeper
+; when the station called listens on one frequency.  A gateway that scans
+; never catches those 27 s CALLs: it stays only seconds on each frequency, and
+; it does not hold its scanner for one.  Set false if you mostly call scanning
+; gateways (Winlink RMS, BPQ32 with a scan list): the CALLs after the fast ones
+; are then the 1 kHz MFSK and DATAC16 in turn, as in 1.9.24.  At BW500 nothing
+; changes: its floor is the 500 Hz MFSK.
+call_mfsk500 = true
 
 ; Transmit MFSK only (default: false).  For radios that can only transmit FSK
 ; (not PSK/QAM) — the QRP Labs QDX, QRPguys AFSK III and similar — which can
@@ -442,6 +486,14 @@ keepalive_s = 60
 ; Interval between BUFFER reports sent to the TNC control port, telling
 ; clients how many bytes are queued for TX. Valid range: 100..10000 ms. (default: 1000)
 buffer_report_ms = 1000
+; Winlink Express P2P: answer OK to, and ignore, a DISCONNECT that comes in a
+; session when the host has written nothing to the data port for this long
+; (or its data is held back by a full TX queue). Winlink Express sends one 300 s after each
+; write, while the modem is still sending it, and a long message is lost
+; (#392). A DISCONNECT within 60 s of the previous one, or after one has gone
+; through, ends the session as usual, as does ABORT. 0 = off; else 30..3600
+; seconds, 240 suggested. (default: 0)
+;absorb_idle_disconnect_s = 240
 
 [store]
 ; Persist ARQ and broadcast chat messages to a JSONL file so the conversation

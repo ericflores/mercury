@@ -12,6 +12,24 @@ Read this file first, then the spec of the proposal you are working on.
 Work top to bottom unless told otherwise. "Depends on" lists what must exist
 first.
 
+**Merged with upstream 1.9.26 on 2026-11-30** (448 commits since the
+1.9.23 base). What that changes for this table:
+
+- **Every bench and session figure for DATAC17 and QAM16C2 in this
+  programme's findings was measured on their 1.9.23 geometry.** Upstream
+  moved both to 36 carriers, a 4 ms prefix and a pilot row in eight
+  (1.9.25), and clips QAM16C2 by default. The receiver switches still build
+  and pass their tests on the new geometry; their gains there have to be
+  measured again before they are quoted.
+- **The ladder changed**: rung 1 is a 2 kHz MFSK and rung 2 a three-carrier
+  PSK (`modem/psk`); DATAC15 and DATAC4 are rungs of BW500 sessions only;
+  BW2750 has 44-carrier rungs. None of the receiver switches acts on the
+  PSK rung.
+- Proposal 02 is done upstream; proposals 15 and 29 are partly overtaken
+  (rows below).
+- Line anchors in the specifications predate the merge. Re-locate with
+  `grep`, as always.
+
 | order | spec | issue | kind | depends on | status |
 |---|---|---|---|---|---|
 | 0 | [00-bench.md](00-bench.md) | #17 | test tooling | nothing | first stage (`utils/rx_bench`), replay of recordings (`utils/rx_replay`), tone and impulse interference in the bench and on a session's channel, the false-accept controls, an FSK interferer and the transmit-side probes in the bench (`utils/ldpc_ir_sweep`, prefix and pilot variants, a band-stop, a transmitter hole), the real band-stop detector (`bd`), a keyed interferer on a session's channel (`--fsk`, `MERCURY_CH_FSK`); inverter presets, MFSK path to do |
@@ -21,7 +39,7 @@ first.
 | 4 | [23-rx-effort.md](23-rx-effort.md) | #23 | receiver only | nothing; gates 09 as a default and every later fallback attempt | step 2 (early termination) implemented behind `MERCURY_RX_EARLY_STOP`, findings in `docs/RX-EFFORT-FINDINGS.md`; cost measured on x86 only; budget, effort levels, helper thread, Pi timing to do |
 | 5 | [07-noise-aware-llr.md](07-noise-aware-llr.md) | #7 | receiver only | 00, 09 (shares the fallback path) | implemented: weights behind `MERCURY_NOISE_WEIGHT` and the automatic carrier notch behind `MERCURY_NOTCH`; findings in `docs/NOISE-WEIGHT-FINDINGS.md`: the notch for unmodulated carriers, the weights for a modulated narrow signal inside a wide mode (DATAC1 0 → 39 of 40 with an RTTY-like signal 3 dB under the burst); time weights, fading with an FSK interferer, on-air to do |
 | 6 | [08-impulse-blanker.md](08-impulse-blanker.md) | #8 | receiver only | 00 | implemented behind `MERCURY_BLANKER`, findings in `docs/BLANKER-FINDINGS.md`; MFSK bench, periodic mode, real static to do |
-| 7 | [02-qam16c2-tx-clip.md](02-qam16c2-tx-clip.md) | #2 | transmitter only | nothing | implemented behind `MERCURY_QAM16C2_CLIP`: PAPR 11.62 → 6.69 dB at the same peak (`docs/CLIPPED-QAM16C2-FINDINGS.md`, "As shipped"); on-air and the ladder threshold to do |
+| 7 | [02-qam16c2-tx-clip.md](02-qam16c2-tx-clip.md) | #2 | transmitter only | nothing | **done upstream** (1.9.25): QAM16C2 is clipped by default at the drive this proposal measured (2.0, gain 1.0), tried on the air there (`docs/CLIPPED-QAM16C2-FINDINGS.md`, "On the air"). This fork's switch `MERCURY_QAM16C2_CLIP` and its test were removed in the merge of 2026-11-30 |
 | 8 | [20-decision-directed.md](20-decision-directed.md) | #20 | receiver only | 09, 19, 23 | first phase implemented behind `MERCURY_DD`, findings in `docs/DECISION-DIRECTED-FINDINGS.md`; the genie as a bench variant, the NVIS phase to do |
 | 9 | [03-directed-acquisition.md](03-directed-acquisition.md) | #3 | receiver only | 00 | not measured |
 | 10 | [21-full-frame-acquisition.md](21-full-frame-acquisition.md) | #21 | receiver only | 00; complements 03 | arithmetic only |
@@ -35,15 +53,16 @@ first.
 | 18 | [04-carousel-chase.md](04-carousel-chase.md) | #4 | wire change | capability negotiation (below) | modem part measured upstream; proposal 28 builds on its stores and request |
 | 19 | [14-short-control.md](14-short-control.md) | #14 | wire change | capability negotiation | arithmetic only |
 | 20 | [13-multi-packet-bursts.md](13-multi-packet-bursts.md) | #13 | wire change | capability negotiation, 03 | arithmetic only |
-| 21 | [15-higher-rates.md](15-higher-rates.md) | #15 | wire change | 09, 02 | arithmetic only; new fact for step 1: `H_16200_9720` punctures to rates 0.79 and 0.88 within 0.4 dB of ideal at code level, so the higher rates may need no new matrices (`TRANSMIT-SIDE-RESEARCH.md` section 2.2; to be confirmed with the 16QAM demapper) |
+| 21 | [15-higher-rates.md](15-higher-rates.md) | #15 | wire change | 09, 02 | arithmetic only; new fact for step 1: `H_16200_9720` punctures to rates 0.79 and 0.88 within 0.4 dB of ideal at code level, so the higher rates may need no new matrices (`TRANSMIT-SIDE-RESEARCH.md` section 2.2; to be confirmed with the 16QAM demapper). **Partly overtaken upstream (1.9.25)**: DVB-S2 short codes of other rates and IRA codes are in `modem/freedv`, DATAC17 and QAM16C2 are on a faster 36-carrier geometry, BW2750 has 44-carrier rungs; what is left of this proposal (64QAM, the rates between) has to be re-read against that |
 | 22 | [16-sub-band.md](16-sub-band.md) | #16 | wire change, research | 10, 07 | phase 0 measured on the bench (`docs/SUB-BAND-PHASE0-FINDINGS.md`): the notch covers a steady carrier; a modulated (FSK) interferer on the mode is recovered by nothing receiver-only and by a 500 Hz move for DATAC15/16/4 (DATAC3 also needs a receive filter); how often it happens on the air is not known (needs 10); no wire work started |
 | 23 | [24-qsy.md](24-qsy.md) | #24 | wire change, radio control | capability negotiation, busy detector, 10 | design only |
 | 24 | [25-vhf-uhf.md](25-vhf-uhf.md) | #25 | new modes and link timings | 00 (FM and wideband channel models), 15, 14, 23 | design only; **on hold** until the owner has radios fit to test with (do not start it) |
 | 25 | [30-spectrum-sharing.md](30-spectrum-sharing.md) | #30 | phase 1 receiver only; phase 2 wire change | 07, 10; capability negotiation for phase 2 | phase 1 implemented behind `MERCURY_BANDSTOP` (in `MERCURY_RX_ALL`), findings in `docs/BANDSTOP-FINDINGS.md`: the detector finds the stretch by itself, DATAC1 at +5 dB 0 → 37 of 40 under an RTTY-like signal 10 dB over the burst (hand-placed cut 38), 38-40 at +20 dB with 09 + 19 + weights; never engaged on Mercury's own signals or with no foreign signal; a session with such a signal 10 dB over it: stock never delivers, 2 KB in 110 s with it. The measured cost of the hole (2.7 dB, `TRANSMIT-SIDE-RESEARCH.md` section 4) stands; on-air, Pi timing, the explicit erasure of the cut carriers and phase 2 to do |
 | 26 | [28-redundancy-instalments.md](28-redundancy-instalments.md) | #28 | wire change | capability negotiation, 04 (shares its stores and request), 23 (decoder stop test); 03 or 21 for the narrow rungs under their cliffs | measured at code level (`utils/ldpc_ir_sweep`, `TRANSMIT-SIDE-RESEARCH.md` section 2): the existing codes sent in parts are within 0.35 to 1.1 dB of ideal at every level; 30 % less airtime over the cliff, a smooth rate under it; nothing through the modem yet |
-| 27 | [29-channel-profile.md](29-channel-profile.md) | #29 | wire change | capability negotiation, 26 or 10 | measured on the bench (`TRANSMIT-SIDE-RESEARCH.md` section 3): DATAC1 with a 2 ms prefix, bursts 18 % shorter at the same delivery with the stock receiver up to 2 ms of delay, 0.6 dB of cost with 19 on; a long prefix does not rescue NVIS and sparser pilots are not worth it (both measured, not proposed) |
+| 27 | [29-channel-profile.md](29-channel-profile.md) | #29 | wire change | capability negotiation, 26 or 10 | measured on the bench (`TRANSMIT-SIDE-RESEARCH.md` section 3): DATAC1 with a 2 ms prefix, bursts 18 % shorter at the same delivery with the stock receiver up to 2 ms of delay, 0.6 dB of cost with 19 on; a long prefix does not rescue NVIS and sparser pilots are not worth it (both measured, not proposed). **Partly overtaken upstream (1.9.25)**: DATAC17 now has a 4 ms prefix and a pilot row in eight for every channel; the proposal's choice from the measured channel, and DATAC1 and DATAC3, remain |
 | 28 | [32-schedule-acquisition.md](32-schedule-acquisition.md) | #32 | receiver side (modem and ARQ of one station); copies need 04 | 03, 00 | the principle measured on the deep floor's simulation (`BELOW-NOISE-RESEARCH.md` section 4.4): a search added up over 4 copies finds 40 of 40 at −24 dB where one copy is found 10 times; the OFDM rungs not measured |
 | 29 | [31-deep-floor.md](31-deep-floor.md) | #31 | new mode family, wire change | capability negotiation, 10, 04, 32 | simulated (`utils/deep_floor_sim`, `BELOW-NOISE-RESEARCH.md`): 256 tones of 128 ms, rate 1/3, 18 bit/s: −16.6 dB on CCIR Poor and NVIS, −23 dB with 8 copies; at equal rate within about 1 dB of the MFSK floor; chirps measured and rejected |
+| 30 | [33-shadow-decoder.md](33-shadow-decoder.md) | #33 | receiver side, test instrument | 00 (`rx_replay` is its offline form) | design only: a second decoder on the same audio with the switches under test on, logging what it would have decoded, for A/B on the air |
 
 Update the status column and tick the task list in the issue as work lands.
 
@@ -187,7 +206,6 @@ is in `[audio]`. "Token" is the name in `utils/rx_bench` and
 | 30 | `MERCURY_BANDSTOP=1` | `rx_bandstop = true` | finds a narrow keyed foreign signal (RTTY, FT8) from the spectrum and cuts its stretch out of the audio of DATAC1, DATAC17 and QAM16C2's payload decoder only | `bd` (`bs` is the probe with the place given by hand) |
 | 08 | `MERCURY_BLANKER=8` | `rx_blanker = 8` | impulse blanker on the captured audio, every decoder | `bK` |
 | 23 | `MERCURY_RX_EARLY_STOP=1` | `rx_early_stop = true` | abandon LDPC decodes that are going nowhere (cheaper, not better) | `es` |
-| 02 | `MERCURY_QAM16C2_CLIP=1` | `qam16c2_tx_clip = true` | clip QAM16C2 on transmit: same peak, 4.9 dB more average power | (see `utils/qam16_papr_sweep`) |
 
 For a trial, `MERCURY_RX_ALL=1` (or `[audio] rx_improvements = true`) turns
 on every receiver-only switch of this table at the setting shown. A

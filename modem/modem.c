@@ -277,7 +277,8 @@ static bool rx_bandstop_setting(void)
  * OFDM and MERCURY_MODE_MFSK* for MFSK, so the latter never match. */
 static bool bandstop_wide_mode(int mode)
 {
-    return mode == FREEDV_MODE_DATAC1 || mode == FREEDV_MODE_DATAC17 || mode == FREEDV_MODE_QAM16C2;
+    return mode == FREEDV_MODE_DATAC1 || mode == FREEDV_MODE_DATAC17 || mode == FREEDV_MODE_QAM16C2 ||
+           mode == FREEDV_MODE_DATAC17W || mode == FREEDV_MODE_QAM16C2W; /* BW2750's rungs, 44 carriers */
 }
 
 static float rx_blanker_setting(void)

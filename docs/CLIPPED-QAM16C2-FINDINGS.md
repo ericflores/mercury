@@ -290,6 +290,12 @@ present power, just under where the ladder tries the top rung).
 
 ## As shipped behind a switch (2026-11-14, this fork, proposal 02)
 
+**Superseded (2026-11-30).** Upstream clips QAM16C2 by default since 1.9.25
+at the same drive (section "On the air" above). The switch described here,
+`MERCURY_QAM16C2_CLIP` / `[audio] qam16c2_tx_clip`, and its unit test were
+removed from this fork when 1.9.26 was merged. The section is kept as the
+record of what was measured through the switch.
+
 `[audio] qam16c2_tx_clip = true` or `MERCURY_QAM16C2_CLIP=1`, off by default,
 applies the verdict's setting to the pooled QAM16C2 instance when it is
 opened (`freedv_set_qam16c2_tx_clip()`: drive 2.0, gain 1.0, the mode's own

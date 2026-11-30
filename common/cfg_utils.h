@@ -82,7 +82,6 @@
 #define CFG_KEY_CHANSTATS           "main:chanstats"
 #define CFG_KEY_RX_EARLY_STOP       "audio:rx_early_stop"
 #define CFG_KEY_RX_DECISION_DIRECTED "audio:rx_decision_directed"
-#define CFG_KEY_QAM16C2_TX_CLIP     "audio:qam16c2_tx_clip"
 #define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
 #define CFG_KEY_TNC_BUFFER_REPORT_MS "tnc:buffer_report_ms"
@@ -201,9 +200,6 @@ typedef struct {
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (issue #23).  false (default)
                                     * runs every decode to its limit. */
-    bool     qam16c2_tx_clip;       /* Clip QAM16C2 on transmit at the measured
-                                    * setting (issue #2).  false (default)
-                                    * sends it as it has always been sent. */
     float    tx_gain_db;            /* Linear-equivalent gain on the modulator
                                     * TX samples, in dB. 0.0 = no change.
                                     * Range -20.0 .. +20.0 (clamped). */

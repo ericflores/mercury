@@ -101,3 +101,13 @@ arranged. Ask the maintainers whether a branch already exists.
   +4.93 dB average power.
 - Not done: steps 3 (the sweep through the switch path) and 5 (on the air);
   the ladder threshold follow-up.
+
+## Note (2026-11-30): done upstream
+
+Upstream 1.9.25 clips QAM16C2 by default at this proposal's drive (2.0,
+gain 1.0), refitted the mode's SNR map on clipped frames and tried it on
+the air (`docs/CLIPPED-QAM16C2-FINDINGS.md`, "On the air"). The switch
+this fork built (`MERCURY_QAM16C2_CLIP`, `freedv_set_qam16c2_tx_clip()`,
+`tests/modem/test_tx_clip.c`) was removed in the merge of 1.9.26: it set
+what is now the default. Nothing is left to do here.
+

@@ -33,10 +33,6 @@ int  modem_freedv_rx_all(void);
  * MERCURY_CP_RECYCLE when that is set. */
 void modem_freedv_set_cp_recycle(int guard_samples);
 
-/* QAM16C2 transmit clipping for instances opened from now on: 0 = off
- * (default), 1 = on.  Overridden by MERCURY_QAM16C2_CLIP when that is set. */
-void modem_freedv_set_qam16c2_clip(int on);
-
 /* Early termination of hopeless LDPC decodes for instances opened from now
  * on: 0 = off (default), 1 = on.  Overridden by MERCURY_RX_EARLY_STOP when
  * that is set. */

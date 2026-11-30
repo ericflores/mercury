@@ -20,7 +20,11 @@ first.
   moved both to 36 carriers, a 4 ms prefix and a pilot row in eight
   (1.9.25), and clips QAM16C2 by default. The receiver switches still build
   and pass their tests on the new geometry; their gains there have to be
-  measured again before they are quoted.
+  measured again before they are quoted. First re-measurement:
+  `docs/REMEASURE-1.9.26-FINDINGS.md` (09 + 19 are worth about 2 dB on both
+  rungs on white noise; the new 4 ms prefix cannot take the 7 ms NVIS
+  preset, stock 0 frames at any level, and 26 recovers DATAC17 only in
+  part).
 - **The ladder changed**: rung 1 is a 2 kHz MFSK and rung 2 a three-carrier
   PSK (`modem/psk`); DATAC15 and DATAC4 are rungs of BW500 sessions only;
   BW2750 has 44-carrier rungs. None of the receiver switches acts on the

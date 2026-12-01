@@ -50,3 +50,10 @@ No       meas            stock     t4f3+cp4  t4f3+cp4+pt   (acquired/delivered p
   -32.0    +2.53      40/0         40/0         40/0       any   0
   -29.0    -0.47      31/0         31/0         31/0       any   0
   -26.0    -3.47      14/0         14/0         14/0       any   0
+
+$ ./rx_bench QAM16C2W 60 7.5 8.5 0.5 awgn stock,t4f3+cp4
+QAM16C2W 1171 B, burst 2.40 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock     t4f3+cp4   (acquired/delivered per 60)
+   +7.5    +7.50      60/0         60/0       any   0
+   +8.0    +8.00      60/0         60/0       any   0
+   +8.5    +8.50      60/0         60/16      any  16

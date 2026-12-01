@@ -50,3 +50,10 @@ No       meas            stock     t4f3+cp4  t4f3+cp4+pt   (acquired/delivered p
   -32.0    +2.62      38/0         38/0         38/0       any   0
   -29.0    -0.38      31/0         31/0         31/0       any   0
   -26.0    -3.39      14/0         14/0         14/0       any   0
+
+$ ./rx_bench DATAC17W 60 1 2 0.5 awgn stock,t4f3+cp4
+DATAC17W 1172 B, burst 4.48 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock     t4f3+cp4   (acquired/delivered per 60)
+   +1.0    +1.00      60/0         60/0       any   0
+   +1.5    +1.50      60/0         60/0       any   0
+   +2.0    +2.00      60/0         60/0       any   0

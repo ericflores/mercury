@@ -58,10 +58,9 @@ and 40 of 40 delivered with and without it).
 
 - One seed, 30 to 60 trials; the NVIS preset is one two-path channel.
 - DATAC3 and DATAC1 did not change upstream and were not measured again.
-- Not measured: the BW2750 rungs (44 carriers), the BW500 rungs, and what
-  the notch, the blanker and the band-stop do to the new PSK and 2 kHz MFSK
-  rungs (their "never engages on Mercury's own signals" tests do not
-  include those two yet).
+- The BW2750 rungs (44 carriers), the BW500 rungs, and what the notch, the
+  blanker and the band-stop do to the new PSK and 2 kHz MFSK rungs were
+  measured afterwards: `docs/LADDER-1.9.26-FINDINGS.md`.
 - No sessions on the new ladder with the switches on beyond the
   integration suite, which passes with them off and with `MERCURY_RX_ALL=1`.
 

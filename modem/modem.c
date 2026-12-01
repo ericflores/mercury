@@ -3868,9 +3868,19 @@ void *rx_thread(void *g_modem)
         const int16_t *pay_audio = capture_i16;
         if (bandstop.on)
         {
+            /* The PSK rung is kept out by mode, not by sync: its backend never
+             * reports sync (modem_psk.c: a frame is found only once it has
+             * ended), and its three 100-baud carriers are the shape the
+             * detector looks for.  Ungated, back-to-back PSK3 bursts engage
+             * it on the 900 Hz carrier within 5 s
+             * (tests/modem/test_rx_filters_ladder.c).  While the payload
+             * decoder is bound to PSK3 the detector stands still; nothing is
+             * lost, the cut only ever serves the wide rungs. */
+            int pay_mode = atomic_load(&w_pay.mode);
             bool own_narrow = atomic_load(&w_ctrl.synced) ||
                               atomic_load(&w_listen.synced) || atomic_load(&w_listen_alt.synced) ||
-                              (atomic_load(&w_pay.synced) && !bandstop_wide_mode(atomic_load(&w_pay.mode)));
+                              mercury_mode_is_psk(pay_mode) ||
+                              (atomic_load(&w_pay.synced) && !bandstop_wide_mode(pay_mode));
             rx_bandstop_analyse(&bandstop, capture_i16, chunk_samples, own_narrow);
             rx_bandstop_filter(&bandstop, capture_i16, bandstop_out, chunk_samples,
                                !atomic_load(&w_pay.synced));

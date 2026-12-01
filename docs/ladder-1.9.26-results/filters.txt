@@ -1,0 +1,43 @@
+modem/test_rx_filters_ladder.c:296:test_notch_never_engages:PASS
+modem/test_rx_filters_ladder.c:297:test_blanker_leaves_clean_bursts:PASS
+    PSK3 at SNR3k +20 dB, gate by mode: 59 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    PSK3 at SNR3k +20 dB, gate OFF: 1 engagements (first at 4.7 s, 750-1062 Hz) (information, not asserted)
+    PSK3 at SNR3k +5 dB, gate by mode: 59 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    PSK3 at SNR3k +5 dB, gate OFF: 2 engagements (first at 4.7 s, 812-1000 Hz) (information, not asserted)
+    MFSK_W2 at SNR3k +20 dB, gate by sync: 60 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    MFSK_W2 at SNR3k +20 dB, gate OFF: 0 engagements (information, not asserted)
+    MFSK_W2 at SNR3k +5 dB, gate by sync: 60 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    MFSK_W2 at SNR3k +5 dB, gate OFF: 0 engagements (information, not asserted)
+    MFSK at SNR3k +20 dB, gate by sync: 53 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    MFSK at SNR3k +20 dB, gate OFF: 0 engagements (information, not asserted)
+    MFSK at SNR3k +5 dB, gate by sync: 53 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    MFSK at SNR3k +5 dB, gate OFF: 0 engagements (information, not asserted)
+    MFSK_N16 at SNR3k +20 dB, gate by sync: 49 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    MFSK_N16 at SNR3k +20 dB, gate OFF: 0 engagements (information, not asserted)
+    MFSK_N16 at SNR3k +5 dB, gate by sync: 49 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    MFSK_N16 at SNR3k +5 dB, gate OFF: 3 engagements (first at 4.7 s, 1312-1688 Hz) (information, not asserted)
+    MFSK_N32 at SNR3k +20 dB, gate by sync: 53 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    MFSK_N32 at SNR3k +20 dB, gate OFF: 1 engagements (first at 4.7 s, 1312-1750 Hz) (information, not asserted)
+    MFSK_N32 at SNR3k +5 dB, gate by sync: 53 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    MFSK_N32 at SNR3k +5 dB, gate OFF: 1 engagements (first at 4.7 s, 1312-1688 Hz) (information, not asserted)
+    DATAN1 at SNR3k +20 dB, gate by sync: 60 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    DATAN1 at SNR3k +20 dB, gate OFF: 0 engagements (information, not asserted)
+    DATAN1 at SNR3k +5 dB, gate by sync: 60 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    DATAN1 at SNR3k +5 dB, gate OFF: 1 engagements (first at 4.7 s, 1250-1750 Hz) (information, not asserted)
+    QAM16N1 at SNR3k +20 dB, gate by sync: 58 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    QAM16N1 at SNR3k +20 dB, gate OFF: 0 engagements (information, not asserted)
+    QAM16N1 at SNR3k +5 dB, gate by sync: 58 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    QAM16N1 at SNR3k +5 dB, gate OFF: 0 engagements (information, not asserted)
+    QAM16N2 at SNR3k +20 dB, gate by sync: 58 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    QAM16N2 at SNR3k +20 dB, gate OFF: 0 engagements (information, not asserted)
+    QAM16N2 at SNR3k +5 dB, gate by sync: 58 s, 0 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    QAM16N2 at SNR3k +5 dB, gate OFF: 2 engagements (first at 4.7 s, 1250-1750 Hz) (information, not asserted)
+    DATAC17W at SNR3k +20 dB, gate off: 60 s, 929 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    DATAC17W at SNR3k +5 dB, gate off: 60 s, 929 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    QAM16C2W at SNR3k +20 dB, gate off: 60 s, 936 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+    QAM16C2W at SNR3k +5 dB, gate off: 60 s, 936 spectra counted, 0 engagements (first at -1.0 s, 0-0 Hz)
+modem/test_rx_filters_ladder.c:298:test_bandstop_never_engages_as_the_modem_gates_it:PASS
+
+-----------------------
+3 Tests 0 Failures 0 Ignored 
+OK

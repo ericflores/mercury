@@ -134,7 +134,24 @@ Original plan:
   0 → 40 of 40. Older: holds to +20 dB in every mode
   (`docs/NOISE-WEIGHT-FINDINGS.md`, 1.9.23).
 
-### 3. `feat/rx-blanker`
+### 3. `feat/rx-blanker`: ON HOLD (owner's decision, 2026-12-01)
+
+Not to be sent until there is a better idea; the owner is building a
+reputation with the maintainers and does not want a forced fix. What was
+found: in a clean session (`MERCURY_BLANKER=8`, white noise, bursts about
+12 dB in-burst SNR) the only blanking was 38 samples (4.75 ms) at the start
+of one peer burst that rose 14 dB over the noise before it: the
+start-of-burst test (lower quartile of the lookahead's second half against
+`SUSTAIN_FRACTION` x threshold) is marginal for bursts 12 to 14 dB over the
+noise. Comparing the quartile with the tracked level instead (1.0 x level)
+removed it on that recording but failed one of the 20 seeds of
+`test_impulses_blanked_at_the_recommended_threshold` (3.14 % of the
+impulses' energy left against the test's 1 %). That 1 % is the fork's own
+bar, set when the test was written, not derived from frames lost: the
+question to measure next time is frames delivered (bench, impulses 25 to
+35 dB) with each variant, not energy left. Skip to branch 4 meanwhile.
+
+Original plan:
 
 - **What:** an impulse-noise blanker on the captured audio.
 - **Source commits:** `6446ac9`, `b8bdb3f`, `4cc9654`; its part of the

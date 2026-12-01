@@ -31,8 +31,9 @@ jobs:
       # Privileged so the step below can lower vm.mmap_rnd_bits (a host-wide
       # sysctl, not namespaced).
       options: --privileged
-    # 60, not 30: the single-threaded DSP tests are 5 to 15 times slower under
-    # TSan and the runners differ by half as much again.  Measured on this
+    # 60, not 30: the single-threaded DSP tests are 9 to 17 times slower under
+    # TSan (measured on four of them) and the runners differ by half as much
+    # again.  Measured on this
     # job: test_ofdm_acq alone 10 min on a slow runner; the receiver tests of
     # the improvement programme (test_ofdm_chanest, _cprecycle, _profile,
     # test_noise_weight, test_chanstats, test_rx_*) another 17 min there.  The

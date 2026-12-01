@@ -28,7 +28,12 @@ first.
 - **The ladder changed**: rung 1 is a 2 kHz MFSK and rung 2 a three-carrier
   PSK (`modem/psk`); DATAC15 and DATAC4 are rungs of BW500 sessions only;
   BW2750 has 44-carrier rungs. None of the receiver switches acts on the
-  PSK rung.
+  PSK rung. The rungs it added, measured: `docs/LADDER-1.9.26-FINDINGS.md`
+  (09 + 19 are worth 1.0 to 2.0 dB on white noise on DATAN1, QAM16N1,
+  QAM16N2, DATAC17W and QAM16C2W; none of the five delivers on the 7 ms NVIS
+  preset; the notch and the blanker leave PSK3 and the 2 kHz MFSK alone;
+  the band-stop's gate missed PSK3, which never reports sync, and now holds
+  the detector still while the payload decoder is bound to it).
 - Proposal 02 is done upstream; proposals 15 and 29 are partly overtaken
   (rows below).
 - Line anchors in the specifications predate the merge. Re-locate with
@@ -474,6 +479,20 @@ These cost time during the prototype; do not repeat them.
     background job**: a variable set by `A` does not exist for `(C)`. Two
     bench outputs went to the wrong directory that way. Set variables on
     their own line.
+24. **A gate made of "in sync" does not cover a backend that never is.**
+    The PSK backend finds a frame only once it has ended and reports no
+    sync at any time (`modem/modem_psk.c`), so anything that keeps Mercury's
+    own signal out of a statistic while a decoder is in sync (the band-stop
+    detector did) lets PSK3 through. Ask each new backend what its
+    `get_stats` returns before relying on it.
+25. **`sig_t` is taken on macOS** (BSD's `<signal.h>`); a test that named
+    its own type so built on Linux and failed the macOS unit job.
+26. **Under TSan the single-threaded DSP tests are 9 to 17 times slower**
+    (measured on `test_rx_bandstop`, `test_chanstats`, `test_noise_weight`
+    and `test_ofdm_chanest`: 14, 3, 21 and 23 s of CPU against 131, 30, 265
+    and 379), and CI runners differ by half as much again. The TSan job was cancelled
+    at its limit, not failed, and the wake-up for "checks completed" does
+    not count a cancelled job: list the check runs before saying CI passed.
 
 ## Glossary
 

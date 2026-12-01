@@ -33,7 +33,9 @@ first.
   QAM16N2, DATAC17W and QAM16C2W; none of the five delivers on the 7 ms NVIS
   preset; the notch and the blanker leave PSK3 and the 2 kHz MFSK alone;
   the band-stop's gate missed PSK3, which never reports sync, and now holds
-  the detector still while the payload decoder is bound to it).
+  the detector still while the payload decoder is bound to it; a station
+  with `MERCURY_RX_ALL=1` and an unmodified one complete 40 sessions of 40
+  in the four combinations).
 - Proposal 02 is done upstream; proposals 15 and 29 are partly overtaken
   (rows below).
 - Line anchors in the specifications predate the merge. Re-locate with

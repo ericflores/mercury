@@ -1,8 +1,9 @@
 # The receiver switches and the audio filters on the rungs 1.9.26 added
 
 Measured 2026-12-01 on this branch after the merge of upstream 1.9.26, with
-`utils/rx_bench`, `tests/test_rx_filters_ladder`, four sessions of the integration harness
-and the integration suite. Raw output: `docs/ladder-1.9.26-results/`. It completes
+`utils/rx_bench`, `tests/test_rx_filters_ladder`, 44 sessions of the
+integration harness and the integration suite. Raw output:
+`docs/ladder-1.9.26-results/`. It completes
 `docs/REMEASURE-1.9.26-FINDINGS.md`, which covered DATAC17 and QAM16C2.
 
 ## Question
@@ -16,6 +17,9 @@ prefix and a pilot row in eight.
 1. Do the receiver switches (09 the estimate over more pilots, 19 the
    recycled prefix, 26 the tracked profile) gain on the five OFDM rungs?
 2. Do the notch, the blanker and the band-stop leave all seven alone?
+3. Does a station with every receiver switch on work against an unmodified
+   one, in both directions? (Rule 2 of the handbook; never run as a session
+   until now.)
 
 ## Answer
 
@@ -100,7 +104,41 @@ detector did not: PSK3 reached it ungated. Fixed in this branch.**
   and the integration suite with `MERCURY_RX_ALL=1`: **ok**, 1504 s, 76
   tests passed, none failed (1483 s before the change).
 
+**3. Yes: 40 sessions of 40 completed, in the four combinations.**
+
+`TestMercuryARQTransfer`, 4 KB of random payload from A to B, the sock
+transport and the Watterson engine. "Stock" is upstream's binary
+(`afa1822`), "ours" this branch with `MERCURY_RX_ALL=1`. Seconds for the
+whole session, one column per seed:
+
+| channel, SNR3k in the bursts | stock → stock | stock → ours | ours → stock | ours → ours |
+|---|---|---|---|---|
+| white noise, +12 dB | 49, 49 | 49, 49 | 49, 49 | 49, 49 |
+| white noise, +6 dB | 70, 70, 70 | 70, 70, 71 | 71, 71, 70 | 70, 70, 70 |
+| CCIR Poor, +19 dB | 59, 70 | 49, 69 | 49, 123 | 74, 69 |
+| CCIR Poor, +9 dB | 81, 70, 70 | 81, 70, 71 | 94, 70, 70 | 81, 71, 71 |
+
+Every session delivered the payload intact and no `band-stop:` line was
+logged. On white noise and on CCIR Poor at +9 dB all four combinations ran
+on the same rungs (QAM16C2 at +12 dB, DATAC17 at +6 and +9 dB). On CCIR
+Poor at +19 dB with seed 2 the two sessions whose receiver was stock stayed
+on DATAC17 (70 and 123 s) and the two whose receiver was ours reached
+QAM16C2 (69 s both); with seed 1 all four reached it. One seed: noted, not
+claimed. **No difference in time that two or three seeds can show**, and
+none was expected: the ladder's thresholds (`ARQ_SNR_MIN_*`, untouched) put
+each rung about 2 dB above the stock receiver's cliff, so on a channel this
+steady both receivers deliver almost every frame. What the switches buy in a session is margin, which these runs do
+not measure; the earlier ones on the disturbed channels do
+(`docs/INTEGRATION-AB-FINDINGS.md`, on the 1.9.23 geometry).
+
 ## Seen on the way
+
+- With no impulses on the channel the blanker (threshold 8, under
+  `MERCURY_RX_ALL`) still reported blanking in these sessions: up to 0.10 %
+  of the samples of a 10 s window on white noise at +12 dB and on CCIR Poor
+  at +9 dB (means 0.06 and 0.04 %), 0.03 % at most at +6 dB. Its unit tests
+  allow 0.01 % of a burst. The sessions took the same time with it, but
+  which samples it takes there has not been looked at.
 
 - On CCIR Flutter (0.5 ms, 10 Hz) at +12 dB in the bursts, the stock ladder
   carried 2 KB in 615 s: 26 frames on the MFSK floor, 2 on PSK3, 1 on the
@@ -126,6 +164,10 @@ detector did not: PSK3 reached it ungated. Fixed in this branch.**
   (it was for DATAC17 and QAM16C2).
 - No session on BW500 or BW2750 with the switches on beyond the integration
   suite.
+- The mixed sessions are two or three seeds a cell on two steady channels,
+  4 KB each: they show that the versions interoperate, not what the switches
+  are worth. The binary called "ours" was built from the working tree of
+  `8ad4244` before that commit was made and is stamped `21457c20`.
 
 ## Reproducing
 
@@ -150,4 +192,10 @@ E="MERCURY_CH_ENGINE=watterson MERCURY_TEST_TRANSPORT=sock MERCURY_TEST_PAYLOAD_
 env $E MERCURY_CH_NO=-17 MERCURY_CH_GAIN=0.3 MERCURY_TEST_PAYLOAD_KB=1 MERCURY_BANDSTOP=1 \
     MERCURY_TEST_LOGDIR=/tmp/psk go test -count=1 -run '^TestMercuryARQTransfer$' -v ./...
 grep -h 'band-stop:\|Decoded frame mode=110' /tmp/psk/*.timing.log
+# mixed versions: STOCK is a build of upstream mercuryv2, OURS this branch
+for a in $STOCK $OURS; do for b in $STOCK $OURS; do
+  env $E MERCURY_RX_ALL=1 MERCURY_CH_NO=-30 MERCURY_CH_FADING=ccir-poor MERCURY_CH_GAIN=0.3 \
+      MERCURY_TEST_PAYLOAD_KB=4 MERCURY_TEST_BIN_A=$a MERCURY_TEST_BIN_B=$b \
+      go test -count=1 -run '^TestMercuryARQTransfer$' -v ./...
+done; done   # white noise: MERCURY_CH_NO=-33 (+12 dB) and -27 (+6 dB), no MERCURY_CH_FADING; -40 for Poor at +19 dB
 ```

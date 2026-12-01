@@ -108,7 +108,7 @@ session cannot watch upstream PRs: ask the owner to paste the review.
 - **Risk:** low. The decoder is shared by every OFDM mode: the off test
   must compare outputs bit for bit.
 
-### 2. `feat/rx-notch`: pushed 2026-12-01, five commits on `653d4669`, waiting for the owner to open the PR
+### 2. `feat/rx-notch`: opened as Rhizomatica/mercury#703 (2026-12-01), five commits on `653d4669`
 
 PR text: `scratchpad/pr-rx-notch.md` (also reproduced in the session). The
 notch state is now per thread on the heap (`rx_notch_new`, NULL when off);

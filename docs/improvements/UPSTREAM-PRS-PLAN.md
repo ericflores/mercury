@@ -108,7 +108,15 @@ session cannot watch upstream PRs: ask the owner to paste the review.
 - **Risk:** low. The decoder is shared by every OFDM mode: the off test
   must compare outputs bit for bit.
 
-### 2. `feat/rx-notch`
+### 2. `feat/rx-notch`: pushed 2026-12-01, five commits on `653d4669`, waiting for the owner to open the PR
+
+PR text: `scratchpad/pr-rx-notch.md` (also reproduced in the session). The
+notch state is now per thread on the heap (`rx_notch_new`, NULL when off);
+`rx_notch_fft` is private here and the band-stop PR must export it.
+Integration passed with `MERCURY_NOTCH=1`; the waterfall shows the notched
+audio (as in the fork).
+
+Original plan:
 
 - **What:** an automatic notch for steady carriers in the captured audio,
   ahead of every decoder.

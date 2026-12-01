@@ -1,0 +1,35 @@
+$ RX_BENCH_TCP_MS=4 ./rx_bench DATAC17 40 -46 -38 4 itur-mdv stock,pt,t4f3+cp4+pt
+DATAC17 1186 B, burst 5.44 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt  t4f3+cp4+pt   (acquired/delivered per 40)
+  -46.0   +16.24      40/1         40/18        40/18      any  18
+  -42.0   +12.24      40/0         40/12        40/12      any  12
+  -38.0    +8.24      40/0         40/1         40/1       any   1
+
+$ RX_BENCH_TCP_MS=6 ./rx_bench DATAC17 40 -46 -38 4 itur-mdv stock,pt,t4f3+cp4+pt
+DATAC17 1186 B, burst 5.98 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt  t4f3+cp4+pt   (acquired/delivered per 40)
+  -46.0   +16.24      40/2         40/36        40/36      any  36
+  -42.0   +12.24      40/0         40/30        40/30      any  30
+  -38.0    +8.24      40/1         40/11        40/11      any  11
+
+$ RX_BENCH_TCP_MS=7 ./rx_bench DATAC17 40 -46 -38 4 itur-mdv stock,pt,t4f3+cp4+pt
+DATAC17 1186 B, burst 6.26 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt  t4f3+cp4+pt   (acquired/delivered per 40)
+  -46.0   +16.30      40/3         40/39        40/39      any  39
+  -42.0   +12.31      40/1         40/38        40/38      any  38
+  -38.0    +8.30      40/1         40/25        40/25      any  25
+
+$ RX_BENCH_TCP_MS=8 ./rx_bench DATAC17 40 -46 -38 4 itur-mdv stock,pt,t4f3+cp4+pt
+DATAC17 1186 B, burst 6.53 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt  t4f3+cp4+pt   (acquired/delivered per 40)
+  -46.0   +16.28      40/10        40/40        40/40      any  40
+  -42.0   +12.28      40/7         40/37        40/37      any  37
+  -38.0    +8.29      40/0         40/31        40/31      any  31
+
+$ RX_BENCH_TCP_MS=10 ./rx_bench DATAC17 40 -46 -38 4 itur-mdv stock,pt,t4f3+cp4+pt
+DATAC17 1186 B, burst 7.07 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt  t4f3+cp4+pt   (acquired/delivered per 40)
+  -46.0   +16.32      40/21        40/39        40/39      any  39
+  -42.0   +12.32      40/17        40/39        40/39      any  39
+  -38.0    +8.32      40/9         40/25        40/25      any  25
+

@@ -1,8 +1,8 @@
 # The receiver switches and the audio filters on the rungs 1.9.26 added
 
 Measured 2026-12-01 on this branch after the merge of upstream 1.9.26, with
-`utils/rx_bench`, `tests/test_rx_filters_ladder` and three sessions of the
-integration harness. Raw output: `docs/ladder-1.9.26-results/`. It completes
+`utils/rx_bench`, `tests/test_rx_filters_ladder`, four sessions of the integration harness
+and the integration suite. Raw output: `docs/ladder-1.9.26-results/`. It completes
 `docs/REMEASURE-1.9.26-FINDINGS.md`, which covered DATAC17 and QAM16C2.
 
 ## Question
@@ -95,6 +95,11 @@ detector did not: PSK3 reached it ungated. Fixed in this branch.**
   only, which needs PSK3 on at least three quarters of the receive time for
   5 s.
 
+  After the change: the second of those sessions again, 116 s against 120 s,
+  the same rungs (three PSK3 frames, eight DATAC3), no `band-stop:` line;
+  and the integration suite with `MERCURY_RX_ALL=1`: **ok**, 1504 s, 76
+  tests passed, none failed (1483 s before the change).
+
 ## Seen on the way
 
 - On CCIR Flutter (0.5 ms, 10 Hz) at +12 dB in the bursts, the stock ladder
@@ -120,8 +125,7 @@ detector did not: PSK3 reached it ungated. Fixed in this branch.**
   for these rungs against a carrier, impulses or a foreign signal was not
   (it was for DATAC17 and QAM16C2).
 - No session on BW500 or BW2750 with the switches on beyond the integration
-  suite, and the suite has not yet been run again with `MERCURY_RX_ALL=1`
-  since the change to the band-stop's gate (it passed before it).
+  suite.
 
 ## Reproducing
 

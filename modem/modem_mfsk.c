@@ -221,6 +221,7 @@ typedef struct {
      * Its LLRs are in llr_di and its SNR sums in dm_snr_s/_n. */
     long            dm_key;
     double          dm_rate, dm_hb, dm_snr_s, dm_snr_n;
+    double          dm_end_abs;     /* ...and where its payload ended (absolute, full rate) */
     long            pst_tried_abs;  /* furthest postamble whose payload was tried */
     long            pre_fail_abs;   /* where the payload of the last preamble whose
                                      * read failed starts (nominal rate), or -1:
@@ -972,6 +973,7 @@ static int mfsk_decode_at(mfsk_modem_t *h, long key, const mfsk_read_t *rd, uint
     }
     h->dm_key = key;
     h->dm_rate = rate;
+    h->dm_end_abs = (double)h->n_abs + mfsk_read_pos(h, rd, h->NPAY);
     h->dm_hb = hb;
     h->dm_snr_s = snr_s;
     h->dm_snr_n = snr_n;
@@ -1272,17 +1274,46 @@ static int mfsk_carrier_sense(mfsk_modem_t *h, int search_len)
     return h->carrier_abs + burst > end_abs;
 }
 
-/* Empty the receive window and forget every burst found in it.  After a
- * decode the burst is consumed; at a scan hop (unsync) what the window holds
- * was heard on the channel the host has left.  The sample counters run on, so
- * the carrier phase stays tied to the sample. */
-static void mfsk_rx_window_clear(mfsk_modem_t *h)
+/* Drop the window's oldest `drop` samples: a whole number of the receiver's
+ * samples (a multiple of dec), so bf keeps its grid.  The sample counters
+ * run on, so the carrier phase stays tied to the sample. */
+static void mfsk_rx_window_drop(mfsk_modem_t *h, int drop)
+{
+    int bdrop = drop / h->dec;
+    memmove(h->rxbuf, h->rxbuf + drop, (size_t)(h->rxlen - drop) * sizeof(int16_t));
+    /* Keep the derived buffers aligned with the raw one, or the incremental
+     * downmix would recompute the wrong region. */
+    if (h->bb_len > drop)
+        memmove(h->bb, h->bb + drop, (size_t)(h->bb_len - drop) * sizeof(double complex));
+    if (h->bf_len > bdrop)
+        memmove(h->bf, h->bf + bdrop, (size_t)(h->bf_len - bdrop) * sizeof(double complex));
+    if (h->bf8 != h->bf && h->bf8_len > drop)
+        memmove(h->bf8, h->bf8 + drop, (size_t)(h->bf8_len - drop) * sizeof(double complex));
+    h->bb_len = (h->bb_len > drop) ? h->bb_len - drop : 0;
+    h->bf_len = (h->bf_len > bdrop) ? h->bf_len - bdrop : 0;
+    h->bf8_len = h->bf8 == h->bf ? h->bf_len : (h->bf8_len > drop) ? h->bf8_len - drop : 0;
+    h->bf8_lo  = (h->bf8_lo > drop) ? h->bf8_lo - drop : 0;
+    if (h->bf8_lo > h->bf8_len) h->bf8_lo = h->bf8_len;
+    h->n_abs += drop;
+    h->b_abs += bdrop;
+    h->rxlen -= drop;
+}
+
+/* Empty the receive window up to `upto` (whole symbols; all of it if that is
+ * past its end) and forget every burst found in it.  At a scan hop (unsync)
+ * what the window holds was heard on the channel the host has left: all of
+ * it goes.  After a decode the burst is consumed, and only the burst: a
+ * decode that comes late -- the sample-clock search waits for the payload at
+ * the slowest clock (mfsk_pay_ready), 6.4 symbols past its nominal end, and a
+ * postamble's for the postamble -- has the head of the next burst behind it
+ * in the window, and emptying it all cut that burst's preamble and first
+ * payload symbols off (two frames back to back at a clock 0.3 % off: the
+ * second never decoded, #691 probe). */
+static void mfsk_rx_window_clear(mfsk_modem_t *h, long upto)
 {
     h->carrier_abs = h->carrier_scan_abs = -1;
     h->pre_scan_abs = h->pst_scan_abs = -1;
-    h->n_abs += h->rxlen;
-    h->b_abs = h->n_abs / h->dec;           /* rxlen is whole chunks: a multiple of dec */
-    h->rxlen = h->bb_len = h->bf_len = h->bf8_len = h->bf8_lo = 0;
+    mfsk_rx_window_drop(h, upto >= 0 && upto < (long)h->rxlen ? (int)upto : h->rxlen);
     h->anchor_abs = -1;
     h->tried_abs  = -1;
     h->reject_abs = -1;                     /* next burst searches from the top */
@@ -1300,24 +1331,7 @@ static int mfsk_be_rawdata_rx(void *ctx, uint8_t *bytes_out, const int16_t *demo
         int drop = h->rxlen + chunk - h->rxhold;
         /* A whole number of the receiver's samples, so bf keeps its grid. */
         drop = (drop + h->dec - 1) / h->dec * h->dec;
-        int bdrop = drop / h->dec;
-        memmove(h->rxbuf, h->rxbuf + drop, (size_t)(h->rxlen - drop) * sizeof(int16_t));
-        /* Keep the derived buffers aligned with the raw one, or the incremental
-         * downmix would recompute the wrong region. */
-        if (h->bb_len > drop)
-            memmove(h->bb, h->bb + drop, (size_t)(h->bb_len - drop) * sizeof(double complex));
-        if (h->bf_len > bdrop)
-            memmove(h->bf, h->bf + bdrop, (size_t)(h->bf_len - bdrop) * sizeof(double complex));
-        if (h->bf8 != h->bf && h->bf8_len > drop)
-            memmove(h->bf8, h->bf8 + drop, (size_t)(h->bf8_len - drop) * sizeof(double complex));
-        h->bb_len = (h->bb_len > drop) ? h->bb_len - drop : 0;
-        h->bf_len = (h->bf_len > bdrop) ? h->bf_len - bdrop : 0;
-        h->bf8_len = h->bf8 == h->bf ? h->bf_len : (h->bf8_len > drop) ? h->bf8_len - drop : 0;
-        h->bf8_lo  = (h->bf8_lo > drop) ? h->bf8_lo - drop : 0;
-        if (h->bf8_lo > h->bf8_len) h->bf8_lo = h->bf8_len;
-        h->n_abs += drop;
-        h->b_abs += bdrop;
-        h->rxlen -= drop;
+        mfsk_rx_window_drop(h, drop);
     }
     memcpy(h->rxbuf + h->rxlen, demod_in, (size_t)chunk * sizeof(int16_t));
     h->rxlen += chunk;
@@ -1589,7 +1603,12 @@ static int mfsk_be_rawdata_rx(void *ctx, uint8_t *bytes_out, const int16_t *demo
     h->last_sync = nbytes <= 0 && arriving;
     if (nbytes <= 0)
         return 0;
-    mfsk_rx_window_clear(h);                /* burst consumed */
+    /* Burst consumed: to the end of its postamble, P symbols past its
+     * payload at the clock it was read at, less half a symbol: the clock
+     * search's step (MFSK_RATE_STEP / 4 either way) misplaces that end by up
+     * to a quarter of one. */
+    long end = (long)(h->dm_end_abs + ((double)h->P - 0.5) * h->Nofdm * h->dm_rate) - h->n_abs;
+    mfsk_rx_window_clear(h, end / h->Nofdm * h->Nofdm);
     return nbytes;
 }
 
@@ -1872,7 +1891,7 @@ static void mfsk_be_unsync(void *ctx)
 {
     mfsk_modem_t *h = (mfsk_modem_t *)ctx;
     if (!h) return;
-    mfsk_rx_window_clear(h);
+    mfsk_rx_window_clear(h, h->rxlen);
     h->since_search = 0;
     h->last_sync = 0;
     mfsk_be_harq_reset(ctx);

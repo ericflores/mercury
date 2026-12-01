@@ -1443,6 +1443,28 @@ void test_mfsk_modem_decodes_a_frame_behind_a_lost_one(void)
         }
 }
 
+/* ...and so does a frame right behind a decoded one when the sample clock
+ * is a few tenths of a percent off (#691).  The first read, at the last
+ * frame's ratio, fails there, the clock search waits for the payload at the
+ * slowest ratio it tries (6.4 symbols past its nominal end), and the decode
+ * then emptied the whole window: the next burst's preamble and first payload
+ * symbols, already in it, went too.  Only the burst is consumed now.  Each
+ * case here decoded 0 of 3 seeds before the fix. */
+void test_mfsk_modem_decodes_a_frame_behind_a_decoded_one_off_clock(void)
+{
+    static const int bad[2] = {0, 0};
+    static const struct { int mode; const char *name; } m[] = {
+        { MERCURY_MODE_MFSK, "MFSK" }, { MERCURY_MODE_MFSK_N32, "MFSK500" }, { MERCURY_MODE_MFSK_W2, "MFSK2K" } };
+    char msg[96];
+    for (size_t i = 0; i < sizeof m / sizeof m[0]; i++)
+        for (int seed = 0; seed < 2; seed++) {
+            be->close(ctx); ctx = be->open(m[i].mode);
+            train_t r = burst_train_ex(30.0, bad, 2, seed, 3.0, (train_opt_t){ 0.997, -1.0, 0.0 });
+            snprintf(msg, sizeof msg, "%s clock x0.997 seed %d: decoded mask %d, both frames expected", m[i].name, seed, r.decoded);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(3, r.decoded, msg);
+        }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1471,6 +1493,7 @@ int main(void)
     RUN_TEST(test_mfsk_modem_carrier_on_a_burst_inside_a_lost_one);
     RUN_TEST(test_mfsk_modem_carrier_on_a_burst_behind_a_lost_one_off_clock);
     RUN_TEST(test_mfsk_modem_decodes_a_frame_behind_a_lost_one);
+    RUN_TEST(test_mfsk_modem_decodes_a_frame_behind_a_decoded_one_off_clock);
     RUN_TEST(test_mfsk_pattern_heard_at_the_offset_its_frames_measured);
     RUN_TEST(test_mfsk_pattern_heard_at_the_offset_every_geometry_measured);
     return UNITY_END();

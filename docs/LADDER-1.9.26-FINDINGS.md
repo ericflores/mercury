@@ -160,6 +160,26 @@ Proposal 26 needs the prefix too: with 4 ms it recovers under half, with
 7 ms nearly everything at +12 dB and above, for bursts 15 % longer than
 1.9.26's. 09 + 19 on top of 26 change no count.
 
+The other six rungs that have the 4 ms prefix, the same way (stock and
+proposal 26 only; per 40 at three levels 4 dB apart, the highest +16.5 dB
+for the QPSK rungs and +22 dB for the 16-QAM ones), stock / with 26:
+
+| rung | 4 ms | 6 ms | 7 ms | 8 ms | 10 ms |
+|---|---|---|---|---|---|
+| DATAC17W | 0, 0, 0 / 11, 6, 1 | 6, 3, 0 / 36, 27, 9 | 9, 4, 1 / **38, 37, 22** | 13, 12, 8 / 38, 37, 22 | 16, 11, 8 / 36, 31, 21 |
+| DATAN1 | 0, 0, 0 / 10, 13, 6 | 15, 6, 7 / 30, 26, 23 | 14, 8, 10 / **31, 32, 28** | 11, 12, 10 / 29, 29, 30 | 22, 20, 21 / 36, 30, 33 |
+| QAM16C2 | 0, 0, 0 / 0, 0, 0 | 0, 0, 0 / 1, 1, 1 | 5, 2, 0 / 13, 11, 5 | 6, 8, 2 / **20, 19, 10** | 12, 7, 6 / 19, 16, 9 |
+| QAM16C2W | 0, 0, 0 / 0, 0, 0 | 0, 0, 0 / 1, 1, 0 | 3, 2, 1 / 12, 9, 6 | 7, 10, 5 / **21, 17, 8** | 12, 6, 2 / 20, 14, 4 |
+| QAM16N1 | 0, 1, 0 / 2, 4, 2 | 2, 2, 1 / 13, 17, 14 | 15, 15, 15 / **23, 22, 24** | 10, 15, 13 / 16, 24, 19 | 7, 12, 10 / 15, 19, 16 |
+| QAM16N2 | 0, 0, 0 / 0, 0, 0 | 0, 0, 0 / 3, 2, 3 | 7, 6, 5 / **11, 12, 10** | 10, 5, 3 / 13, 10, 6 | 5, 4, 4 / 9, 7, 6 |
+
+The QPSK rungs behave as DATAC17: 7 ms with proposal 26 gives most of the
+frames back (DATAC17W 38 and 37 of 40, DATAN1 about 30). **The 16-QAM rungs
+do not come back**: at their best prefix, with proposal 26 and 22 dB of
+SNR, half the frames or fewer. On this channel the prefix is one of two
+things 16-QAM lacks; the counts do not rise with SNR, so noise is not the
+other. A session there belongs on a QPSK rung whatever the prefix.
+
 So the prefix upstream shortened for speed is worth having back on such a
 channel, but only with a receiver that follows the delay profile, and only
 there: on the channels upstream measured (white noise, CCIR Moderate and
@@ -200,8 +220,9 @@ directions.
   (it was for DATAC17 and QAM16C2).
 - No session on BW500 or BW2750 with the switches on beyond the integration
   suite.
-- The prefix table is DATAC17 only, one seed, 40 trials a point, with the
-  mode's timing-estimator thresholds as tuned for 4 ms.
+- The prefix tables are one seed, 40 trials a point, one channel, with each
+  mode's timing-estimator thresholds as tuned for 4 ms; differences of four
+  or five frames between neighbouring prefixes are inside the noise.
 - The mixed sessions are two or three seeds a cell on two steady channels,
   4 KB each: they show that the versions interoperate, not what the switches
   are worth. The binary called "ours" was built from the working tree of
@@ -225,6 +246,9 @@ done
 ./rx_bench QAM16C2W 60 7.5 12.5 0.5 awgn stock,t4f3+cp4
 for ms in 4 6 7 8 10; do
   RX_BENCH_TCP_MS=$ms ./rx_bench DATAC17 40 -46 -38 4 itur-mdv stock,pt,t4f3+cp4+pt
+  for m in DATAC17W DATAN1; do RX_BENCH_TCP_MS=$ms ./rx_bench $m 40 -46 -38 4 itur-mdv stock,pt; done
+  for m in QAM16C2 QAM16C2W; do RX_BENCH_TCP_MS=$ms ./rx_bench $m 40 -52 -44 4 itur-mdv stock,pt; done
+  for m in QAM16N1 QAM16N2; do RX_BENCH_TCP_MS=$ms ./rx_bench $m 40 -50 -42 4 itur-mdv stock,pt; done
 done
 make -C ../tests test_rx_filters_ladder && ../tests/test_rx_filters_ladder
 # the sessions

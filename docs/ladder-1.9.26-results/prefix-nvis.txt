@@ -33,3 +33,213 @@ No       meas            stock           pt  t4f3+cp4+pt   (acquired/delivered p
   -42.0   +12.32      40/17        40/39        40/39      any  39
   -38.0    +8.32      40/9         40/25        40/25      any  25
 
+$ RX_BENCH_TCP_MS=4 ./rx_bench QAM16C2 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2 1185 B, burst 2.88 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.59      40/0         40/0       any   0
+  -48.0   +18.60      40/0         40/0       any   0
+  -44.0   +14.60      40/0         40/0       any   0
+
+$ RX_BENCH_TCP_MS=6 ./rx_bench QAM16C2 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2 1185 B, burst 3.17 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.51      40/0         40/1       any   1
+  -48.0   +18.49      40/0         40/1       any   1
+  -44.0   +14.49      40/0         40/1       any   1
+
+$ RX_BENCH_TCP_MS=7 ./rx_bench QAM16C2 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2 1185 B, burst 3.31 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.51      40/5         40/13      any  13
+  -48.0   +18.50      40/2         40/11      any  11
+  -44.0   +14.51      40/0         40/5       any   5
+
+$ RX_BENCH_TCP_MS=8 ./rx_bench QAM16C2 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2 1185 B, burst 3.46 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.53      40/6         40/20      any  20
+  -48.0   +18.54      40/8         40/19      any  19
+  -44.0   +14.54      40/2         40/10      any  10
+
+$ RX_BENCH_TCP_MS=10 ./rx_bench QAM16C2 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2 1185 B, burst 3.74 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.61      40/12        40/19      any  19
+  -48.0   +18.61      40/7         40/16      any  16
+  -44.0   +14.60      40/6         40/9       any   9
+
+$ RX_BENCH_TCP_MS=4 ./rx_bench DATAC17W 40 -46 -38 4 itur-mdv stock,pt
+DATAC17W 1172 B, burst 4.48 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.62      40/0         40/11      any  11
+  -42.0   +12.62      40/0         40/6       any   6
+  -38.0    +8.62      40/0         40/1       any   1
+
+$ RX_BENCH_TCP_MS=6 ./rx_bench DATAC17W 40 -46 -38 4 itur-mdv stock,pt
+DATAC17W 1172 B, burst 4.93 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.56      40/6         40/36      any  36
+  -42.0   +12.56      40/3         40/27      any  27
+  -38.0    +8.55      40/0         40/9       any   9
+
+$ RX_BENCH_TCP_MS=7 ./rx_bench DATAC17W 40 -46 -38 4 itur-mdv stock,pt
+DATAC17W 1172 B, burst 5.15 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.54      40/9         40/38      any  38
+  -42.0   +12.54      40/4         40/37      any  37
+  -38.0    +8.54      40/1         40/22      any  22
+
+$ RX_BENCH_TCP_MS=8 ./rx_bench DATAC17W 40 -46 -38 4 itur-mdv stock,pt
+DATAC17W 1172 B, burst 5.38 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.51      40/13        40/38      any  38
+  -42.0   +12.50      40/12        40/37      any  37
+  -38.0    +8.51      40/8         40/22      any  22
+
+$ RX_BENCH_TCP_MS=10 ./rx_bench DATAC17W 40 -46 -38 4 itur-mdv stock,pt
+DATAC17W 1172 B, burst 5.82 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.46      40/16        40/36      any  36
+  -42.0   +12.46      40/11        40/31      any  31
+  -38.0    +8.46      40/8         40/21      any  21
+
+$ RX_BENCH_TCP_MS=4 ./rx_bench QAM16C2W 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2W 1171 B, burst 2.40 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.53      40/0         40/0       any   0
+  -48.0   +18.51      40/0         40/0       any   0
+  -44.0   +14.53      40/0         40/0       any   0
+
+$ RX_BENCH_TCP_MS=6 ./rx_bench QAM16C2W 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2W 1171 B, burst 2.64 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.52      40/0         40/1       any   1
+  -48.0   +18.53      40/0         40/1       any   1
+  -44.0   +14.52      40/0         40/0       any   0
+
+$ RX_BENCH_TCP_MS=7 ./rx_bench QAM16C2W 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2W 1171 B, burst 2.76 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.57      40/3         40/12      any  12
+  -48.0   +18.59      40/2         40/9       any   9
+  -44.0   +14.57      40/1         40/6       any   6
+
+$ RX_BENCH_TCP_MS=8 ./rx_bench QAM16C2W 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2W 1171 B, burst 2.88 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.57      40/7         40/21      any  21
+  -48.0   +18.57      40/10        40/17      any  17
+  -44.0   +14.57      40/5         40/8       any   8
+
+$ RX_BENCH_TCP_MS=10 ./rx_bench QAM16C2W 40 -52 -44 4 itur-mdv stock,pt
+QAM16C2W 1171 B, burst 3.12 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -52.0   +22.47      40/12        40/20      any  20
+  -48.0   +18.47      40/6         40/14      any  14
+  -44.0   +14.46      40/2         40/4       any   4
+
+$ RX_BENCH_TCP_MS=4 ./rx_bench DATAN1 40 -46 -38 4 itur-mdv stock,pt
+DATAN1 245 B, burst 4.16 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.37      40/0         40/10      any  10
+  -42.0   +12.35      40/0         40/13      any  13
+  -38.0    +8.37      40/0         40/6       any   6
+
+$ RX_BENCH_TCP_MS=6 ./rx_bench DATAN1 40 -46 -38 4 itur-mdv stock,pt
+DATAN1 245 B, burst 4.58 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.38      40/15        40/30      any  30
+  -42.0   +12.43      40/6         40/26      any  26
+  -38.0    +8.41      40/7         40/23      any  23
+
+$ RX_BENCH_TCP_MS=7 ./rx_bench DATAN1 40 -46 -38 4 itur-mdv stock,pt
+DATAN1 245 B, burst 4.78 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.31      40/14        40/31      any  31
+  -42.0   +12.31      40/8         40/32      any  32
+  -38.0    +8.27      40/10        40/28      any  28
+
+$ RX_BENCH_TCP_MS=8 ./rx_bench DATAN1 40 -46 -38 4 itur-mdv stock,pt
+DATAN1 245 B, burst 4.99 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.36      40/11        40/29      any  29
+  -42.0   +12.34      40/12        40/29      any  29
+  -38.0    +8.37      40/10        40/30      any  30
+
+$ RX_BENCH_TCP_MS=10 ./rx_bench DATAN1 40 -46 -38 4 itur-mdv stock,pt
+DATAN1 245 B, burst 5.41 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -46.0   +16.33      40/22        40/36      any  36
+  -42.0   +12.34      40/20        40/30      any  30
+  -38.0    +8.32      40/21        40/33      any  33
+
+$ RX_BENCH_TCP_MS=4 ./rx_bench QAM16N1 40 -50 -42 4 itur-mdv stock,pt
+QAM16N1 181 B, burst 2.24 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.66      40/0         40/2       any   2
+  -46.0   +17.61      40/1         40/4       any   4
+  -42.0   +13.61      40/0         40/2       any   2
+
+$ RX_BENCH_TCP_MS=6 ./rx_bench QAM16N1 40 -50 -42 4 itur-mdv stock,pt
+QAM16N1 181 B, burst 2.46 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.62      40/2         40/13      any  13
+  -46.0   +17.63      40/2         40/17      any  17
+  -42.0   +13.65      40/1         40/14      any  14
+
+$ RX_BENCH_TCP_MS=7 ./rx_bench QAM16N1 40 -50 -42 4 itur-mdv stock,pt
+QAM16N1 181 B, burst 2.58 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.64      40/15        40/23      any  23
+  -46.0   +17.63      40/15        40/22      any  22
+  -42.0   +13.63      40/15        40/24      any  24
+
+$ RX_BENCH_TCP_MS=8 ./rx_bench QAM16N1 40 -50 -42 4 itur-mdv stock,pt
+QAM16N1 181 B, burst 2.69 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.67      40/10        40/16      any  16
+  -46.0   +17.69      40/15        40/24      any  24
+  -42.0   +13.69      40/13        40/19      any  19
+
+$ RX_BENCH_TCP_MS=10 ./rx_bench QAM16N1 40 -50 -42 4 itur-mdv stock,pt
+QAM16N1 181 B, burst 2.91 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.68      40/7         40/15      any  15
+  -46.0   +17.68      40/12        40/19      any  19
+  -42.0   +13.69      40/10        40/16      any  16
+
+$ RX_BENCH_TCP_MS=4 ./rx_bench QAM16N2 40 -50 -42 4 itur-mdv stock,pt
+QAM16N2 244 B, burst 2.24 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.63      40/0         40/0       any   0
+  -46.0   +17.61      40/0         40/0       any   0
+  -42.0   +13.63      40/0         40/0       any   0
+
+$ RX_BENCH_TCP_MS=6 ./rx_bench QAM16N2 40 -50 -42 4 itur-mdv stock,pt
+QAM16N2 244 B, burst 2.46 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.63      40/0         40/3       any   3
+  -46.0   +17.62      40/0         40/2       any   2
+  -42.0   +13.64      40/0         40/3       any   3
+
+$ RX_BENCH_TCP_MS=7 ./rx_bench QAM16N2 40 -50 -42 4 itur-mdv stock,pt
+QAM16N2 244 B, burst 2.58 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.64      40/7         40/11      any  11
+  -46.0   +17.63      40/6         40/12      any  12
+  -42.0   +13.63      40/5         40/10      any  10
+
+$ RX_BENCH_TCP_MS=8 ./rx_bench QAM16N2 40 -50 -42 4 itur-mdv stock,pt
+QAM16N2 244 B, burst 2.69 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.67      40/10        40/13      any  13
+  -46.0   +17.70      40/5         40/10      any  10
+  -42.0   +13.68      40/3         40/6       any   6
+
+$ RX_BENCH_TCP_MS=10 ./rx_bench QAM16N2 40 -50 -42 4 itur-mdv stock,pt
+QAM16N2 244 B, burst 2.91 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock           pt   (acquired/delivered per 40)
+  -50.0   +21.71      40/5         40/9       any   9
+  -46.0   +17.69      40/4         40/7       any   7
+  -42.0   +13.69      40/4         40/6       any   6
+

@@ -127,10 +127,15 @@ DATAC3 and the narrow rungs kept 6 ms. Two things follow.
   39, 38, 25**; 8 ms 10, 7, 0 / 40, 37, 31; 10 ms 21, 17, 9 / 39, 39, 25.
   Bursts 15 % longer with 7 ms than with 4.
 
+The same on the other six 4 ms rungs: DATAC17W and DATAN1 as DATAC17 (38,
+37, 22 and 31, 32, 28 of 40 with 7 ms and 26); the four 16-QAM rungs reach
+half the frames or fewer at any prefix, at +22 dB. The long profile is for
+the QPSK rungs.
+
 Design consequence: three profiles for the 4 ms rungs instead of two
 (short 2 ms, standard 4 ms, long 7 ms), the long one offered only by a
 receiver that runs proposal 26 and chosen when the span of its tracked
 paths exceeds the standard prefix for N bursts. Steps before any of it is
-built: the same table for QAM16C2, DATAC17W and DATAN1; the presets between
+built: the presets between
 (`itur-hm` 3 ms, `itur-ld` 6 ms); the timing estimator's thresholds for
 the long variant (`utils/acq_tuning_sweep`); a session.

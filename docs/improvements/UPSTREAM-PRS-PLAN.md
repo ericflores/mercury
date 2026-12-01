@@ -21,13 +21,10 @@ date: tick what is done, and correct what turns out wrong.
   scratchpad; its content is reproduced in "How the owner opens a PR"
   below).
 - Upstream issues and PR pages are public and can be read as web pages.
-- Already pushed to the fork, waiting for the owner to open the PR:
-  `fix/mfsk-frame-behind-lost` (two commits on upstream `af58d3d`: the
-  first part of upstream issue 691 and a second defect found on the way).
-  Ask him whether he opened it and for its URL.
-- `feat/ldpc-early-stop` was being prepared locally when this was written
-  (worktree `scratchpad/pr1`, from upstream `b123b3f`). If the scratchpad
-  is gone, redo it from this plan.
+- `fix/mfsk-frame-behind-lost` (pushed to the fork) is **not** to be
+  opened: upstream fixed the same two causes the same way in their PR 701,
+  merged 2026-12-01. Only difference: ours also moved the postamble
+  search's restart (`SCAN_OVERLAP_SYMB + 2`); no measured effect.
 
 ## What upstream asked for (requirements for every PR)
 
@@ -90,7 +87,11 @@ ones (about 1k lines in `ofdm.c`, "the closest review").
 
 ## The branches
 
-### 1. `feat/ldpc-early-stop` (in progress)
+### 1. `feat/ldpc-early-stop`: opened as Rhizomatica/mercury#702 (2026-12-01)
+
+Four commits on upstream `653d4669`; the PR description is the owner's
+(he removed the line about the AI assistant: he told Pedro directly). This
+session cannot watch upstream PRs: ask the owner to paste the review.
 
 - **What:** a decode on a long LDPC code is abandoned when its count of
   satisfied checks has stalled low. Saves CPU on frames that fail.

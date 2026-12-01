@@ -65,7 +65,10 @@ three noise levels (SNR3k measured in the bursts: +20.4 to +21.7, +14.4 to
 
 So on such a channel a session gets nothing from any rung 1.9.26 added or
 moved; what is left are the rungs that kept the 6 ms prefix (DATAC1 and
-below, not measured again here). Proposal 26 brings back an eighth to a
+below, not measured again here). This is not new with the 4 ms prefix: with
+6 ms the stock receiver delivered 2 of 40 DATAC17 frames on this preset
+(`docs/PROFILE-TRACKING-FINDINGS.md`). What changed is how much proposal 26
+recovers: 40 of 40 then, the figures above now. Proposal 26 brings back an eighth to a
 third of the QPSK frames and none of the 16-QAM ones. 09 + 19 without 26
 change nothing here (the same counts as stock).
 

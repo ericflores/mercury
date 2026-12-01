@@ -28,8 +28,9 @@ bench tokens are on that branch.
   and pass their tests on the new geometry; their gains there have to be
   measured again before they are quoted. First re-measurement:
   `docs/REMEASURE-1.9.26-FINDINGS.md` (09 + 19 are worth about 2 dB on both
-  rungs on white noise; the new 4 ms prefix cannot take the 7 ms NVIS
-  preset, stock 0 frames at any level, and 26 recovers DATAC17 only in
+  rungs on white noise; on the 7 ms NVIS preset the stock receiver delivers
+  0 frames at any level, where it delivered 2 to 3 of 40 with the 6 ms
+  prefix, and 26, which recovered 40 of 40 there, recovers DATAC17 only in
   part).
 - **The ladder changed**: rung 1 is a 2 kHz MFSK and rung 2 a three-carrier
   PSK (`modem/psk`); DATAC15 and DATAC4 are rungs of BW500 sessions only;

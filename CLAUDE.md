@@ -34,6 +34,12 @@ and #19 to #36, except #34, which is a pull request). The working specifications
 Work one proposal at a time, in the order of the handbook's table, unless
 the user says otherwise. Start with `00-bench.md`.
 
+**Current work (since 2026-12-01): upstream accepted the improvements as
+small pull requests.** Read `docs/improvements/UPSTREAM-PRS-PLAN.md` first:
+what upstream asked for, the seven authorised branches, the plan for each,
+and how the owner opens a pull request (he does it by hand; this session
+cannot write to upstream).
+
 ## Rules that are not negotiable
 
 - Every feature has a switch and is **off by default**; with it off the

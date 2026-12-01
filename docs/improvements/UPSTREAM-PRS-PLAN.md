@@ -1,0 +1,251 @@
+# Plan: the improvements as small pull requests to upstream
+
+Written 2026-12-01 for whoever continues this work (a person or another
+coding agent). It is the working plan, not a specification. Keep it up to
+date: tick what is done, and correct what turns out wrong.
+
+## Where things stand
+
+- Upstream answered the proposal (Rhizomatica/mercury issue 699, Pedro
+  Messetti, 2026-12-01): **yes to small PRs, one per improvement**, and yes
+  to an on-air test (they will come back about scheduling).
+- The fork's owner (Eric, KP4PT) **authorised pushing these seven branches
+  to the fork**, one at a time as each is ready and reviewed:
+  `feat/ldpc-early-stop`, `feat/rx-notch`, `feat/rx-blanker`,
+  `feat/chanstats`, `feat/rx-bandstop`, `feat/noise-weight`,
+  `feat/ofdm-receiver`. No other new branch without asking him.
+- This session cannot write to Rhizomatica/mercury (no API access, no
+  push). **The owner opens each PR by hand in the browser**; he has never
+  done it before the first one, so give him a step-by-step file each time
+  (model: the one written for the MFSK fix, kept in the session's
+  scratchpad; its content is reproduced in "How the owner opens a PR"
+  below).
+- Upstream issues and PR pages are public and can be read as web pages.
+- Already pushed to the fork, waiting for the owner to open the PR:
+  `fix/mfsk-frame-behind-lost` (two commits on upstream `af58d3d`: the
+  first part of upstream issue 691 and a second defect found on the way).
+  Ask him whether he opened it and for its URL.
+- `feat/ldpc-early-stop` was being prepared locally when this was written
+  (worktree `scratchpad/pr1`, from upstream `b123b3f`). If the scratchpad
+  is gone, redo it from this plan.
+
+## What upstream asked for (requirements for every PR)
+
+1. **Code and tests only**: the feature, its switch (ini key and
+   environment variable), its unit test, a short findings note for that
+   feature. **Not** the handbook, the proposal specs, the research notes,
+   the prototypes, `CLAUDE.md`, or the fork's bench tools.
+2. **Off by default, with a test that proves it.**
+3. **Rebased on current `mercuryv2`, CI green.** Keep the TSan job inside
+   its 30-minute limit by making the slow receiver tests lighter under
+   TSan (GCC defines `__SANITIZE_THREAD__`; clang has
+   `__has_feature(thread_sanitizer)`): fewer trials, never fewer
+   assertions. **Do not touch `.github/workflows/`.** (The fork's own PRs
+   18 and 34 raised the limit to 60 minutes; that change must not travel.)
+4. **No bench-only tuning knobs in the production path.** Their example:
+   `LDPC_ES_MIN`, `LDPC_ES_STALL`, `LDPC_ES_FRAC` read with `getenv()`
+   inside the LDPC decode loop into function-level statics: a data race
+   and a hidden configuration path. Fixed constants in the code; sweeps
+   belong to bench tools. Before each PR: `grep -n 'getenv\|static '` over
+   everything it adds to a receive path.
+
+Their order, least risky first: early termination, notch, blanker,
+telemetry line, band-stop, noise weights, then the three OFDM-internal
+ones (about 1k lines in `ofdm.c`, "the closest review").
+
+## Method for every branch
+
+1. `git fetch https://github.com/Rhizomatica/mercury mercuryv2`, then a
+   new worktree and branch from `FETCH_HEAD`. Upstream moves several
+   commits a day: fetch again just before pushing and rebase if it moved.
+2. Bring the feature over from `claude/mercury-upstream-proposal` (commit
+   list per branch below). Those commits also touch `utils/rx_bench.c`,
+   `utils/rx_replay.c` and documents: leave those parts out. Expect
+   conflicts in `common/cfg_utils.{c,h}`, `mercury.ini.example`,
+   `tests/Makefile`, `Makefile`, `modem/Makefile`, `modem/modem.c`: keep
+   everything upstream has.
+3. `MERCURY_RX_ALL` / `rx_improvements` (the meta-switch) is the fork's:
+   leave it out of every PR unless upstream asks.
+4. Findings note: `docs/<FEATURE>-FINDINGS.md`, about one screen. Only
+   numbers that are in the fork's findings documents; say they were
+   measured with the fork's `utils/rx_bench` (link the fork) and on which
+   version. Prefer the 1.9.26 re-measurements
+   (`docs/REMEASURE-1.9.26-FINDINGS.md`, `docs/LADDER-1.9.26-FINDINGS.md`).
+5. **Never write a fork issue number as `#N` in anything that goes
+   upstream**: GitHub links it to an unrelated upstream item (their reply
+   shows "#23" turned into their MinGW PR).
+6. Verify, and keep the outputs: `make -C tests test`; the new test alone
+   under `SANITIZE_TSAN=1` (time it) and under `SANITIZE_ASAN_UBSAN=1`;
+   `make integration-test` with the switch off and with it on (real time,
+   25 minutes each; nothing CPU-heavy beside it); each new test must fail
+   without the code it tests.
+7. Commit messages: upstream's style (`area: what changed`, a body with
+   the why and the measurement), the session's two trailer lines, no other
+   model name.
+8. Review the diff yourself against the four requirements, push the
+   branch, check the compare page shows what you expect, write the
+   step-by-step file with the PR title and body, and hand it to the owner.
+9. When upstream reviews: the owner pastes their comments; fix on the same
+   branch (no force-push once a PR is open unless they ask for a rebase).
+
+## The branches
+
+### 1. `feat/ldpc-early-stop` (in progress)
+
+- **What:** a decode on a long LDPC code is abandoned when its count of
+  satisfied checks has stalled low. Saves CPU on frames that fail.
+- **Source commits:** `593537c`, `873b570` (cfg part only), `9cc5afc`.
+- **Files:** `modem/freedv/mpdecode_core.{c,h}`, `freedv_api.{c,h}`,
+  `modem/modem_freedv.{c,h}`, `common/cfg_utils.{c,h}`,
+  `common/mercury_engine.c`, `mercury.ini.example`,
+  `tests/modem/test_ldpc_early_stop.c`, `tests/Makefile`.
+- **Must fix:** remove the three `LDPC_ES_*` getenv knobs (requirement 4).
+- **Numbers (1.9.26):** a failed DATAC17 frame 0.34 → 0.14 s of CPU,
+  QAM16C2 0.19 → 0.11 s, no frame lost, 40 trials a point. Limited to
+  codes of 2048 checks or more because it lost frames on the short ones
+  (`docs/RX-EFFORT-FINDINGS.md`, measured on 1.9.23).
+- **Risk:** low. The decoder is shared by every OFDM mode: the off test
+  must compare outputs bit for bit.
+
+### 2. `feat/rx-notch`
+
+- **What:** an automatic notch for steady carriers in the captured audio,
+  ahead of every decoder.
+- **Source commits:** `45902f9`, `1f60f83`; the notch's own-signal tests
+  for the 1.9.26 rungs from `432a06a` / `7c14443` (split out the notch
+  part of `tests/modem/test_rx_filters_ladder.c`, or carry that file with
+  only the notch test and let PRs 3 and 5 add theirs).
+- **Files:** `modem/rx_notch.{c,h}`, `modem/modem.c` (the call in
+  `rx_thread()`), `modem/Makefile`, `Makefile` (object lists appear
+  twice), cfg files, `tests/modem/test_rx_notch.c`, `tests/Makefile`.
+- **Watch:** `rx_notch_fft` is exported because the band-stop uses it;
+  keep it static here and export it in PR 5. `test_rx_notch` took 8 s of
+  CPU under TSan locally: fine.
+- **Numbers (1.9.26):** DATAC17 at +8 dB, a carrier 10 dB over the burst:
+  0 → 40 of 40. Older: holds to +20 dB in every mode
+  (`docs/NOISE-WEIGHT-FINDINGS.md`, 1.9.23).
+
+### 3. `feat/rx-blanker`
+
+- **What:** an impulse-noise blanker on the captured audio.
+- **Source commits:** `6446ac9`, `b8bdb3f`, `4cc9654`; its part of the
+  ladder test.
+- **Files:** `modem/rx_blanker.{c,h}`, `modem/modem.c`, Makefiles, cfg,
+  `tests/modem/test_rx_blanker.c`.
+- **Open question to settle before the PR:** in sessions with no impulses
+  on the channel the blanker (threshold 8) reported up to 0.10 % of
+  samples blanked, where its unit test allows 0.01 % of a burst
+  (`docs/LADDER-1.9.26-FINDINGS.md`, "Seen on the way"). Find out which
+  samples it takes (burst onsets after a gap? the station's own
+  transmit-to-receive edge?) and either fix it or state it in the note.
+  Upstream will see the log line.
+- **Numbers (1.9.26):** DATAC17 at +8 dB with impulses: 0 → 40 of 40.
+  Threshold 8 over 40 realisations leaves at most 0.33 % of the impulse
+  energy (`docs/BLANKER-FINDINGS.md`).
+
+### 4. `feat/chanstats`
+
+- **What:** one telemetry log line per OFDM packet (logging only).
+- **Source commits:** `b304f36`, `175510b`, `4cbfaca`, `b5fe599`, **minus
+  the classification** (`5a5b291`, `a07c071` were removed again by
+  `36e7b14`; the proposal branch's final state is the reference).
+- **Files:** `modem/modem_freedv.{c,h}`, cfg (`[main] chanstats`),
+  `tests/modem/test_chanstats.c`.
+- **Watch:** `test_chanstats` took 30 s of CPU under TSan locally; trim
+  its 80-burst Doppler loop under TSan. `utils/chanstats_bench` stays in
+  the fork. State the known weakness: `dly` reads 0 on the 7 ms NVIS
+  preset (`docs/CHANSTATS-FINDINGS.md`).
+
+### 5. `feat/rx-bandstop`
+
+- **What:** finds a narrow keyed foreign signal (RTTY, FT8) inside a wide
+  mode's passband and cuts that stretch out of the payload decoder's
+  audio.
+- **Depends on:** PR 2 merged (it uses the notch's FFT); say so in the PR,
+  or include the export in this one if PR 2 is still open.
+- **Source commits:** `2526d2a`, `aa5de28`, `e4d0f93`, `9d71724`,
+  `21a8b79`, `8ad4244`; its part of the ladder test. Leave out `4d77f95`
+  (meta-switch) and the bench tokens.
+- **Files:** `modem/rx_bandstop.{c,h}`, `modem/modem.c` (gate and wiring,
+  `rx_worker_t.synced`), Makefiles, cfg, `tests/modem/test_rx_bandstop.c`
+  (it links `utils/chanutil.c` and `common/watterson.c`: check both exist
+  upstream under those names).
+- **Watch:** `test_rx_bandstop` took 131 s of CPU under TSan locally: the
+  heaviest of the filters; cut train lengths and seed counts under TSan.
+  The PSK3 gate (`8ad4244`) is shown by a unit test only. Upstream has
+  since added a short control frame "PSKC" (their PR 629): check what its
+  backend reports as sync and whether its bursts can reach the detector,
+  as was done for PSK3 (handbook, pitfall 24).
+- **Numbers:** DATAC1 at +5 dB, RTTY-like 10 dB over the burst: 0 → 37 of
+  40 (1.9.23); DATAC17 at +8 dB: 0 → 40 of 40 (1.9.26). Reacts in 5 to
+  11 s; measured only from 10 dB over the burst
+  (`docs/BANDSTOP-FINDINGS.md`).
+
+### 6. `feat/noise-weight`
+
+- **What:** on a failed frame, one more decode with the soft bits of
+  interfered carriers scaled down.
+- **Source commits:** `4fb77e9`, `e0f78b3`, `36ffb52`.
+- **Files:** `modem/freedv/` (the attempt in `freedv_700.c`, the profile
+  in `ofdm.c`), cfg, `tests/modem/test_noise_weight.c`.
+- **Watch:** this is the first PR inside `modem/freedv/`'s receive path:
+  it and PR 7 share the "extra attempt after the stock decode failed"
+  scaffolding (the attempt list, the timing-log line naming the attempt
+  that delivered: `648ef68`). Decide which PR introduces that scaffolding
+  and keep it minimal. `test_noise_weight` took 265 s of CPU under TSan
+  locally: it must be cut hard under TSan.
+- **Numbers:** DATAC1 at +5 dB, RTTY-like 3 dB under the burst: 0 → 39 of
+  40; QAM16C2 at +14 dB, 10 dB under: 0 → 30 of 30
+  (`docs/NOISE-WEIGHT-FINDINGS.md`, 1.9.23; not re-measured on 1.9.26
+  except together with the band-stop).
+
+### 7. `feat/ofdm-receiver` (probably three PRs)
+
+- **What:** the second channel estimate over more pilots, the recycled
+  cyclic prefix, and the FFT window tracked from the pilots' delay
+  profile. About 1k lines in `ofdm.c`.
+- **Source commits:** estimate `e328fa3`, `e2b31a3`; prefix `484577d`,
+  `dad09ee`; window `fc485fd`, `859ab78`, `05b3ea3`; shared `648ef68`.
+- **Ask upstream first** whether they want one PR or three (the owner
+  authorised one branch name; three branches need his word). Suggested
+  split and order: estimate, then prefix (it builds on the estimate's
+  attempt), then window tracking.
+- **Watch:** `test_ofdm_chanest` 379 s, `test_ofdm_cprecycle` 375 s,
+  `test_ofdm_profile` 240 s of CPU under TSan locally: these are what
+  broke the 30-minute limit. Upstream changed the geometry of DATAC17 and
+  QAM16C2 (4 ms prefix, a pilot row in eight) after these were written:
+  the tests pass, but the window tracking was built for a 6 ms prefix and
+  recovers much less on 4 ms (DATAC17 on the 7 ms NVIS preset: 40 of 40
+  on 1.9.23, 18 to 19 of 40 to 60 on 1.9.26). Say so in the note.
+- **Numbers (1.9.26):** estimate + prefix move the white-noise threshold
+  from +3.5 to +1.4 dB on DATAC17, +9.6 to +7.8 dB on QAM16C2, 1.0 to
+  2.0 dB on the five new OFDM rungs; DATAC17 on CCIR Poor at +6.2 dB 26 →
+  40 of 60.
+
+## How the owner opens a PR (he does this by hand)
+
+1. Open
+   `https://github.com/Rhizomatica/mercury/compare/mercuryv2...ericflores:mercury:<branch>?expand=1`.
+2. Check: base repository `Rhizomatica/mercury`, base `mercuryv2`, head
+   repository `ericflores/mercury`, compare `<branch>`, and the commit and
+   file counts you told him.
+3. Paste the title and the description you wrote (simple English, short
+   sentences: his readers are not native speakers; say what is not done in
+   two lines, not a list).
+4. Leave "Allow edits by maintainers" ticked; press "Create pull request".
+5. He sends you the PR's URL. First-time contributors' CI may wait for a
+   maintainer's approval.
+
+## Also open (not part of the seven)
+
+- The owner's radio: JS8Call does not control his IC-7300 yet (CAT). Next
+  step was: press OK in JS8Call's settings and see whether the radio goes
+  to USB-D; if not, `rigctl -m 3073 -r /dev/ttyUSB0 -s 115200 f`. He wants
+  to be led one small step at a time. The on-air test depends on it.
+- After the MFSK fix: measure how short a "knock" can be (proposal 36,
+  phase 0); the second part of upstream issue 691 (false hold after a lost
+  last frame off the clock) is not fixed.
+- Upstream's fork point moves: the fork's `mercuryv2` was 26 commits
+  behind on 2026-12-01. The owner syncs it in the browser ("Sync fork").
+- Reply to Pedro drafted for the owner (accepts the four points; early
+  termination first). Ask whether he posted it.

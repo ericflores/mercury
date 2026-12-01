@@ -81,13 +81,13 @@ typedef struct {
     int mode;
     int kind;        /* 0: OFDM through freedv, 1: MFSK backend, 2: PSK backend */
     int gate;        /* how modem.c keeps it out of the detector */
-} sig_t;
+} own_sig_t;
 
 enum { GATE_NONE,   /* a wide OFDM rung (bandstop_wide_mode()): the detector runs on it */
        GATE_SYNC,   /* out while its decoder is in sync: here, while a burst is on */
        GATE_MODE }; /* out while the payload decoder is bound to it: here, always */
 
-static const sig_t sigs[] = {
+static const own_sig_t sigs[] = {
     { "PSK3", MERCURY_MODE_PSK3, 2, GATE_MODE },
     { "MFSK_W2", MERCURY_MODE_MFSK_W2, 1, GATE_SYNC },
     { "MFSK", MERCURY_MODE_MFSK, 1, GATE_SYNC },
@@ -107,7 +107,7 @@ static int16_t train[TRAIN_N], work[TRAIN_N + FS];
 static uint8_t flag[TRAIN_N]; /* 1: inside a burst */
 
 /* One burst (preamble, one frame, postamble) with a random payload. */
-static int one_burst(const sig_t *s, void *h)
+static int one_burst(const own_sig_t *s, void *h)
 {
     int n = 0;
     if (s->kind == 0) {
@@ -140,7 +140,7 @@ static int one_burst(const sig_t *s, void *h)
 
 /* Back-to-back bursts (100 ms gaps) at `peak`, for up to `seconds`; noise of
  * standard deviation `sigma` over everything.  Returns the samples filled. */
-static int fill_train(const sig_t *s, double peak, double sigma, int seconds)
+static int fill_train(const own_sig_t *s, double peak, double sigma, int seconds)
 {
     void *h;
     const modem_backend_t *be = s->kind == 1 ? &modem_backend_mfsk : &modem_backend_psk;
@@ -205,7 +205,7 @@ static void test_notch_never_engages(void)
 /* A second of noise 40 dB under the bursts, then the train: the sudden start
  * and each burst's own peaks must not be blanked (as check_clean_burst in
  * test_rx_blanker.c, over a train instead of one burst). */
-static void blanker_over(const sig_t *s, double peak, float k)
+static void blanker_over(const own_sig_t *s, double peak, float k)
 {
     int n = fill_train(s, peak, 0.0, 40);
     double rms = 0.0;

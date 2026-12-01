@@ -1414,6 +1414,35 @@ void test_mfsk_modem_carrier_on_a_burst_behind_a_lost_one_off_clock(void)
     }
 }
 
+/* A frame right behind a lost one decodes (#691).  The search for the next
+ * preamble restarted one symbol of the window's grid past the rejected
+ * anchor: a fraction of a symbol on, where the rejected preamble still
+ * correlates over the threshold, the refinement landed back on it, and
+ * every later look did the same until the anchor slid out of the window.
+ * Whether it happens depends on where the burst falls on that grid: the
+ * 5 s pre-roll is a whole number of the floor's symbols, which is why
+ * test_mfsk_modem_carrier_on_a_burst_behind_a_lost_one never saw it.  A
+ * sample-clock ratio moves the arrival off the grid; MFSK500 fails on it at
+ * the nominal clock.  Each case here decoded 0 of 3 seeds before the fix. */
+void test_mfsk_modem_decodes_a_frame_behind_a_lost_one(void)
+{
+    static const int bad[2] = {1, 0};
+    static const struct { int mode; const char *name; double clock; } c[] = {
+        { MERCURY_MODE_MFSK_N32, "MFSK500", 1.0 },
+        { MERCURY_MODE_MFSK,     "MFSK",    0.9995 },
+        { MERCURY_MODE_MFSK,     "MFSK",    0.999 },
+    };
+    char msg[96];
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++)
+        for (int seed = 0; seed < 2; seed++) {
+            be->close(ctx); ctx = be->open(c[i].mode);
+            train_t r = burst_train_ex(30.0, bad, 2, seed, 3.0, (train_opt_t){ c[i].clock, -1.0, 0.0 });
+            snprintf(msg, sizeof msg, "%s clock x%.4f seed %d: the frame behind the lost one did not decode",
+                     c[i].name, c[i].clock, seed);
+            TEST_ASSERT_TRUE_MESSAGE(r.decoded & 2, msg);
+        }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1441,6 +1470,7 @@ int main(void)
     RUN_TEST(test_mfsk_modem_carrier_on_a_burst_behind_a_lost_one);
     RUN_TEST(test_mfsk_modem_carrier_on_a_burst_inside_a_lost_one);
     RUN_TEST(test_mfsk_modem_carrier_on_a_burst_behind_a_lost_one_off_clock);
+    RUN_TEST(test_mfsk_modem_decodes_a_frame_behind_a_lost_one);
     RUN_TEST(test_mfsk_pattern_heard_at_the_offset_its_frames_measured);
     RUN_TEST(test_mfsk_pattern_heard_at_the_offset_every_geometry_measured);
     return UNITY_END();

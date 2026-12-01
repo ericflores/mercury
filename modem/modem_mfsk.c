@@ -1387,7 +1387,14 @@ static int mfsk_be_rawdata_rx(void *ctx, uint8_t *bytes_out, const int16_t *demo
         {
             long rel = h->reject_abs - h->b_abs;
             if (rel < 0) h->reject_abs = -1;                 /* slid out */
-            else start_symb = (int)(rel / h->Nr) + 1;
+            /* ...a whole symbol past it, not the next one on the window's
+             * grid: that is a fraction of a symbol on, where the rejected
+             * preamble still correlates over MFSK_SYNC_ACCEPT, the
+             * refinement lands back on it, it is dropped below, and the next
+             * look starts at the same symbol -- until the anchor slid out, a
+             * burst or two later, nothing behind it was found (#691: the
+             * frame behind a lost one decoded 8 to 22 s late, or never). */
+            else start_symb = (int)(rel / h->Nr) + 2;
         }
         /* Nor search again what an earlier look already found empty: the
          * window only grows at its end, and a correlation reads only the
@@ -1546,7 +1553,10 @@ static int mfsk_be_rawdata_rx(void *ctx, uint8_t *bytes_out, const int16_t *demo
          * sample-clock search and all, would be most of the decoder's CPU. */
         if (poff >= 0 && h->b_abs + (long)poff <= h->pst_tried_abs)
         {
-            h->pst_scan_abs = h->b_abs + (long)poff + (long)(SCAN_OVERLAP_SYMB + 1) * h->Nr;
+            /* two symbols on, as the preamble's search above: one is a
+             * fraction of a symbol past this postamble, where it still
+             * correlates, and the search stayed on it (#691) */
+            h->pst_scan_abs = h->b_abs + (long)poff + (long)(SCAN_OVERLAP_SYMB + 2) * h->Nr;
         }
         else if (poff >= 0)
         {
@@ -1561,7 +1571,7 @@ static int mfsk_be_rawdata_rx(void *ctx, uint8_t *bytes_out, const int16_t *demo
                 nbytes = pn;
             }
             else   /* its payload failed, or is not in view: it will not change */
-                h->pst_scan_abs = h->b_abs + (long)poff + (long)(SCAN_OVERLAP_SYMB + 1) * h->Nr;
+                h->pst_scan_abs = h->b_abs + (long)poff + (long)(SCAN_OVERLAP_SYMB + 2) * h->Nr;
         }
         else
             h->pst_scan_abs = h->b_abs + (long)(h->bf_len / h->Nr - h->P) * h->Nr;

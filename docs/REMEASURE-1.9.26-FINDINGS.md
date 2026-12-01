@@ -19,12 +19,16 @@ still work there, and by how much?
 less to go on, and the estimate over more pilots (09) with the recycled
 prefix (19) gains accordingly.
 
-**The new geometry cannot take the 7 ms NVIS preset.** The stock receiver
-delivers no DATAC17 or QAM16C2 frame on it at any level tried (to +14 and
-+22 dB). Proposal 26 brings DATAC17 back only in part (19 of 60 at
-+14 dB, where it gave 40 of 40 on the 6 ms geometry) and QAM16C2 not at
-all. On such a channel a session now has to live on DATAC1, which kept its
-6 ms prefix.
+**The stock receiver does not take the 7 ms NVIS preset on either
+geometry; what the new one lost is most of what proposal 26 recovered.**
+With the 6 ms prefix of 1.9.23 the stock receiver delivered 2 of 40 DATAC17
+frames at +16 dB and 3 of 40 at +12 dB, and proposal 26 delivered 40 and 37
+(`docs/PROFILE-TRACKING-FINDINGS.md`). With the 4 ms prefix the stock
+receiver delivers no DATAC17 or QAM16C2 frame at any level tried (to +14
+and +22 dB), proposal 26 brings DATAC17 back only in part (19 of 60 at
++14 dB) and QAM16C2 not at all. The wide rung that kept its 6 ms prefix is
+DATAC1 (stock 12 of 60 at +7.8 dB on this preset, 55 with proposal 26;
+measured on 1.9.23, not again).
 
 | | stock | 09 + 19 | 09 + 19 + 26 |
 |---|---|---|---|

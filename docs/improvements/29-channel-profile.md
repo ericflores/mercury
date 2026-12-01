@@ -12,6 +12,10 @@ On a channel whose paths arrive within 2 ms of each other, send the QPSK
 rungs with a 2 ms cyclic prefix instead of 6 ms: the same frames in 18 %
 less airtime.
 
+Since 1.9.26 also the other way: on a channel whose paths are further apart
+than the 4 ms prefix the upper rungs now have, send them with 7 ms, to a
+receiver that runs proposal 26 (see "Since 1.9.26" at the end).
+
 ## Facts
 
 - Geometry (`ofdm_mode.c`): every data mode has `ts` 16 ms; `tcp` is 6 ms
@@ -28,9 +32,11 @@ less airtime.
 - QAM16C2 with 2 ms instead of 4 ms: the same on white noise and CCIR
   Good; on CCIR Moderate fewer bursts are acquired (27 to 34 of 40 against
   34 to 37). Excluded.
-- A longer prefix does not rescue the 7 ms NVIS preset (stock 28, 24, 24,
-  12 of 60 with 10 ms against 10, 9, 6, 0; proposal 26 gets 56, 54, 51, 32
-  with the standard prefix). Excluded.
+- A longer prefix does not rescue the 7 ms NVIS preset for the stock
+  receiver (DATAC1: 28, 24, 24, 12 of 60 with 10 ms against 10, 9, 6, 0;
+  proposal 26 gets 56, 54, 51, 32 with the 6 ms prefix). It was excluded on
+  that evidence; on the 4 ms rungs of 1.9.26 it is back in, with proposal
+  26 (the last section).
 - Sparser pilots (`ns` 9): the same on white noise and at 0.5 Hz, worse at
   1 Hz, and only 5 % of airtime because the preamble and postamble are one
   modem frame each. Excluded.
@@ -100,4 +106,31 @@ less airtime.
 
 ## Not in scope
 
-A long prefix; pilot spacing; a prefix per burst.
+Pilot spacing; a prefix per burst; a long prefix for a receiver without
+proposal 26.
+
+## Since 1.9.26
+
+Upstream moved DATAC17 and QAM16C2 to a 4 ms prefix and gave the new OFDM
+rungs the same (`ofdm_mode.c`: measured there on white noise and CCIR
+Moderate and Poor, 1740 bit/s instead of 1362 at the same SNR). DATAC1,
+DATAC3 and the narrow rungs kept 6 ms. Two things follow.
+
+- **The short direction is partly done upstream**, as a fixed choice. What
+  is left of it is the step from 4 to 2 ms on the upper rungs (not measured
+  on the new geometry) and from 6 to 2 ms on DATAC1 and DATAC3 (the
+  measurements above).
+- **The long direction is new.** Measured
+  (`docs/LADDER-1.9.26-FINDINGS.md`, answer 4): DATAC17 on the 7 ms NVIS
+  preset, per 40 at +16.3, +12.3 and +8.3 dB, stock / with proposal 26:
+  4 ms 1, 0, 0 / 18, 12, 1; 6 ms 2, 0, 1 / 36, 30, 11; **7 ms 3, 1, 1 /
+  39, 38, 25**; 8 ms 10, 7, 0 / 40, 37, 31; 10 ms 21, 17, 9 / 39, 39, 25.
+  Bursts 15 % longer with 7 ms than with 4.
+
+Design consequence: three profiles for the 4 ms rungs instead of two
+(short 2 ms, standard 4 ms, long 7 ms), the long one offered only by a
+receiver that runs proposal 26 and chosen when the span of its tracked
+paths exceeds the standard prefix for N bursts. Steps before any of it is
+built: the same table for QAM16C2, DATAC17W and DATAN1; the presets between
+(`itur-hm` 3 ms, `itur-ld` 6 ms); the timing estimator's thresholds for
+the long variant (`utils/acq_tuning_sweep`); a session.

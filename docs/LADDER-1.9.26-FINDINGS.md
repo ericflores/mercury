@@ -20,6 +20,8 @@ prefix and a pilot row in eight.
 3. Does a station with every receiver switch on work against an unmodified
    one, in both directions? (Rule 2 of the handbook; never run as a session
    until now.)
+4. Would a longer cyclic prefix give the NVIS preset back to the rungs that
+   now have 4 ms?
 
 ## Answer
 
@@ -134,6 +136,37 @@ steady both receivers deliver almost every frame. What the switches buy in a ses
 not measure; the earlier ones on the disturbed channels do
 (`docs/INTEGRATION-AB-FINDINGS.md`, on the 1.9.23 geometry).
 
+**4. Not by itself; together with proposal 26, yes, from 7 ms.**
+
+DATAC17 on the NVIS preset (paths 7 ms apart, 1 Hz) with the prefix changed
+on both ends (`RX_BENCH_TCP_MS`, bench only) and everything else as 1.9.26
+has it. Frames delivered per 40, every burst acquired, at SNR3k +16.3,
++12.3 and +8.3 dB:
+
+| prefix | burst | stock | with proposal 26 |
+|---|---|---|---|
+| 4 ms (1.9.26) | 5.44 s | 1, 0, 0 | 18, 12, 1 |
+| 6 ms (1.9.23) | 5.98 s | 2, 0, 1 | 36, 30, 11 |
+| 7 ms | 6.26 s | 3, 1, 1 | **39, 38, 25** |
+| 8 ms | 6.53 s | 10, 7, 0 | 40, 37, 31 |
+| 10 ms | 7.07 s | 21, 17, 9 | 39, 39, 25 |
+
+The stock receiver stays poor whatever the prefix: at 10 ms, with bursts
+30 % longer, it delivers about half at the two higher levels. What fails
+there is not only the overlap between symbols (the research note, section
+3.2: its channel estimate averages neighbouring carriers, and with paths
+7 ms apart the channel turns by 2.75 radians from one carrier to the next).
+Proposal 26 needs the prefix too: with 4 ms it recovers under half, with
+7 ms nearly everything at +12 dB and above, for bursts 15 % longer than
+1.9.26's. 09 + 19 on top of 26 change no count.
+
+So the prefix upstream shortened for speed is worth having back on such a
+channel, but only with a receiver that follows the delay profile, and only
+there: on the channels upstream measured (white noise, CCIR Moderate and
+Poor) the 4 ms prefix lost nothing. That is the case for a prefix chosen
+per session from the measured profile (proposal 29), now in both
+directions.
+
 ## Seen on the way
 
 - With no impulses on the channel the blanker (threshold 8, under
@@ -167,6 +200,8 @@ not measure; the earlier ones on the disturbed channels do
   (it was for DATAC17 and QAM16C2).
 - No session on BW500 or BW2750 with the switches on beyond the integration
   suite.
+- The prefix table is DATAC17 only, one seed, 40 trials a point, with the
+  mode's timing-estimator thresholds as tuned for 4 ms.
 - The mixed sessions are two or three seeds a cell on two steady channels,
   4 KB each: they show that the versions interoperate, not what the switches
   are worth. The binary called "ours" was built from the working tree of
@@ -188,6 +223,9 @@ done
 ./rx_bench QAM16N2 60 3 6.5 0.5 awgn stock,t4f3+cp4
 ./rx_bench DATAC17W 60 1 6 0.5 awgn stock,t4f3+cp4
 ./rx_bench QAM16C2W 60 7.5 12.5 0.5 awgn stock,t4f3+cp4
+for ms in 4 6 7 8 10; do
+  RX_BENCH_TCP_MS=$ms ./rx_bench DATAC17 40 -46 -38 4 itur-mdv stock,pt,t4f3+cp4+pt
+done
 make -C ../tests test_rx_filters_ladder && ../tests/test_rx_filters_ladder
 # the sessions
 cd ../tests/integration

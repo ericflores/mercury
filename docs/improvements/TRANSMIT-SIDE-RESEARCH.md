@@ -361,6 +361,15 @@ estimate, which averages neighbouring carriers, is what fails. Proposal 26
 gets nearly all of it with the standard prefix; the long prefix adds 3 to 9
 frames in 60 on top of it for bursts 18 % longer. Not proposed.
 
+**On the 1.9.26 geometry this changes** (*measured*,
+`docs/LADDER-1.9.26-FINDINGS.md`, answer 4). The table above is DATAC1 with
+its 6 ms prefix, where proposal 26 was already getting nearly everything.
+DATAC17 now has 4 ms, and there proposal 26 recovers under half (18 of 40 at
++16 dB); with 7 ms it recovers 39 of 40, for bursts 15 % longer. The stock
+receiver stays poor at every prefix (21 of 40 at 10 ms). A long prefix is
+therefore worth offering on the 4 ms rungs, together with proposal 26 and
+chosen from the measured profile: proposal 29.
+
 A side result: with the 10 ms prefix, 09 + 19 decodes 56 of 60 frames at
 −1.5 dB on white noise, where it decodes 16 of 100 with the standard
 prefix, and 45 of 60 at +1.8 dB on CCIR Poor against 58 of 100. The prefix

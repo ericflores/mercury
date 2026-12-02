@@ -218,9 +218,9 @@ static void direct_metrics(const mfsk_cplx *rb, double (*mu)[32])
     for (int s = 0; s < NSYM; s++) {
         double a = 0.0;
         int n = 0;
-        for (int q = s - MFSK_ITER_GWIN; q <= s + MFSK_ITER_GWIN; q++)
+        for (int q = s - MFSK_LOGMAP_GWIN; q <= s + MFSK_LOGMAP_GWIN; q++)
             if (q >= 0 && q < NSYM) { a += R[q]; n++; }
-        double g = a / n < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : a / n;
+        double g = a / n < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : a / n;
         for (int k = 0; k < 32; k++) mu[s][k] = E[s][k] / N0[s] * g / (1.0 + g);
     }
 }
@@ -241,13 +241,13 @@ static void test_demapper_is_the_exact_log_map(void)
         make_frame(frame, info, cw);
         make_read(cw, rep == 0 ? 4.0 : rep == 1 ? 12.0 : 40.0, rep == 1 ? 8 : 0, rb);
         direct_metrics(rb, mu);
-        mfsk_iter_prepare(w, rb);
-        mfsk_iter_demap(w, NULL, out);
+        mfsk_logmap_prepare(mfsk_iter_demapper(w), rb);
+        mfsk_logmap_demap(mfsk_iter_demapper(w), NULL, out);
         memset(prior, 0, sizeof(prior));
-        mfsk_iter_demap(w, prior, out0);
+        mfsk_logmap_demap(mfsk_iter_demapper(w), prior, out0);
         TEST_ASSERT_EQUAL_MEMORY(out, out0, sizeof(out));   /* zero priors change nothing */
         for (int t = 0; t < NN; t++) prior[t] = (float)(20.0 * (uni() - 0.5));
-        mfsk_iter_demap(w, prior, out_p);
+        mfsk_logmap_demap(mfsk_iter_demapper(w), prior, out_p);
         for (int s = 0; s < NSYM; s++) {
             double d[5], dp[5];
             direct_symbol(mu[s], NULL, NULL, d);
@@ -264,7 +264,7 @@ static void test_demapper_is_the_exact_log_map(void)
         memcpy(out_q, prior, sizeof(prior));
         for (int s = 0; s < NSYM; s++) out_q[s * 5 + 2] += 37.0f;
         static float out_r[NN];
-        mfsk_iter_demap(w, out_q, out_r);
+        mfsk_logmap_demap(mfsk_iter_demapper(w), out_q, out_r);
         int moved_own = 0, moved_other = 0;
         for (int s = 0; s < NSYM; s++) {
             if (fabsf(out_r[s * 5 + 2] - out_p[s * 5 + 2]) > 1e-3f * (1.0f + fabsf(out_p[s * 5 + 2]))) moved_own++;
@@ -296,13 +296,13 @@ static void test_a_pinned_bit_removes_the_tones_that_disagree(void)
     make_frame(frame, info, cw);
     make_read(cw, 6.0, 0, rb);
     direct_metrics(rb, mu);
-    mfsk_iter_prepare(w, rb);
+    mfsk_logmap_prepare(mfsk_iter_demapper(w), rb);
     memset(prior, 0, sizeof(prior));
     for (int s = 0; s < NSYM; s++) {
         int bit = cw[ilv[s * 5 + 1]];
         prior[s * 5 + 1] = bit ? -MFSK_ITER_PIN : MFSK_ITER_PIN;
     }
-    mfsk_iter_demap(w, prior, out);
+    mfsk_logmap_demap(mfsk_iter_demapper(w), prior, out);
     double maxd = 0.0;
     for (int s = 0; s < NSYM; s++) {
         int bit = cw[ilv[s * 5 + 1]], allowed[32];
@@ -381,7 +381,7 @@ static int ref_sp(const float *llr, double *post, int max_iter)
 static void test_float_decoder_agrees_with_double(void)
 {
     geometry();
-    mfsk_iter_t *w = mfsk_iter_new(&gm, code, ilv, NN, NSYM);
+    mfsk_ldpc_sp_t *w = mfsk_ldpc_sp_new(code);
     TEST_ASSERT_NOT_NULL(w);
     static float llr[NN], post[NN];
     static double dpost[NN];
@@ -394,7 +394,7 @@ static void test_float_decoder_agrees_with_double(void)
         double sigma = 0.80 + 0.25 * uni();        /* around the code's threshold */
         for (int i = 0; i < NN; i++)
             llr[i] = (float)((cw[i] ? -1.0 : 1.0) * 2.0 / (sigma * sigma) + 2.0 / sigma * gauss());
-        int a = mfsk_iter_sp_decode(w, llr, post, MFSK_ITER_ITERS, NULL);
+        int a = mfsk_ldpc_sp_decode(w, llr, post, MFSK_ITER_ITERS, NULL);
         int b = ref_sp(llr, dpost, MFSK_ITER_ITERS);
         same_conv += a == b;
         conv += b;
@@ -409,7 +409,7 @@ static void test_float_decoder_agrees_with_double(void)
     TEST_ASSERT_TRUE(conv > trials / 4 && conv < trials);  /* the test is at the threshold */
     TEST_ASSERT_TRUE(same_conv >= trials - trials / 10);
     TEST_ASSERT_TRUE(dec_diff <= trials * NN / 200);
-    mfsk_iter_free(w);
+    mfsk_ldpc_sp_free(w);
 }
 
 /* --------------------------------------------------------------- the loop */

@@ -168,7 +168,8 @@ modem_cpu_probe: modem_cpu_probe.c bench_common.c ../modem/freedv/libfreedvdata.
 
 # MFSK waveform sweeps (pure DSP; no modem vtable, no ARQ)
 MFSK_DSP_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c \
-               ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c \
+               ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c ../modem/mfsk/mfsk_logmap.c ../modem/mfsk/mfsk_ldpc_sp.c \
+               ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c \
                ../modem/mfsk/mfsk_ldpc_3_16.c ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c
 
 # Both link libfreedvdata.a: they exercise the MFSK waveform against the

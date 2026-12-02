@@ -22,9 +22,10 @@
  * loop is the gain: one round of the same demapper and decoder gives -0.10
  * to +0.25 dB.
  *
- * Everything is float and every buffer is allocated once, by mfsk_iter_new:
- * a decode allocates nothing.  One workspace serves one decoder; two decodes
- * must not share one at the same time.
+ * The demapper is mfsk_logmap.h, the decoder mfsk_ldpc_sp.h; this file is
+ * the loop between them.  Everything is float and every buffer is allocated
+ * once, by mfsk_iter_new: a decode allocates nothing.  One workspace serves
+ * one decoder; two decodes must not share one at the same time.
  *
  * Copyright (C) 2026 Rhizomatica
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -35,6 +36,8 @@
 
 #include "mfsk.h"
 #include "mfsk_ldpc.h"
+#include "mfsk_logmap.h"
+#include "mfsk_ldpc_sp.h"
 
 /* Rounds of the loop.  2 rounds gave 0.2-0.7 dB, the third 0.15-0.2 dB more
  * (AWGN +0.21 -> +0.36, CCIR Poor +0.72 -> +0.90, NVIS +0.70 -> +0.88 dB at
@@ -48,19 +51,21 @@
 /* A prior this large removes the tones that disagree (exp(-500) is 0 in
  * float); the decoder then sees the bit as certain. */
 #define MFSK_ITER_PIN 500.0f
-/* Largest alphabet and check degree the workspace is built for. */
-#define MFSK_ITER_MAXM 64
-#define MFSK_ITER_MAXCDEG 32
 
 typedef struct mfsk_iter mfsk_iter_t;
 
 /* A workspace for reads of nsym symbols of geometry m, the code c, and the
  * interleaver ilv (nb transmitted bit slots, slot t carries coded bit
  * ilv[t]; slots with ilv[t] >= c->N are padding).  ilv is copied.  NULL on
- * failure or for a geometry it does not support (M > MFSK_ITER_MAXM, a
- * check of more than MFSK_ITER_MAXCDEG bits). */
+ * failure or for a geometry it does not support (M > MFSK_LOGMAP_MAXM, a
+ * check of more than MFSK_LDPC_SP_MAXCDEG bits). */
 mfsk_iter_t *mfsk_iter_new(const mfsk_t *m, const mfsk_ldpc_code_t *c, const int *ilv, int nb, int nsym);
 void mfsk_iter_free(mfsk_iter_t *w);
+
+/* A decoder's loop switched on (*w made, as mfsk_iter_new, if NULL) or off
+ * (*w freed and NULL).  Returns whether it is on. */
+int mfsk_iter_switch(mfsk_iter_t **w, int on, const mfsk_t *m, const mfsk_ldpc_code_t *c, const int *ilv, int nb,
+                     int nsym);
 
 /* Called after each round with the round's K info bits; returns non-zero if
  * the frame passes (the modem's CRC, with its session seed). */
@@ -75,35 +80,11 @@ typedef int (*mfsk_iter_check_fn)(void *user, const int *info);
 int mfsk_iter_decode(mfsk_iter_t *w, const mfsk_cplx *rb, const float *pin, int rounds, int iters,
                      mfsk_iter_check_fn check, void *user, int *info_out);
 
-/* ---- the parts, for tests and bench tools ---- */
-
-/* The read's tone metrics (kept in w until the next call): per symbol the
- * noise variance N0 (the mean of each stream's bins but its strongest, as
- * mfsk_demod), the tone SNR g estimated from the read itself (the mean over
- * +-MFSK_ITER_GWIN symbols of strongest bin / N0 - 1, floored at
- * MFSK_ITER_GMIN), and each tone's Rayleigh log-likelihood
- * (E / N0) g / (1 + g). */
-#define MFSK_ITER_GWIN 8
-#define MFSK_ITER_GMIN 0.3f
-void mfsk_iter_prepare(mfsk_iter_t *w, const mfsk_cplx *rb);
-
-/* Bit LLRs of every transmitted slot (nb of them, positive favours 0) from
- * the prepared metrics, exact log-MAP over the tones, clamped at +-30.
- * prior (or NULL): an a priori LLR per slot, used for the other bits of its
- * symbol only. */
-void mfsk_iter_demap(mfsk_iter_t *w, const float *prior, float *out);
-
-/* The loop on the metrics mfsk_iter_prepare left (mfsk_iter_decode is the
- * two), or on metrics a tool wrote over them (mfsk_iter_metrics: nsym x
- * streams x M floats, symbol-major, tones de-hopped, a tone's
- * log-likelihood ratio of carrying the signal). */
+/* The loop on the metrics the demapper holds (mfsk_iter_decode prepares
+ * them from the read first), for a tool that wrote others over them
+ * (mfsk_logmap_metrics of mfsk_iter_demapper). */
 int mfsk_iter_run(mfsk_iter_t *w, const float *pin, int rounds, int iters, mfsk_iter_check_fn check, void *user,
                   int *info_out);
-float *mfsk_iter_metrics(mfsk_iter_t *w);
-
-/* Sum-product decode of N channel LLRs (code order), messages started
- * afresh; post gets the N posteriors.  Stops when every check is satisfied.
- * Returns 1 if it did; *iters (or NULL) the iterations run. */
-int mfsk_iter_sp_decode(mfsk_iter_t *w, const float *llr, float *post, int max_iter, int *iters);
+mfsk_logmap_t *mfsk_iter_demapper(mfsk_iter_t *w);
 
 #endif /* MERCURY_MFSK_ITER_H */

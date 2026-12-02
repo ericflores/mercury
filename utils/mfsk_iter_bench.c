@@ -350,7 +350,7 @@ static void setup_schedules(void)
             add_fam("ad25", F_IT, 0, M_ADAPT, 25);
         }
         add_fam("ag25", F_IT, 0, M_ADAPT_G, 25);
-#ifdef MFSK_ITER_RICIAN_K
+#ifdef MFSK_LOGMAP_RICIAN_K
         /* with docs/mfsk-iterative-results/phase2_k_metric.diff applied */
         add_fam("ia25", F_IT, 0, M_MODEM_K, 25);
         add_fam("st+ia25.R3", F_STIT, 0, M_MODEM_K, MFSK_ITER_ITERS);
@@ -409,8 +409,8 @@ static int it_loop(const cap_t *c, int metric, int iters, int rounds, chk_t *k)
         return mfsk_iter_decode(g_it, c->rb, NULL, rounds, iters, it_check, k, NULL);
     if (metric == M_MODEM_K)
         return g_itk ? mfsk_iter_decode(g_itk, c->rb, NULL, rounds, iters, it_check, k, NULL) : 0;
-    mfsk_iter_prepare(g_it, c->rb);
-    metric_write(c->rb, metric, mfsk_iter_metrics(g_it));
+    mfsk_logmap_prepare(mfsk_iter_demapper(g_it), c->rb);
+    metric_write(c->rb, metric, mfsk_logmap_metrics(mfsk_iter_demapper(g_it)));
     return mfsk_iter_run(g_it, NULL, rounds, iters, it_check, k, NULL);
 }
 
@@ -541,10 +541,10 @@ static void metric_write(const mfsk_cplx *rb, int metric, float *mu)
     for (int s = 0; s < NPAY; s++) {
         double a = 0.0;
         int n = 0;
-        for (int q = s - MFSK_ITER_GWIN; q <= s + MFSK_ITER_GWIN; q++)
+        for (int q = s - MFSK_LOGMAP_GWIN; q <= s + MFSK_LOGMAP_GWIN; q++)
             if (q >= 0 && q < NPAY) { a += R[q]; n++; }
         a /= n;
-        G[s] = a < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : a;
+        G[s] = a < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : a;
         double z = (R[s] + 1.0) / (1.0 + G[s]);
         zs += z; zz += z * z; gs += G[s];
         es += R[s] + 1.0; ee += (R[s] + 1.0) * (R[s] + 1.0);
@@ -553,7 +553,7 @@ static void metric_write(const mfsk_cplx *rb, int metric, float *mu)
     if (metric == M_ADAPT_G || metric == M_SWITCH_G) {
         /* the global moments: the read's slow fading counts too */
         double me = es / NPAY, ve = ee / NPAY - me * me;
-        gbar = me - 1.0 < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : me - 1.0;
+        gbar = me - 1.0 < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : me - 1.0;
         mz = 1.0;
         vz = ve / (me * me);
         metric = metric == M_ADAPT_G ? M_ADAPT : M_SWITCH;
@@ -598,12 +598,12 @@ static void setup(void)
     build_graph();
     g_it = mfsk_iter_new(&gm, C, ilv, NN, NPAY);
     if (!g_it) { fprintf(stderr, "mfsk_iter_new failed\n"); exit(2); }
-#ifdef MFSK_ITER_RICIAN_K
+#ifdef MFSK_LOGMAP_RICIAN_K
     /* the patch makes the K metric the default: it25 stays Rayleigh */
-    mfsk_iter_set_metric(g_it, MFSK_ITER_RAYLEIGH);
+    mfsk_logmap_set_metric(mfsk_iter_demapper(g_it), MFSK_LOGMAP_RAYLEIGH);
     g_itk = mfsk_iter_new(&gm, C, ilv, NN, NPAY);
     if (!g_itk) { fprintf(stderr, "mfsk_iter_new failed\n"); exit(2); }
-    mfsk_iter_set_metric(g_itk, MFSK_ITER_RICIAN_K);
+    mfsk_logmap_set_metric(mfsk_iter_demapper(g_itk), MFSK_LOGMAP_RICIAN_K);
 #endif
     setup_schedules();
 }

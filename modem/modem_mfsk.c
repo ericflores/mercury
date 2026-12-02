@@ -515,15 +515,7 @@ static void mfsk_be_close(void *ctx)
 int mfsk_be_set_iterative(void *ctx, int on)
 {
     mfsk_modem_t *h = (mfsk_modem_t *)ctx;
-    if (!h) return 0;
-    if (on && !h->iter)
-        h->iter = mfsk_iter_new(&h->m, h->code, h->ilv, h->nb, h->NPAY);
-    else if (!on && h->iter)
-    {
-        mfsk_iter_free(h->iter);
-        h->iter = NULL;
-    }
-    return h->iter != NULL;
+    return h ? mfsk_iter_switch(&h->iter, on, &h->m, h->code, h->ilv, h->nb, h->NPAY) : 0;
 }
 
 int mfsk_be_get_iterative(void *ctx)

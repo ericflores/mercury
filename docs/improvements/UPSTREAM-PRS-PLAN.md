@@ -252,6 +252,31 @@ Original plan:
   2.0 dB on the five new OFDM rungs; DATAC17 on CCIR Poor at +6.2 dB 26 →
   40 of 60.
 
+### File layout for the decode-chain PRs (proposal 38; owner's request, 2026-12-02)
+
+The owner asked that each new file do one job and that existing files
+carry only the call sites, so that each review is simple. Lay the
+`feat/known-bits` and `feat/mfsk-iterative` branches out so, when they
+are assembled on upstream:
+
+| new file | its one job | unit test |
+|---|---|---|
+| `datalink_arq/arq_known_bits.{c,h}` | from the ARQ's state, the frames expected next and the bits of each it knows (value + mask); no modem code | `test_car_known_bits` |
+| `modem/freedv/ldpc_pins.{c,h}` | pin known bits into an LLR array; check that a decode kept them | its own |
+| `modem/freedv/ldpc_codeword.{c,h}` | is a hard decision a codeword (re-encode), now in `interldpc.c` | its own |
+| `modem/freedv/ldpc_bp_resume.{c,h}` | sum-product in instalments (N iterations, stop, continue) with posteriors summed over iterations, by calling the existing `init_c_v_nodes` / `SumProduct` and reading their message arrays: no change to `mpdecode_core.c` (the bench did exactly this, bit-identical to an uninterrupted run) | its own |
+| `modem/freedv/ldpc_osd.{c,h}` | OSD order 1-2: the best candidates from LLRs and a reliability order; knows nothing of CRCs or frames | its own |
+| `modem/freedv/decode_chain.{c,h}` | pins, capped BP, OSD, with the CRC check passed in as a function | its own |
+| `modem/mfsk/mfsk_known_bits.{c,h}` | the floor layout of a hypothesis and its re-decode | its own |
+| `modem/mfsk/mfsk_iter.{c,h}` (and the demapper and decoder in their own files if they separate cleanly) | the BICM-ID loop | its own |
+
+What stays in existing files: keeping a failed frame's soft bits and one
+call into the chain (`freedv_700.c`, `modem_mfsk.c`); the switch read once
+at open (`cfg_utils`, `modem_freedv.c`), as for every switch; the ARQ
+publishing its hypotheses on a change of state (one call); the backend
+hooks; the Makefiles. Split into PRs by job: known bits first, then OSD
+with the capped schedule, then the MFSK loop.
+
 ## How the owner opens a PR (he does this by hand)
 
 1. Open

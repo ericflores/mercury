@@ -12,3 +12,10 @@ Zero 2 W (Cortex-A53, 1 GHz); the owner's Pi 3 B+ has the same core.
   3.5 s of CPU per 5.4 s burst stock, 5.0 s with 09 + 19, 1.6 s with early
   termination; the MFSK loop lowered CPU per burst (1.03 -> 0.73 s) and
   gained 9 of 40 bursts.
+- `pi3b+-ldpc-flat-2026-12-02.txt`: proposal 39 stage 1 (`ldpc_flat`, bit-identical)
+  against the stock decoder, two runs each, same inputs, 1.4 GHz at the end.
+  A failing decode: DATAC16's code 25.0 -> 16.0 ms (1.6x), DATAC3's 117 -> 69 ms
+  (1.7x), DATAC1's 643 -> 229 ms (2.8x), DATAC17's 2530 -> 938-992 ms (2.6-2.7x);
+  converging decodes the same ratios. The long codes gain most on the A53,
+  where the stock decoder's scattered nodes miss the cache; on x86 the gain was
+  1.3-1.8x. Stage 1's acceptance (2x on the Pi for DATAC1 and DATAC17) is met.

@@ -16,6 +16,7 @@
 
 #include <string.h>
 
+#include "arq.h"                  /* ARQ_BANDWIDTH_* */
 #include "arq_fsm.h"
 #include "arq_protocol.h"
 #include "carousel.h"
@@ -174,6 +175,44 @@ bool arq_kb_publish(const arq_kb_in_t *in, arq_kb_set_t *last, void (*sink)(cons
     *last = set;
     sink(&set);
     return true;
+}
+
+int arq_kb_floor_layout(const arq_kb_hyp_t *h, int nbytes, uint8_t *value, uint8_t *mask)
+{
+    if (!h || !value || !mask || nbytes < 1 + ARQ_KB_BYTES)
+        return 0;
+    int at = 0, len = ARQ_KB_BYTES;
+    switch (h->type) {
+    case ARQ_KB_CALL:
+    case ARQ_KB_ACCEPT:
+        break;
+    case ARQ_KB_DISCONNECT:
+        len = ARQ_FRAME_HDR_SIZE;           /* send_frame zero-fills the rest */
+        break;
+    case ARQ_KB_STATUS:
+    case ARQ_KB_REQ:
+    case ARQ_KB_POLL:
+        at = 1;                             /* put_ctl: the mark, then the frame */
+        break;
+    default:
+        return 0;
+    }
+    memset(value, 0, (size_t)nbytes);
+    memset(mask, 0xFF, (size_t)nbytes);     /* the padding: zero, pinned */
+    if (at)
+        value[0] = CAR_CTL_FLOOR_MARK;
+    for (int i = 0; i < len; i++) {
+        value[at + i] = h->value[i] & h->mask[i];
+        mask[at + i] = h->mask[i];
+    }
+    int n = 0;
+    for (int i = 0; i < nbytes; i++) n += __builtin_popcount(mask[i]);
+    return n;
+}
+
+bool arq_kb_floor_mode(int mode)
+{
+    return mode == arq_floor_mode(ARQ_BANDWIDTH_NARROW_HZ) || mode == arq_floor_mode(ARQ_BANDWIDTH_FULL_HZ);
 }
 
 int arq_kb_bits(const arq_kb_hyp_t *h)

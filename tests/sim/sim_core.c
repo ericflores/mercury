@@ -96,7 +96,7 @@ struct sim {
 
     arq_timing_ctx_t timing;  /* shared timing context (metrics only, not correctness) */
 
-    /* sim_set_rx_tap: every control-mode frame a station decodes */
+    /* sim_set_rx_tap: every control-mode and MFSK frame a station decodes */
     sim_rx_tap_fn    rx_tap;
     void            *rx_tap_ctx;
 };
@@ -387,8 +387,8 @@ static void fire_pending(sim_t *s, sim_pending_t *p)
             return;
         if (!control && p->mode != rs->peer_tx_mode)
             return;
-        if (control && s->rx_tap)
-            s->rx_tap(s->rx_tap_ctx, p->target, true, p->frame, p->frame_len);
+        if ((control || mercury_mode_is_mfsk(p->mode)) && s->rx_tap)
+            s->rx_tap(s->rx_tap_ctx, p->target, p->mode, true, p->frame, p->frame_len);
         static arq_event_t cev;
         memset(&cev, 0, sizeof(cev));
         cev.id           = ARQ_EV_RX_CAROUSEL;
@@ -402,8 +402,8 @@ static void fire_pending(sim_t *s, sim_pending_t *p)
     }
 
     /* SIM_PENDING_FRAME */
-    if (p->mode == ARQ_CONTROL_MODE && s->rx_tap)
-        s->rx_tap(s->rx_tap_ctx, p->target, false, p->frame, p->frame_len);
+    if ((p->mode == ARQ_CONTROL_MODE || mercury_mode_is_mfsk(p->mode)) && s->rx_tap)
+        s->rx_tap(s->rx_tap_ctx, p->target, p->mode, false, p->frame, p->frame_len);
     arq_event_t ev;
     bool ok = sim_translate_frame(p->frame, p->frame_len, p->rx_snr,
                                    sim_endpoint_call(p->target), &ev);

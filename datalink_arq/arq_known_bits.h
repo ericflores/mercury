@@ -99,6 +99,33 @@ bool arq_kb_disconnect(arq_kb_hyp_t *h, uint8_t session_id);
 
 /* The number of bits a hypothesis pins. */
 int  arq_kb_bits(const arq_kb_hyp_t *h);
+
+/* ---- the MFSK floor (docs/KNOWN-BITS-FLOOR-FINDINGS.md) ----
+ *
+ * Below DATAC16's reach control frames go on the MFSK floor, whose every
+ * frame is one codeword of the same N = 1600, K = 800 code: 98 payload bytes
+ * and the CRC16.  A control frame fills it with zeros, so a receiver that
+ * assumes a type knows nearly all of it:
+ *   CALL, ACCEPT, DISCONNECT (arq_fsm.c send_frame): the frame as on
+ *     DATAC16, then zeros from the end of what its builder wrote (14 bytes;
+ *     the DISCONNECT 8) to the end of the floor's frame;
+ *   STATUS, REQ, POLL (carousel.c put_ctl, to a control-deaf peer):
+ *     CAR_CTL_FLOOR_MARK, the frame as on DATAC16, then zeros.
+ * Every byte of that padding is pinned to 0: nothing on the receiving side
+ * checks it, but both builders zero-fill the frame first, and a peer that
+ * put something there would only lose the recovery (the pins would not
+ * hold), never get a wrong frame through.  The DISCONNECT's bytes 8-13,
+ * which the DATAC16 hypothesis leaves free for that reason, are part of
+ * the same padding here.
+ *
+ * Lays h out as a floor frame of nbytes payload bytes (value, mask: nbytes
+ * each, MSB first).  Returns the number of bits pinned, 0 if h has no
+ * floor layout or nbytes cannot hold it. */
+#define ARQ_KB_FLOOR_BYTES 98      /* the floor's payload (arq_protocol.c's table) */
+int  arq_kb_floor_layout(const arq_kb_hyp_t *h, int nbytes, uint8_t *value, uint8_t *mask);
+/* The modes a floor control frame goes on: the floors of both bandwidths
+ * (arq_floor_mode), never the 2 kHz MFSK rung above them. */
+bool arq_kb_floor_mode(int mode);
 const char *arq_kb_type_name(int type);
 
 #endif

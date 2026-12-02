@@ -14,7 +14,13 @@
  *  - in whole sessions through the real FSM and carousel (connect, transfers
  *    each way, losses, hang-ups), every control frame a station decodes
  *    matches, on every pinned bit, the hypothesis of its own type the station
- *    held at that moment, and never one of another type.
+ *    held at that moment, and never one of another type;
+ *  - on the MFSK floor (docs/KNOWN-BITS-FLOOR-FINDINGS.md), the same for
+ *    every control frame of sessions held below DATAC16's reach, against the
+ *    hypotheses laid out as the floor sends them (arq_kb_floor_layout): the
+ *    CALL, ACCEPT and DISCONNECT padded by arq_fsm.c's send_frame, the POLL,
+ *    REQ and STATUS behind the mark of carousel.c's put_ctl, every one of
+ *    the 98 bytes; and no floor data frame matches any hypothesis.
  *
  * Copyright (C) 2026 Rhizomatica
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -30,7 +36,10 @@
 #include "arq_protocol.h"
 #include "carousel.h"
 #include "framer.h"
+#include "freedv_api.h"   /* FREEDV_MODE_DATAC16: ARQ_CONTROL_MODE */
+#include "modem_mfsk.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -259,6 +268,11 @@ typedef struct {
     int checked[8], wrong[8];          /* the frame against its own type's hypothesis */
     int covered[8], uncovered[8];      /* ...which the prediction held, or not */
     int other_type_matched;            /* a held hypothesis of another type matched */
+    /* the same on the floor, against the floor layouts */
+    int f_frames, f_data, f_data_matched;
+    int f_checked[8], f_wrong[8], f_covered[8], f_uncovered[8];
+    int f_other_type_matched;
+    int f_bits_min[8], f_bits_max[8];  /* the bits the own-type layouts pinned */
 } tap_t;
 
 static int true_type(bool seeded, const uint8_t *b, size_t len)
@@ -292,7 +306,73 @@ static bool own_type(int ty, const arq_kb_in_t *in, arq_kb_hyp_t *h)
     }
 }
 
-static void tap(void *ctx, sim_endpoint_t *rx, bool seeded, const uint8_t *b, size_t len)
+/* A frame on the floor: what its type's hypothesis pins, laid out as the
+ * floor sends it, is what the frame carries, every bit of the 98 bytes. */
+static bool floor_matches(const arq_kb_hyp_t *h, const uint8_t *frame, size_t len, int *bits)
+{
+    uint8_t v[ARQ_KB_FLOOR_BYTES], m[ARQ_KB_FLOOR_BYTES];
+    int n = arq_kb_floor_layout(h, ARQ_KB_FLOOR_BYTES, v, m);
+    TEST_ASSERT_TRUE(n > 0);
+    if (bits) *bits = n;
+    TEST_ASSERT_EQUAL_INT(ARQ_KB_FLOOR_BYTES, (int)len);
+    for (int i = 0; i < ARQ_KB_FLOOR_BYTES; i++)
+        if ((frame[i] & m[i]) != v[i]) return false;
+    return true;
+}
+
+static int floor_true_type(bool seeded, const uint8_t *b, size_t len)
+{
+    if (len < 1 + ARQ_KB_BYTES) return ARQ_KB_NONE;
+    if (seeded) {
+        if (b[0] != CAR_CTL_FLOOR_MARK) return ARQ_KB_NONE;     /* a data frame */
+        int t = b[1] >> 6;
+        return t == 1 ? ARQ_KB_REQ : t == 2 ? ARQ_KB_STATUS : ARQ_KB_POLL;
+    }
+    int pt = frame_header_packet_type(b[0]);
+    if (pt == PACKET_TYPE_ARQ_CALL2) return (b[1] & ARQ_CONNECT_ACCEPT_FLAG) ? ARQ_KB_ACCEPT : ARQ_KB_CALL;
+    if (pt == PACKET_TYPE_ARQ_CONTROL && b[ARQ_HDR_SUBTYPE_IDX] == ARQ_SUBTYPE_DISCONNECT) return ARQ_KB_DISCONNECT;
+    return ARQ_KB_NONE;
+}
+
+static bool own_type(int ty, const arq_kb_in_t *in, arq_kb_hyp_t *h);
+
+static void tap_floor(tap_t *t, const arq_kb_in_t *in, bool seeded, const uint8_t *b, size_t len)
+{
+    int ty = floor_true_type(seeded, b, len);
+    t->f_frames++;
+    arq_kb_set_t set;
+    TEST_ASSERT_TRUE(arq_kb_predict(in, &set) <= ARQ_KB_MAX_HYP);
+    if (ty == ARQ_KB_NONE) {
+        /* a data frame: no hypothesis may take it for a control frame */
+        t->f_data++;
+        for (int i = 0; i < set.n; i++)
+            if (floor_matches(&set.h[i], b, len, NULL)) t->f_data_matched++;
+        return;
+    }
+    arq_kb_hyp_t own;
+    if (own_type(ty, in, &own)) {
+        TEST_ASSERT_EQUAL_INT(seeded ? ARQ_KB_CRC_SEEDED : ARQ_KB_CRC_PLAIN, own.crc_class);
+        t->f_checked[ty]++;
+        int bits = 0;
+        if (!floor_matches(&own, b, len, &bits)) {
+            printf("    FLOOR MISMATCH: %s frame at a station in state %d:", arq_kb_type_name(ty), in->state);
+            for (size_t i = 0; i < len; i++) printf("%02x", b[i]);
+            printf("\n");
+            t->f_wrong[ty]++;
+        }
+        if (!t->f_bits_min[ty] || bits < t->f_bits_min[ty]) t->f_bits_min[ty] = bits;
+        if (bits > t->f_bits_max[ty]) t->f_bits_max[ty] = bits;
+    }
+    bool covered = false;
+    for (int i = 0; i < set.n; i++) {
+        if (set.h[i].type == ty) covered = true;
+        else if (floor_matches(&set.h[i], b, len, NULL)) t->f_other_type_matched++;
+    }
+    if (covered) t->f_covered[ty]++;
+    else t->f_uncovered[ty]++;
+}
+
+static void tap(void *ctx, sim_endpoint_t *rx, int mode, bool seeded, const uint8_t *b, size_t len)
 {
     tap_t *t = ctx;
     arq_session_t *ss = sim_endpoint_session(rx);
@@ -308,6 +388,10 @@ static void tap(void *ctx, sim_endpoint_t *rx, bool seeded, const uint8_t *b, si
         .dialed_call  = ss->local_call,
         .secondary    = NULL,
     };
+    if (mode != ARQ_CONTROL_MODE) {
+        if (arq_kb_floor_mode(mode)) tap_floor(t, &in, seeded, b, len);
+        return;                         /* the 2 kHz MFSK rung: data only */
+    }
     int ty = true_type(seeded, b, len);
     t->frames++;
     arq_kb_hyp_t own;
@@ -342,15 +426,19 @@ static void fill(uint8_t *b, size_t n, int k)
 }
 
 /* One session: A calls B; A sends a_len bytes, B b_len; per frame loss per;
- * then `who` hangs up (0 A, 1 B). */
-static void session(tap_t *t, uint64_t seed, double per, size_t a_len, size_t b_len, int who)
+ * then `who` hangs up (0 A, 1 B).  snr_db (not NAN): the channel's SNR, the
+ * mode-aware cliff model of the sim (below about -7.5 dB the control goes
+ * on the floor).  Callsigns a and b. */
+static void session_at(tap_t *t, uint64_t seed, double per, size_t a_len, size_t b_len, int who,
+                       double snr_db, const char *a, const char *b)
 {
     static uint8_t ab[16384], ba[16384];
     fill(ab, sizeof(ab), 13);
     fill(ba, sizeof(ba), 29);
     sim_channel_cfg_t chan = { .seed = seed, .per = per, .guard_ms = 100 };
-    sim_t *s = sim_create(&chan, "A0AAA", "B0BBB");
+    sim_t *s = sim_create(&chan, a, b);
     TEST_ASSERT_NOT_NULL(s);
+    if (!isnan(snr_db)) sim_set_snr(s, snr_db);
     sim_set_half_duplex(s, true);
     sim_set_carrier_sense(s, true, 400);
     sim_set_rx_tap(s, tap, t);
@@ -359,13 +447,18 @@ static void session(tap_t *t, uint64_t seed, double per, size_t a_len, size_t b_
     arq_event_t listen = { .id = ARQ_EV_APP_LISTEN };
     sim_inject(s, sim_b(s), &listen);
     arq_event_t conn = { .id = ARQ_EV_APP_CONNECT };
-    snprintf(conn.remote_call, CALLSIGN_MAX_SIZE, "%s", "B0BBB");
+    snprintf(conn.remote_call, CALLSIGN_MAX_SIZE, "%s", b);
     sim_inject(s, sim_a(s), &conn);
     sim_run_until_idle(s, 1800000);
     arq_event_t disc = { .id = ARQ_EV_APP_DISCONNECT };
     sim_inject(s, who ? sim_b(s) : sim_a(s), &disc);
     sim_run_until_idle(s, 600000);
     sim_destroy(s);
+}
+
+static void session(tap_t *t, uint64_t seed, double per, size_t a_len, size_t b_len, int who)
+{
+    session_at(t, seed, per, a_len, b_len, who, NAN, "A0AAA", "B0BBB");
 }
 
 static void test_sessions_every_control_frame(void)
@@ -394,6 +487,90 @@ static void test_sessions_every_control_frame(void)
     }
 }
 
+/* The floor layouts, as arq_kb_floor_layout lays the hypotheses out: the
+ * bits pinned, the mark, the padding. */
+static void test_floor_layouts(void)
+{
+    arq_kb_hyp_t h;
+    uint8_t v[ARQ_KB_FLOOR_BYTES], m[ARQ_KB_FLOOR_BYTES];
+    struct { int ty; int bits; } want[] = {
+        { ARQ_KB_CALL, 23 + 84 * 8 }, { ARQ_KB_ACCEPT, 81 + 84 * 8 }, { ARQ_KB_DISCONNECT, 56 + 90 * 8 },
+        { ARQ_KB_STATUS, 8 + 92 + 83 * 8 }, { ARQ_KB_REQ, 8 + 81 + 83 * 8 }, { ARQ_KB_POLL, 8 + 64 + 83 * 8 },
+    };
+    for (size_t k = 0; k < sizeof(want) / sizeof(want[0]); k++) {
+        int ty = want[k].ty;
+        bool ok = ty == ARQ_KB_CALL ? arq_kb_call(&h, "TESTB")
+                : ty == ARQ_KB_ACCEPT ? arq_kb_accept(&h, 0x34, "TESTA", "TESTB")
+                : ty == ARQ_KB_DISCONNECT ? arq_kb_disconnect(&h, 0x34) : arq_kb_carousel(&h, ty);
+        TEST_ASSERT_TRUE(ok);
+        int n = arq_kb_floor_layout(&h, ARQ_KB_FLOOR_BYTES, v, m);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(want[k].bits, n, arq_kb_type_name(ty));
+        int at = (ty == ARQ_KB_STATUS || ty == ARQ_KB_REQ || ty == ARQ_KB_POLL) ? 1 : 0;
+        int len = ty == ARQ_KB_DISCONNECT ? ARQ_FRAME_HDR_SIZE : ARQ_KB_BYTES;
+        if (at) {
+            TEST_ASSERT_EQUAL_HEX8(0xFF, m[0]);
+            TEST_ASSERT_EQUAL_HEX8(CAR_CTL_FLOOR_MARK, v[0]);
+        }
+        for (int i = 0; i < len; i++) {
+            TEST_ASSERT_EQUAL_HEX8(h.mask[i], m[at + i]);
+            TEST_ASSERT_EQUAL_HEX8(h.value[i], v[at + i]);
+        }
+        for (int i = at + len; i < ARQ_KB_FLOOR_BYTES; i++) {
+            TEST_ASSERT_EQUAL_HEX8(0xFF, m[i]);
+            TEST_ASSERT_EQUAL_HEX8(0, v[i]);
+        }
+    }
+    /* no type, or a frame too short for one: no layout */
+    memset(&h, 0, sizeof(h));
+    TEST_ASSERT_EQUAL_INT(0, arq_kb_floor_layout(&h, ARQ_KB_FLOOR_BYTES, v, m));
+    arq_kb_call(&h, "TESTB");
+    TEST_ASSERT_EQUAL_INT(0, arq_kb_floor_layout(&h, ARQ_KB_BYTES, v, m));
+    /* the floors, and not the 2 kHz rung above them */
+    TEST_ASSERT_TRUE(arq_kb_floor_mode(MERCURY_MODE_MFSK));
+    TEST_ASSERT_TRUE(arq_kb_floor_mode(MERCURY_MODE_MFSK_N32));
+    TEST_ASSERT_FALSE(arq_kb_floor_mode(MERCURY_MODE_MFSK_W2));
+    TEST_ASSERT_FALSE(arq_kb_floor_mode(ARQ_CONTROL_MODE));
+    TEST_ASSERT_EQUAL_INT(ARQ_KB_FLOOR_BYTES, arq_protocol_mode_timing(MERCURY_MODE_MFSK)->payload_bytes);
+    TEST_ASSERT_EQUAL_INT(ARQ_KB_FLOOR_BYTES, arq_protocol_mode_timing(MERCURY_MODE_MFSK_N32)->payload_bytes);
+}
+
+/* Sessions held below DATAC16's reach (the sim's cliffs: DATAC16 -7 dB, the
+ * 1 kHz floor -13): the CALLs escalate to MFSK, the ACCEPT answers there,
+ * and the carousel puts its control on the floor to a control-deaf peer.
+ * Every control frame there carries its type's floor layout. */
+static void test_floor_sessions_every_control_frame(void)
+{
+    static const int T[] = { ARQ_KB_CALL, ARQ_KB_ACCEPT, ARQ_KB_POLL, ARQ_KB_STATUS, ARQ_KB_REQ, ARQ_KB_DISCONNECT };
+    static const char *calls[][2] = { { "A0AAA", "B0BBB" }, { "EA4ABC", "LU1ABC-10" }, { "K7EK", "KG9NI-7" },
+                                      { "DL1ABCD-15", "N3MEL" } };
+    tap_t t;
+    memset(&t, 0, sizeof(t));
+    for (uint64_t seed = 1; seed <= 4; seed++) {
+        const char *a = calls[seed - 1][0], *b = calls[seed - 1][1];
+        session_at(&t, 500 + seed, 0.0, 1024, 0, 0, -10.0, a, b);
+        session_at(&t, 600 + seed, 0.15, 1024, 0, 1, -11.0, a, b);
+        session_at(&t, 700 + seed, 0.10, 512, 512, (int)(seed & 1), -10.5, a, b);
+        session_at(&t, 800 + seed, 0.0, 0, 1024, 0, -12.0, a, b);
+        session_at(&t, 900 + seed, 0.30, 2048, 0, 0, -10.0, a, b);
+    }
+    printf("    %d floor frames (%d data); control frames per type: checked against the floor layout of its own\n"
+           "    type / wrong; held by the prediction / not held; bits pinned:\n", t.f_frames, t.f_data);
+    for (int i = 0; i < 6; i++)
+        printf("      %-10s %4d / %d;  %4d / %d;  %d-%d\n", arq_kb_type_name(T[i]), t.f_checked[T[i]], t.f_wrong[T[i]],
+               t.f_covered[T[i]], t.f_uncovered[T[i]], t.f_bits_min[T[i]], t.f_bits_max[T[i]]);
+    printf("      a held hypothesis of another type matched: %d; a data frame matched: %d\n",
+           t.f_other_type_matched, t.f_data_matched);
+    for (int i = 0; i < 8; i++) TEST_ASSERT_EQUAL_INT(0, t.f_wrong[i]);
+    TEST_ASSERT_EQUAL_INT(0, t.f_other_type_matched);
+    TEST_ASSERT_EQUAL_INT(0, t.f_data_matched);
+    TEST_ASSERT_TRUE(t.f_data > 0);
+    /* Every type but the REQ: at the floor a round is answered by a pattern,
+     * and these sessions sent no REQ there.  put_ctl wraps every carousel
+     * type alike, and the REQ's own 14 bytes are checked on DATAC16 above. */
+    for (int i = 0; i < 6; i++)
+        TEST_ASSERT_TRUE_MESSAGE(t.f_checked[T[i]] > 0 || T[i] == ARQ_KB_REQ, arq_kb_type_name(T[i]));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -402,5 +579,7 @@ int main(void)
     RUN_TEST(test_predict_by_state);
     RUN_TEST(test_publish_only_when_asked);
     RUN_TEST(test_sessions_every_control_frame);
+    RUN_TEST(test_floor_layouts);
+    RUN_TEST(test_floor_sessions_every_control_frame);
     return UNITY_END();
 }

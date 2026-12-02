@@ -1447,7 +1447,7 @@ int freedv_redecode_known(struct freedv *f, const uint8_t *known,
 void freedv_set_osd(struct freedv *f, int on) {
   if (f == NULL || f->ofdm == NULL || f->ldpc == NULL) return;
   /* a control-frame feature: the OSD's tables grow with the code (about
-   * 0.4 MB for DATAC16's 768 bits, 1.5 GB for the 16200-bit codes) */
+   * 0.25 MB for DATAC16's 768 bits, about 100 MB for the 16200-bit codes) */
   if (on && f->ldpc->CodeLength > 1024) on = 0;
   if (on) {
     if (f->osd_chain == NULL) {

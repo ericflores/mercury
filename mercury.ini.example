@@ -325,9 +325,11 @@ rx_known_bits = false
 ; codewords; the CRC is the only judge and every pinned bit must hold.  It
 ; also tries once with nothing known but the code's own unused bits, so it
 ; helps a frame the ARQ cannot predict.  Receiver only: it works with any
-; peer.  Costs about 3-4 ms of one core per attempt (at most three attempts
-; per failed control frame, none when the stock decode succeeds); every CRC
-; check is a 2^-16 chance for a wrong frame, at most 20 a failed frame.
+; peer.  Costs, on a failed control frame only (x86 VM; not measured on a
+; Pi): 3-4 ms of one core per known-bits hypothesis tried (less than the 5-7
+; ms of the plain re-decode it replaces) and 6 ms for the attempt with
+; nothing known; every CRC check is a 2^-16 chance for a wrong frame, about 5
+; a failed frame and at most 20.
 ; Bench-measured (docs/OSD-CHAIN-FINDINGS.md); not yet tried on the air.
 ; Not part of rx_improvements.  true or false (default false).
 ; MERCURY_OSD=1 overrides it.

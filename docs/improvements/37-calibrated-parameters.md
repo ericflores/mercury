@@ -86,7 +86,13 @@ frames converged, but a frame the rule abandoned leaves no trace of whether
 it would have converged later. To measure the rule's losses on the air, a
 small share of abandoned decodes has to be continued to the full limit in
 the background and the outcome recorded, which is what proposal 33 (a
-shadow decoder) does for whole receivers.
+shadow decoder) does for whole receivers. Only when the processor has room
+to spare (the owner's condition): the receive path must never fall behind
+for a measurement. If the decoders are near their time budget (a decode
+that ends late against the burst it belongs to, or the receive ring
+backing up), no such sample is taken, and the record says how many were
+skipped so the analysis knows the sample is not uniform (a loaded Pi 4
+would otherwise be missing from the data).
 
 A first step with no server: users attach their `chanstats` logs to an
 issue or send them by mail, and the analysis program reads those.

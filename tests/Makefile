@@ -66,7 +66,7 @@ TEST_BINS = test_ring_buffer test_arq_protocol test_arq_timing test_arq_fsm test
             test_arq_conn test_cfg_utils test_arq_tnc test_channel_busy \
             test_freedv_harq test_sock_wire test_rtp_wire test_hl2_wire test_hl2_dsp test_virtual_clock test_watterson \
             test_mercury_prng test_bcast_file test_car_short_msg \
-            test_ofdm_acq test_ofdm_chanest test_ofdm_cprecycle test_ofdm_profile test_noise_weight test_chanstats test_rx_blanker test_rx_notch test_rx_bandstop test_rx_filters_ladder test_ldpc_early_stop test_decision_directed test_known_bits test_tx_bpf test_crc_seed test_ui_status test_ui_devices test_ui_ptt_persist test_tx_pacing test_radio_port test_net_probe \
+            test_ofdm_acq test_ofdm_chanest test_ofdm_cprecycle test_ofdm_profile test_noise_weight test_chanstats test_rx_blanker test_rx_notch test_rx_bandstop test_rx_filters_ladder test_ldpc_early_stop test_decision_directed test_known_bits test_known_bits_floor test_tx_bpf test_crc_seed test_ui_status test_ui_devices test_ui_ptt_persist test_tx_pacing test_radio_port test_net_probe \
             test_radio_io_frequency test_mfsk test_rs_erasure test_carousel test_carousel_sim test_car_known_bits test_car_explore test_car_poll_size test_car_pattern_late test_car_probe_up \
             test_mfsk_harq test_mfsk_modem test_psk_modem test_rx_inflight test_pattern_ack_detection \
             test_message_store test_ui_history test_ws_protocol \
@@ -506,6 +506,15 @@ test_rx_inflight: modem/test_rx_inflight.c $(UNITY_SRC)
 # MFSK modem backend (burst TX/RX through the vtable); links libfreedvdata for CRC16
 test_mfsk_modem: modem/test_mfsk_modem.c $(UNITY_SRC) ../modem/modem_mfsk.c $(MFSK_SRC) $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# Known bits on the MFSK floor: a failed floor read decoded again under the
+# ARQ's hypotheses laid out as the floor sends them
+test_known_bits_floor: modem/test_known_bits_floor.c ../modem/modem_mfsk.c $(MFSK_SRC) \
+                 ../datalink_arq/arq_known_bits.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c \
+                 ../datalink_arq/arq_protocol.c ../datalink_arq/arith.c ../modem/framer.c ../common/virtual_clock.c \
+                 ../common/hermes_log.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -Wno-sign-compare -I.. -I../modem -I../modem/freedv -I../datalink_arq -I../data_interfaces \
+	      -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The band-stop's tests build Mercury's own signals (the OFDM modes, the MFSK
 # floor through its backend) and fade them through the project's Watterson

@@ -32,6 +32,22 @@ typedef struct {
     void                  *ctx;
 } modem_codec_t;
 
+/* Known bits on a backend that reads a frame several times inside one
+ * rawdata_rx() call (the MFSK floor; docs/KNOWN-BITS-FLOOR-FINDINGS.md): a
+ * hypothesis about the next frame's payload, laid out as the whole frame.
+ * MODEM_KB_MAX_HYP is the ARQ's ARQ_KB_MAX_HYP (each one tried is one more
+ * 2^-16 chance for a wrong frame at the CRC); MODEM_KB_MAX_BYTES the floor's
+ * payload (K = 800 bits, less the CRC16). */
+#define MODEM_KB_MAX_HYP   2
+#define MODEM_KB_MAX_BYTES 98
+typedef struct {
+    int     tag;                          /* the caller's name for it (kb_hit) */
+    int     crc_class;                    /* 1 plain, 2 seeded with the instance's seed */
+    int     nbytes;                       /* payload bytes described, from the frame's start */
+    uint8_t known[MODEM_KB_MAX_BYTES];    /* the bits' values where mask is set */
+    uint8_t mask[MODEM_KB_MAX_BYTES];     /* MSB first, as the frame's bytes */
+} modem_kb_hyp_t;
+
 /* Every function takes the instance context. TX builders write int16 passband
  * samples and return the sample count; rawdata_rx returns decoded frame bytes
  * (0 when no CRC-valid frame is available yet). All rates are 8 kHz passband.
@@ -107,6 +123,18 @@ struct modem_backend {
     int   (*kb_failed)(void *ctx);
     int   (*kb_redecode)(void *ctx, const uint8_t *known, const uint8_t *mask, int nbytes,
                          int crc_class, uint8_t *bytes_out);
+    /* Known bits where the backend reads inside rawdata_rx() (optional;
+     * null-checked).  kb_set: from the next read on, a read whose decode
+     * fails its CRC is decoded again under each of these n hypotheses (at
+     * most MODEM_KB_MAX_HYP, in order; n 0: none, the stock receiver), and a
+     * frame is taken only when that decode converged, every pinned bit came
+     * out as pinned and the CRC16 is of the hypothesis's class.  Copied;
+     * returns how many the instance holds.  kb_hit: the tag of the
+     * hypothesis that recovered the frame the last rawdata_rx() returned
+     * (0: none did) and how many bits it pinned; the call clears it.  Both
+     * under the instance lock. */
+    int   (*kb_set)(void *ctx, const modem_kb_hyp_t *h, int n);
+    int   (*kb_hit)(void *ctx, int *npinned);
 };
 
 static inline bool modem_codec_valid(const modem_codec_t *c)

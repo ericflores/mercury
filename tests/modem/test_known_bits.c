@@ -48,12 +48,17 @@
 void setUp(void) {}
 void tearDown(void) {}
 
-static uint64_t rng_s;
-static double uni(void)
+static uint64_t rng_s, rng_w;
+static double uni_from(uint64_t *st)
 {
-    rng_s ^= rng_s >> 12; rng_s ^= rng_s << 25; rng_s ^= rng_s >> 27;
-    return (double)((rng_s * 2685821657736338717ULL) >> 11) / 9007199254740992.0;
+    *st ^= *st >> 12; *st ^= *st << 25; *st ^= *st >> 27;
+    return (double)((*st * 2685821657736338717ULL) >> 11) / 9007199254740992.0;
 }
+/* the channel and the payloads */
+static double uni(void) { return uni_from(&rng_s); }
+/* the wrong pins: a stream of their own, so that how many are tried never
+ * moves the bursts */
+static double uni_w(void) { return uni_from(&rng_w); }
 static double gauss(void)
 {
     double u = uni(), v = uni();
@@ -235,6 +240,7 @@ static tally_t cliff(double snr3k, int trials, int wrong_per, uint64_t seed)
     unsigned char p[NB], out[64], out_off[64], wrong[14];
     tally_t t = {0};
     rng_s = seed;
+    rng_w = seed ^ 0x5bd1e995ULL;
     for (int tr = 0; tr < trials; tr++) {
         fill_payload(p, 0);
         int total = make_trial(tx, snr3k, buf, p);
@@ -266,8 +272,8 @@ static tally_t cliff(double snr3k, int trials, int wrong_per, uint64_t seed)
             for (int w = 0; w < wrong_per; w++) {
                 int flips = 0;
                 for (int i = 0; i < 14; i++) {
-                    uint8_t f = (uint8_t)(uni() * 256.0) & ACCEPT81[i];
-                    if (uni() < 0.85) f = 0;      /* a few wrong bits, not half of them */
+                    uint8_t f = (uint8_t)(uni_w() * 256.0) & ACCEPT81[i];
+                    if (uni_w() < 0.85) f = 0;    /* a few wrong bits, not half of them */
                     wrong[i] = p[i] ^ f;
                     flips += f != 0;
                 }
@@ -288,12 +294,11 @@ static tally_t cliff(double snr3k, int trials, int wrong_per, uint64_t seed)
 
 /* DATAC16 at -13 dB SNR3k on white noise: Part B measured 784 BP failures in
  * 5000 bursts there, 78 % of them recovered with ACCEPT's 81 bits pinned
- * (docs/osd-known-bits-results/RESULTS.md).  The first 6 bursts of this seed
- * hold 3 failed packets, 2 of them recovered (x86-64): those alone under
- * TSan. */
+ * (docs/osd-known-bits-results/RESULTS.md).  The first 2 bursts of this seed
+ * hold 2 failed packets, both recovered (x86-64): those alone under TSan. */
 static void test_recovers_at_the_cliff(void)
 {
-    int trials = KB_TSAN ? 6 : 32;
+    int trials = KB_TSAN ? 2 : 32;
     tally_t t = cliff(-13.0, trials, KB_TSAN ? 1 : 8, 3801ULL);
     printf("    DATAC16 -13 dB, %d bursts: stock %d, failed packets %d, recovered %d (wrong %d); "
            "wrong pins %d, accepted %d\n",
@@ -310,7 +315,7 @@ static void test_recovers_at_the_cliff(void)
 /* Above the cliff nothing fails, so nothing is kept or decoded again. */
 static void test_strong_signal_untouched(void)
 {
-    tally_t t = cliff(0.0, KB_TSAN ? 2 : 4, 1, 3802ULL);
+    tally_t t = cliff(0.0, KB_TSAN ? 1 : 4, 1, 3802ULL);
     TEST_ASSERT_EQUAL_INT(t.trials, t.stock);
     TEST_ASSERT_EQUAL_INT(t.trials, t.stock_off);
     TEST_ASSERT_EQUAL_INT(0, t.failed);

@@ -15,19 +15,33 @@
  *                          mode 2 and decoder kernel 1, ported unchanged),
  *                          decoder messages kept between rounds
  *         rlsp25r.R1..R3   the same, messages restarted
- *         it25.R1..R3      the modem's loop (mfsk_iter_decode, float)
+ *         it25.R1..R3      the modem's loop (mfsk_iter_decode, float), the
+ *                          Rayleigh metric
  *         st+it25.R3       what the modem does with the switch on: the stock
  *                          decode, then the loop, read by read
  *       TSV as bicm_bench's (docs/bicm-id-results/tools/summarize.py and
  *       crossings.py read it): a line per trial, per schedule
  *       status:CPU us:iterations:read:-1, status 0 failed, 1 the frame sent,
  *       2 a wrong frame through the CRC (iterations: decoder iterations for
- *       ms and rlsp, rounds for it25).
+ *       ms and rlsp, rounds for it25 and the phase-2 families).
  *       MITER_REF=0 leaves out the double-precision families.
  *       MITER_CTRL=n (default 1): on every n-th frame that reached the
  *       decoder, its best read with the symbols shuffled (the frame's energy
  *       statistics, no codeword) through every schedule, a "#C" line
  *       (bicm_bench's control, the same shuffles).
+ *       MITER_PHASE2=1 adds the modem loop with other tone metrics (phase 2,
+ *       metric_write): lm25 / lm50 the steady (Rician, K infinite) metric
+ *       at 25 / 50 iterations; ad25 a Rician metric with K estimated per
+ *       read from the strongest bins normalised by the local tone SNR, ag25
+ *       the same with K from the read's global moments; and a "#K" line per
+ *       trial with the two estimates (ad25's, ag25's).  MITER_PHASE2=2 adds
+ *       sw25 and sg25, the steady or the Rayleigh metric by those two
+ *       estimates (K > 1); MITER_PHASE2=3 runs lm25 and ag25 only.  Built
+ *       with docs/mfsk-iterative-results/phase2_k_metric.diff applied (the
+ *       K metric in the modem, not adopted), it adds ia25, ag25's metric
+ *       as the modem computes it (float), and st+ia25.R3, the modem with
+ *       the switch on and that metric; e2e's receiver with the loop on then
+ *       uses that metric too.
  *
  *   mfsk_iter_bench e2e CHAN X TRIALS SEED OUT.tsv
  *       End to end, not force-failed: each burst to two fresh receivers fed
@@ -295,8 +309,10 @@ typedef struct { int status; double cpu; long its; int cap; } out_t;
 /* A family of schedules: R1..R3 of one loop, or the stock decode, or the
  * modem with the switch on (stock, then the Rayleigh loop, read by read). */
 enum { F_STOCK, F_REF, F_IT, F_STIT };
-/* the modem loop's metric: the modem's own (Rayleigh) */
-enum { M_RAYLEIGH };
+/* the modem loop's metric: the modem's own (Rayleigh), or for phase 2 the
+ * steady (Rician, K infinite) one, one with K estimated per read, or a switch
+ * between the two by that estimate (mfsk_iter_bench.c, metric_*) */
+enum { M_RAYLEIGH, M_STEADY, M_ADAPT, M_SWITCH, M_ADAPT_G, M_SWITCH_G, M_MODEM_K };
 typedef struct { const char *name; int kind, keep, metric, iters, base; } fam_t;
 #define MAXS 40
 static fam_t fams[16];
@@ -312,9 +328,13 @@ static void add_fam(const char *name, int kind, int keep, int metric, int iters)
     else for (int R = 1; R <= 3; R++) snprintf(snames[ns++], 24, "%s.R%d", name, R);
 }
 
+static int g_phase2;
+
 static void setup_schedules(void)
 {
     const char *ref = getenv("MITER_REF");
+    const char *p2 = getenv("MITER_PHASE2");
+    g_phase2 = p2 && p2[0] >= '1' && p2[0] <= '3';
     nfam = ns = 0;
     add_fam("ms50k.R1", F_STOCK, 0, 0, 50);
     if (!ref || ref[0] != '0') {
@@ -323,6 +343,23 @@ static void setup_schedules(void)
     }
     add_fam("it25", F_IT, 0, M_RAYLEIGH, MFSK_ITER_ITERS);
     add_fam("st+it25.R3", F_STIT, 0, M_RAYLEIGH, MFSK_ITER_ITERS);
+    if (g_phase2) {
+        add_fam("lm25", F_IT, 0, M_STEADY, 25);
+        if (p2[0] != '3') {   /* 3: only the steady and the global-K metric */
+            add_fam("lm50", F_IT, 0, M_STEADY, 50);
+            add_fam("ad25", F_IT, 0, M_ADAPT, 25);
+        }
+        add_fam("ag25", F_IT, 0, M_ADAPT_G, 25);
+#ifdef MFSK_ITER_RICIAN_K
+        /* with docs/mfsk-iterative-results/phase2_k_metric.diff applied */
+        add_fam("ia25", F_IT, 0, M_MODEM_K, 25);
+        add_fam("st+ia25.R3", F_STIT, 0, M_MODEM_K, MFSK_ITER_ITERS);
+#endif
+        if (p2[0] == '2') {   /* the two-way switches, too (exploration) */
+            add_fam("sw25", F_IT, 0, M_SWITCH, 25);
+            add_fam("sg25", F_IT, 0, M_SWITCH_G, 25);
+        }
+    }
 }
 
 /* the bench's loop on one read: pass round (0 none), correct, cpu per round */
@@ -363,12 +400,18 @@ static int it_check(void *user, const int *info)
     if (pass) k->correct = !memcmp(bytes, k->truth, (size_t)FB);
     return pass;
 }
-static mfsk_iter_t *g_it;
+static mfsk_iter_t *g_it, *g_itk;
+static void metric_write(const mfsk_cplx *rb, int metric, float *mu);
 
 static int it_loop(const cap_t *c, int metric, int iters, int rounds, chk_t *k)
 {
-    (void)metric;
-    return mfsk_iter_decode(g_it, c->rb, NULL, rounds, iters, it_check, k, NULL);
+    if (metric == M_RAYLEIGH)
+        return mfsk_iter_decode(g_it, c->rb, NULL, rounds, iters, it_check, k, NULL);
+    if (metric == M_MODEM_K)
+        return g_itk ? mfsk_iter_decode(g_itk, c->rb, NULL, rounds, iters, it_check, k, NULL) : 0;
+    mfsk_iter_prepare(g_it, c->rb);
+    metric_write(c->rb, metric, mfsk_iter_metrics(g_it));
+    return mfsk_iter_run(g_it, NULL, rounds, iters, it_check, k, NULL);
 }
 
 /* Every schedule on the reads in order (lazily: a family runs on a read only
@@ -439,6 +482,101 @@ static void eval_frame(cap_t *cs, int nc, const uint8_t *truth, out_t *out)
     }
 }
 
+/* ------------------------------------------- phase 2: other tone metrics */
+
+/* log I0(x), the bench's polynomial (Abramowitz and Stegun 9.8.1-2) */
+static double log_i0(double x)
+{
+    if (x < 3.75) {
+        double t = x / 3.75;
+        t *= t;
+        return log(1.0 + t * (3.5156229 + t * (3.0899424 + t * (1.2067492 + t * (0.2659732 + t * (0.0360768 + t * 0.0045813))))));
+    }
+    double t = 3.75 / x;
+    return x - 0.5 * log(x) +
+           log(0.39894228 + t * (0.01328592 + t * (0.00225319 + t * (-0.00157565 + t * (0.00916281 + t * (-0.02057706 + t * (0.02635537 + t * (-0.01647633 + t * 0.00392377))))))));
+}
+
+static double g_last_k; /* the last read's K estimate (adaptive metrics) */
+
+/* Tone metrics of a read under a Rician tone of mean SNR g and K-factor K
+ * (the LOS power over the diffuse): the log-likelihood ratio of "this bin
+ * carries the tone", e the bin's energy over N0, s2 = g K/(K+1) the LOS
+ * power and v = 1 + g/(K+1) the diffuse power plus the noise:
+ *     e (1 - 1/v) + log I0(2 sqrt(e s2) / v)
+ * (constant terms dropped).  K = 0 is the Rayleigh metric e g/(1+g), K
+ * infinite the steady one log I0(2 sqrt(g e)) (the bench's lm).  g as the
+ * modem estimates it (mean over +-8 symbols of the strongest bin over N0,
+ * less 1, floored at 0.3).
+ *
+ * K per read, by the method of moments on the strongest bin's energy over
+ * N0, each symbol's normalised by its own 1 + g so that the slow change of
+ * g the window follows does not count as fading: for a Rician tone the
+ * energy has mean 1 + g and variance (1 + d)(1 + 2g - d), d = g/(K+1) the
+ * diffuse power, so from the variance v (in units of (1 + g)^2, times the
+ * read's mean (1 + g)^2) d = (1 + g) - sqrt((1 + g)^2 - v) - 1, clamped to
+ * [0, g].  The strongest bin is not always the tone sent (in a fade it is a
+ * noise peak): this cuts the low tail and reads a fading channel a little
+ * steadier than it is. */
+static void metric_write(const mfsk_cplx *rb, int metric, float *mu)
+{
+    static double E[MAXNPAY][32], R[MAXNPAY], G[MAXNPAY];
+    for (int s = 0; s < NPAY; s++) {
+        double Er[32], sum = 0.0, emax = 0.0;
+        int n = 0;
+        for (int mm = 0; mm < MM; mm++) {
+            mfsk_cplx v = rb[s * NCAR + stream_off + mm];
+            double e = v.re * v.re + v.im * v.im;
+            if (!isfinite(e)) { Er[mm] = 0.0; continue; }
+            Er[mm] = e; sum += e; n++;
+            if (e > emax) emax = e;
+        }
+        double nv = n > 1 ? (sum - emax) / (n - 1) : 1e-30;
+        if (nv < 1e-30) nv = 1e-30;
+        int hop = (s * gm.tone_hop_step) % MM;
+        for (int mm = 0; mm < MM; mm++) E[s][mm] = Er[(mm + hop) % MM] / nv;
+        R[s] = emax / nv - 1.0;
+    }
+    double zs = 0.0, zz = 0.0, gs = 0.0, es = 0.0, ee = 0.0;
+    for (int s = 0; s < NPAY; s++) {
+        double a = 0.0;
+        int n = 0;
+        for (int q = s - MFSK_ITER_GWIN; q <= s + MFSK_ITER_GWIN; q++)
+            if (q >= 0 && q < NPAY) { a += R[q]; n++; }
+        a /= n;
+        G[s] = a < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : a;
+        double z = (R[s] + 1.0) / (1.0 + G[s]);
+        zs += z; zz += z * z; gs += G[s];
+        es += R[s] + 1.0; ee += (R[s] + 1.0) * (R[s] + 1.0);
+    }
+    double gbar = gs / NPAY, mz = zs / NPAY, vz = zz / NPAY - mz * mz;
+    if (metric == M_ADAPT_G || metric == M_SWITCH_G) {
+        /* the global moments: the read's slow fading counts too */
+        double me = es / NPAY, ve = ee / NPAY - me * me;
+        gbar = me - 1.0 < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : me - 1.0;
+        mz = 1.0;
+        vz = ve / (me * me);
+        metric = metric == M_ADAPT_G ? M_ADAPT : M_SWITCH;
+    }
+    double kf = 1e9;
+    if (metric == M_ADAPT || metric == M_SWITCH) {
+        double m = 1.0 + gbar, v = vz * m * m, disc = m * m - v;
+        double d = disc <= 0.0 ? gbar : m - sqrt(disc) - 1.0;
+        if (d < 0.0) d = 0.0;
+        if (d > gbar) d = gbar;
+        kf = d > 1e-9 ? (gbar - d) / d : 1e9;
+    }
+    g_last_k = kf;
+    if (metric == M_SWITCH) kf = kf > 1.0 ? 1e9 : 0.0;
+    for (int s = 0; s < NPAY; s++) {
+        double g = G[s], s2 = kf >= 1e9 ? g : g * kf / (kf + 1.0), v = kf >= 1e9 ? 1.0 : 1.0 + g / (kf + 1.0);
+        for (int mm = 0; mm < MM; mm++) {
+            double e = E[s][mm];
+            mu[s * MM + mm] = (float)(e * (1.0 - 1.0 / v) + (s2 > 0.0 ? log_i0(2.0 * sqrt(e * s2) / v) : 0.0));
+        }
+    }
+}
+
 /* -------------------------------------------------------------- bursts */
 
 static void setup(void)
@@ -460,6 +598,13 @@ static void setup(void)
     build_graph();
     g_it = mfsk_iter_new(&gm, C, ilv, NN, NPAY);
     if (!g_it) { fprintf(stderr, "mfsk_iter_new failed\n"); exit(2); }
+#ifdef MFSK_ITER_RICIAN_K
+    /* the patch makes the K metric the default: it25 stays Rayleigh */
+    mfsk_iter_set_metric(g_it, MFSK_ITER_RAYLEIGH);
+    g_itk = mfsk_iter_new(&gm, C, ilv, NN, NPAY);
+    if (!g_itk) { fprintf(stderr, "mfsk_iter_new failed\n"); exit(2); }
+    mfsk_iter_set_metric(g_itk, MFSK_ITER_RICIAN_K);
+#endif
     setup_schedules();
 }
 
@@ -617,6 +762,15 @@ static int run_reads(const char *chan_name, double x, int trials, unsigned long 
         for (int s = 0; s < ns; s++) fprintf(fo, "\t%d:%.0f:%ld:%d:-1", out[s].status, out[s].cpu * 1e6, out[s].its, out[s].cap);
 
         fprintf(fo, "\n");
+        if (g_phase2) {
+            /* the K the adaptive metrics find on the burst's first read of it */
+            static float mu[MAXNPAY * 32];
+            const mfsk_cplx *rb = caps[first_reach >= 0 ? first_reach : 0].rb;
+            metric_write(rb, M_ADAPT, mu);
+            double kl = g_last_k;
+            metric_write(rb, M_ADAPT_G, mu);
+            fprintf(fo, "#K\t%d\t%.4g\t%.4g\n", tr, kl, g_last_k);
+        }
         if (nreach && ctrl_every > 0 && n_reach % ctrl_every == 0) {
             int bc = 0;
             for (int c = 1; c < ncap; c++) if (caps[c].ber < caps[bc].ber) bc = c;

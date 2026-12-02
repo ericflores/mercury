@@ -1,8 +1,8 @@
 /* Does BP stop by itself on H_256_768_22 when 128 data bits are shortened
+ * (set to 1, LLR -100) as in DATAC16?  Compare with the full code.
  * Build: gcc -O2 -std=gnu11 -Imodem/freedv -o short_stop short_stop.c modem/freedv/libfreedvdata.a -lm
  * Run: ./short_stop 0.8; ./short_stop 0.6 (BPSK noise sigma); 2026-12-02 results
- * in docs/OSD-KNOWN-BITS-FINDINGS.md.
- * (set to 1, LLR -100) as in DATAC16?  Compare with the full code. */
+ * in docs/OSD-KNOWN-BITS-FINDINGS.md. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

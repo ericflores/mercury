@@ -1,0 +1,37 @@
+diff --git a/modem/modem_mfsk.c b/modem/modem_mfsk.c
+index 978a3bc6..6aa1dd21 100644
+--- a/modem/modem_mfsk.c
++++ b/modem/modem_mfsk.c
+@@ -330,6 +330,7 @@ static void *mfsk_be_open(int mode)
+      * detector reaching its own noise floor, not the code.  Not worth 4x the
+      * airtime per byte, so the fringe rung stays at rate 1/2. */
+     h->code  = &mfsk_ldpc_8_16;          /* rate 1/2: 100-byte frame */
++    { const char *bc = getenv("BICM_CODE"); if (bc && atoi(bc) == 1) h->code = &mfsk_ldpc_1_16; } /* BICM scratch */
+     h->Nofdm = ofdm_frame_nofdm(&h->o);
+     /* The 500 Hz geometry's receiver at 2 kHz.  Its tones span 500 Hz and its
+      * filter passes 400 Hz either side of the carrier (below), so a quarter
+@@ -927,6 +928,12 @@ static int mfsk_frame_crc_ok(mfsk_modem_t *h, const int *bits, uint8_t *bytes_ou
+ /* Demod and decode the payload as rd reads it, the dial offset refined about
+  * acquisition's.  Leaves the LLRs in llr_di and what it did in dm_*; returns
+  * whether the frame passed its CRC (bytes_out filled). */
++/* BICM scratch: hand every payload read (its depadded bins) to a bench tool,
++ * with the stock decode's verdict; optionally report every read as failed so
++ * the receiver makes every read it would make for a frame that fails. */
++void (*bicm_hook)(const mfsk_cplx *rb, int npay, int ncar, const float *llr_di, int n, int pass,
++                  long key, double rate, double hb) = NULL;   /* BICM scratch */
++int bicm_force_fail = 0;                                      /* BICM scratch */
+ static int mfsk_decode_at(mfsk_modem_t *h, long key, const mfsk_read_t *rd, uint8_t *bytes_out)
+ {
+     double rate = rd->rate;
+@@ -980,7 +987,10 @@ static int mfsk_decode_at(mfsk_modem_t *h, long key, const mfsk_read_t *rd, uint
+      * can still carry the right info bits. */
+     int out_bits[MFSK_LDPC_MAXK];   /* not static: decoders run side by side */
+     (void)mfsk_ldpc_decode_ws(h->ldpc, h->code, h->llr_di, out_bits, 50);
+-    return mfsk_frame_crc_ok(h, out_bits, bytes_out);
++    int bicm_pass = mfsk_frame_crc_ok(h, out_bits, bytes_out);   /* BICM scratch */
++    if (bicm_hook)                                               /* BICM scratch */
++        bicm_hook(h->rb, h->NPAY, MFSK_NCAR, h->llr_di, h->code->N, bicm_pass, key, rate, hb); /* BICM scratch */
++    return bicm_force_fail ? 0 : bicm_pass;                      /* BICM scratch */
+ }
+ 
+ /* A burst with a gap (MFSK_SLIP_MIN): its payload read from the preamble's

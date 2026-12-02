@@ -194,6 +194,14 @@ pattern_probe: pattern_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/fr
 mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
+# The MFSK demodulator-decoder loop (MERCURY_MFSK_ITERATIVE) against the bench
+# measurement it implements, end to end, and on noise
+# (docs/MFSK-ITERATIVE-FINDINGS.md).  Built on demand:
+# `make -C utils mfsk_iter_bench`.
+mfsk_iter_bench: mfsk_iter_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
+                 ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
 # One MFSK burst through a channel tool by file (utils/mfsk_channel_sweep.sh).
 mfsk_burst_file: mfsk_burst_file.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm

@@ -214,6 +214,7 @@ void freedv_close(struct freedv *freedv) {
   FREE(freedv->tx_payload_bits);
   FREE(freedv->rx_payload_bits);
   FREE(freedv->harq_llr);
+  FREE(freedv->kb_llr);
   FREE(freedv->rx_syms_alt);
   FREE(freedv->rx_amps_alt);
   FREE(freedv->rx_syms_cp);

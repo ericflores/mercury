@@ -825,6 +825,8 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
   int rx_status = 0;
   float EsNo = pow(10.0, ofdm->EsNodB / 10);
   f->sync = 0;
+  /* What freedv_failed_available() reports is this call's packet only */
+  if (f->kb_enable) f->kb_valid = 0;
 
   /* looking for OFDM modem sync */
   if (ofdm->sync_state == search) {
@@ -1187,6 +1189,14 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
         f->rx_last_npc = ldpc->NumberParityBits;
         f->rx_last_iter = iter;
         f->rx_last_ok = crc_ok;
+        /* Known bits: keep the stock path's channel soft bits of a packet
+         * every attempt failed, for freedv_redecode_known(). */
+        if (f->kb_enable && !crc_ok && f->kb_llr != NULL &&
+            Npayloadbitsperpacket <= f->ofdm_bitsperpacket) {
+          memcpy(f->kb_llr, llr_raw, sizeof(float) * Npayloadbitsperpacket);
+          f->kb_nbits = Npayloadbitsperpacket;
+          f->kb_valid = 1;
+        }
         // we need a valid CRC to declare a data packet valid
         f->rx_crc_seeded = crc_class == 2;
         if (crc_ok)
@@ -1323,4 +1333,90 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
   }
 
   return rx_status;
+}
+
+/* Known bits (docs/improvements/05 and 38). */
+void freedv_set_known_bits(struct freedv *f, int on) {
+  if (f == NULL || f->ofdm == NULL || f->ldpc == NULL) return;
+  if (on && f->kb_llr == NULL) {
+    f->kb_llr = (float *)CALLOC((size_t)f->ofdm_bitsperpacket, sizeof(float));
+    if (f->kb_llr == NULL) on = 0;
+  }
+  f->kb_enable = on ? 1 : 0;
+  f->kb_valid = 0;
+}
+
+int freedv_get_known_bits(struct freedv *f) {
+  return f != NULL ? f->kb_enable : 0;
+}
+
+int freedv_failed_available(struct freedv *f) {
+  return f != NULL && f->kb_enable && f->kb_valid;
+}
+
+int freedv_get_failed_llrs(struct freedv *f, float *llr, int max) {
+  if (!freedv_failed_available(f) || llr == NULL || max < f->kb_nbits) return 0;
+  memcpy(llr, f->kb_llr, sizeof(float) * (size_t)f->kb_nbits);
+  return f->kb_nbits;
+}
+
+/* The magnitude a known bit is pinned at: the one the code's own unused data
+ * bits are pinned at (interldpc.c).  The measurement this feature rests on
+ * pinned at it too (docs/OSD-KNOWN-BITS-FINDINGS.md, Part B). */
+#define KB_PIN_LLR 100.0f
+
+/* Does the CRC16 of these unpacked data bits (payload, then the CRC) say
+ * class cls under f's seed, a class f accepts? */
+static int kb_crc_is(struct freedv *f, unsigned char *bits, int nbits, int cls) {
+  int nbytes = nbits / 8;
+  uint8_t packed[nbytes];
+  freedv_pack(packed, bits, nbits);
+  uint16_t sent = (uint16_t)(packed[nbytes - 2] << 8 | packed[nbytes - 1]);
+  uint16_t calc = freedv_crc16_unpacked(bits, nbits - 16);
+  if (cls == 2) return f->crc_seed && (uint16_t)(calc ^ f->crc_seed) == sent;
+  if (cls == 1) return (!f->crc_seed || f->crc_accept_plain) && calc == sent;
+  return 0;
+}
+
+int freedv_redecode_known(struct freedv *f, const uint8_t *known,
+                          const uint8_t *mask, int nbytes, int crc_class,
+                          uint8_t *out) {
+  if (!freedv_failed_available(f) || known == NULL || mask == NULL || out == NULL)
+    return 0;
+  struct LDPC *ldpc = f->ldpc;
+  int ndata = ldpc->data_bits_per_frame;
+  if ((ldpc->protection_mode != LDPC_PROT_2020 &&
+       ldpc->protection_mode != LDPC_PROT_EQUAL) ||
+      f->kb_nbits != ldpc->coded_bits_per_frame || nbytes <= 0 ||
+      nbytes * 8 > ndata || (ndata % 8) != 0 ||
+      (crc_class != 1 && crc_class != 2))
+    return 0;
+
+  float llr[f->kb_nbits];
+  memcpy(llr, f->kb_llr, sizeof(float) * (size_t)f->kb_nbits);
+  int npinned = 0;
+  for (int i = 0; i < nbytes * 8; i++) {
+    int sh = 7 - (i % 8);
+    if (!((mask[i / 8] >> sh) & 1)) continue;
+    /* positive means 0 (tests/modem/test_known_bits.c pins this down) */
+    llr[i] = ((known[i / 8] >> sh) & 1) ? -KB_PIN_LLR : KB_PIN_LLR;
+    npinned++;
+  }
+  if (npinned == 0) return 0; /* that is the decode that failed */
+
+  int cwlen = ldpc->CodeLength > f->kb_nbits ? ldpc->CodeLength : f->kb_nbits;
+  uint8_t cw[cwlen];
+  int pcc = 0, iter = 0;
+  ldpc_decode_frame(ldpc, &pcc, &iter, cw, llr);
+  /* Converged: the hard decisions are a codeword.  A decode that has not
+   * converged still hands back a word with its 2^-16 chance at the CRC. */
+  if (!ldpc_codeword_ok(ldpc, cw)) return 0;
+  for (int i = 0; i < nbytes * 8; i++) {
+    int sh = 7 - (i % 8);
+    if (((mask[i / 8] >> sh) & 1) && cw[i] != ((known[i / 8] >> sh) & 1))
+      return 0;
+  }
+  if (!kb_crc_is(f, cw, ndata, crc_class)) return 0;
+  freedv_pack(out, cw, ndata);
+  return crc_class;
 }

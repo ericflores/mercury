@@ -265,6 +265,18 @@ struct freedv {
   int harq_valid;
   int harq_ncopies; /* number of copies summed into harq_llr (for LLR averaging) */
 
+  /* Known bits (docs/improvements/05 and 38): with kb_enable on, the
+   * de-interleaved channel soft bits of a packet that failed every decode
+   * attempt are kept in kb_llr (kb_nbits of them), and kb_valid says that
+   * the last call to the receive function completed such a packet, so that a
+   * caller who knows some of its payload bits can decode it again with them
+   * pinned (freedv_redecode_known).  Off (the default): nothing is allocated,
+   * kept or changed. */
+  int kb_enable;
+  int kb_valid;
+  int kb_nbits;
+  float *kb_llr;
+
   /* Data-frame CRC16 seed (Mercury): a sender XORs its CRC with the seed, so
    * frames of another session -- or of none -- fail the check.  0 = plain CRC.
    * With a seed, crc_accept_plain also admits plain frames (the control

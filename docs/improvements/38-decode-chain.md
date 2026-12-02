@@ -102,3 +102,14 @@ Making failed decodes cheaper: each round runs the decoder again, so a frame
 that fails everything costs more than today. Decoder speed is separate work
 (layered schedule, fixed point, stopping rules). The acquisition limit,
 which the measurement showed dominates at the cliff, is proposals 03 and 21.
+
+## Status
+
+The OSD stage of the chain is built for DATAC16 control frames behind
+`[audio] rx_osd` / `MERCURY_OSD=1` (off by default, read once at open per
+instance): `modem/freedv/ldpc_bp_resume.{c,h}` (sum-product in instalments,
+posteriors summed over the iterations, bit-identical to the stock decoder),
+`modem/freedv/decode_chain.{c,h}` (pins, capped BP, OSD, the CRC passed in as
+a function) and the call sites in `freedv_700.c`, `modem_freedv.c` and
+`modem.c`. Measurements in `docs/OSD-CHAIN-FINDINGS.md`. The MFSK loop is
+`docs/MFSK-ITERATIVE-FINDINGS.md`.

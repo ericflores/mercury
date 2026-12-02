@@ -729,6 +729,12 @@ static _Atomic bool g_crc_seed_active = false;
  * leaf: taken with a codec instance's lock held, never the other way round,
  * and nothing else is taken under it. */
 static bool            g_kb_on = false;
+/* The decode chain (docs/OSD-CHAIN-FINDINGS.md): the switch (audio:rx_osd,
+ * MERCURY_OSD=1), read once in init_modem like g_kb_on and never written
+ * after.  The control decoder's instances run the chain themselves
+ * (modem_freedv.c); this only says that a failed control packet is worth
+ * asking them about even when no known-bits hypothesis is held. */
+static bool            g_osd_on = false;
 static pthread_mutex_t g_kb_lock = PTHREAD_MUTEX_INITIALIZER;
 static arq_kb_set_t    g_kb_set;
 /* Bumped (under g_kb_lock) with every set published, so that the floor's
@@ -752,7 +758,7 @@ static void modem_kb_publish(const arq_kb_set_t *set)
  * (0: none recovered) and, through hit, the hypothesis that recovered it.
  * Caller holds the instance's lock. */
 static size_t known_bits_try(const modem_backend_t *be, void *ctx, uint8_t *out, size_t cap,
-                             arq_kb_hyp_t *hit)
+                             arq_kb_hyp_t *hit, int *osd_class)
 {
     arq_kb_set_t set;
     pthread_mutex_lock(&g_kb_lock);
@@ -769,6 +775,14 @@ static size_t known_bits_try(const modem_backend_t *be, void *ctx, uint8_t *out,
             *hit = set.h[i];
             return (size_t)n;
         }
+    }
+    /* The decode chain with nothing known but the code's own unused bits: a
+     * frame no hypothesis matched, or none was held. */
+    if (g_osd_on && be->kb_osd)
+    {
+        int n = be->kb_osd(ctx, out, osd_class);
+        if (n > 0 && (size_t)n <= cap)
+            return (size_t)n;
     }
     return 0;
 }
@@ -1398,6 +1412,9 @@ try_shm_connect2:
     /* Known bits: the switch, once, before any decoder runs; with it off the
      * ARQ is never asked for its predictions and computes none. */
     g_kb_on = modem_freedv_known_bits() != 0;
+    g_osd_on = modem_freedv_osd() != 0;
+    if (g_osd_on)
+        HLOGI("modem", "decode chain on: a control frame that fails goes through a capped sum-product and OSD");
     if (g_kb_on)
     {
         arq_modem_set_known_bits_fn(modem_kb_publish);
@@ -3093,9 +3110,10 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
          * frames it expects; a frame recovered so goes on exactly as one
          * decoded the first time. */
         arq_kb_hyp_t kb_hit = {0};
-        if (nbytes_out == 0 && g_kb_on && !monitor && state->mode == ARQ_CONTROL_MODE &&
+        int osd_class = 0;
+        if (nbytes_out == 0 && (g_kb_on || g_osd_on) && !monitor && state->mode == ARQ_CONTROL_MODE &&
             be->kb_failed && be->kb_redecode && be->kb_failed(ctx))
-            nbytes_out = known_bits_try(be, ctx, state->bytes_out, state->bytes_cap, &kb_hit);
+            nbytes_out = known_bits_try(be, ctx, state->bytes_out, state->bytes_cap, &kb_hit, &osd_class);
         /* A frame the MFSK loop delivered says so, as the OFDM receiver's
          * optional attempts do (modem_freedv.c): the stock decode stays
          * silent, so with the loop off the log is what it was. */
@@ -3125,10 +3143,10 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
         rx_status = be->get_rx_status(ctx);
         be->get_stats(ctx, &sync, &snr_est);
         bool seeded = nbytes_out > 0 && be->rx_crc_seeded && be->rx_crc_seeded(ctx);
-        if (kb_hit.type != ARQ_KB_NONE)
+        if (kb_hit.type != ARQ_KB_NONE || osd_class)
         {
             /* the decoder's own status is the failed decode's */
-            seeded = kb_hit.crc_class == ARQ_KB_CRC_SEEDED;
+            seeded = osd_class ? osd_class == ARQ_KB_CRC_SEEDED : kb_hit.crc_class == ARQ_KB_CRC_SEEDED;
             rx_status = (rx_status & ~FREEDV_RX_BIT_ERRORS) | FREEDV_RX_BITS;
         }
         if (nbytes_out > 0 && !monitor)
@@ -3137,6 +3155,9 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
         if (kb_hit.type != ARQ_KB_NONE)
             HLOGT("modem-rx", "rx known-bits recovered %s (mode %d, %zu bytes, %d bits pinned)",
                   arq_kb_type_name(kb_hit.type), state->mode, nbytes_out, arq_kb_bits(&kb_hit));
+        if (osd_class)
+            HLOGT("modem-rx", "rx decode chain recovered a frame (mode %d, %zu bytes, CRC class %d)",
+                  state->mode, nbytes_out, osd_class);
         if (kb_floor_type)
             HLOGT("modem-rx", "rx known-bits recovered %s (mode %d, %zu bytes, %d bits pinned)",
                   arq_kb_type_name(kb_floor_type), state->mode, nbytes_out, kb_floor_bits);

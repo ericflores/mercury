@@ -68,4 +68,12 @@ void modem_freedv_set_profile_track(int on);
 void modem_freedv_set_known_bits(int on);
 int  modem_freedv_known_bits(void);
 
+/* The decode chain (capped sum-product and OSD behind the CRC) on the
+ * control mode's instances opened from now on: 0 = off (default), 1 = on.
+ * Overridden by MERCURY_OSD when that is set; modem_freedv_osd() is the
+ * resolved value, which the modem reads once at start (init_modem) and each
+ * instance once at open. */
+void modem_freedv_set_osd(int on);
+int  modem_freedv_osd(void);
+
 #endif /* MERCURY_MODEM_FREEDV_H */

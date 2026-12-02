@@ -237,6 +237,30 @@ int modem_freedv_known_bits(void)
     return g_known_bits;
 }
 
+/* The decode chain (docs/OSD-CHAIN-FINDINGS.md, proposal 38): on the control
+ * mode's instances, a packet that failed every attempt is decoded again with
+ * a capped sum-product and OSD order 2 behind the CRC: under each of the
+ * ARQ's known-bits hypotheses (when that switch is on too) and once with
+ * nothing known but the code's own unused bits.  Receiver only.  OFF unless
+ * asked for: audio:rx_osd in the ini (modem_freedv_set_osd(), before the
+ * instances are opened) or MERCURY_OSD=1, which wins when set (any other
+ * value switches it off).  Read once at open, never in the decode path.  Not
+ * part of MERCURY_RX_ALL until measured in sessions. */
+static int g_osd = 0;
+
+void modem_freedv_set_osd(int on)
+{
+    g_osd = on ? 1 : 0;
+}
+
+int modem_freedv_osd(void)
+{
+    const char *e = getenv("MERCURY_OSD");
+    if (e && *e)
+        return e[0] == '1';
+    return g_osd;
+}
+
 /* Channel telemetry (docs/improvements/10, first part): one "chanstats:"
  * line in the timing log for every OFDM packet the receiver finishes,
  * decoded or not.  It changes nothing in what is decoded.  OFF unless asked
@@ -298,6 +322,8 @@ static void *fdv_open(int mode)
         freedv_set_decision_directed(f, decision_directed_setting());
         if (mode == ARQ_CONTROL_MODE && modem_freedv_known_bits())
             freedv_set_known_bits(f, 1);
+        if (mode == ARQ_CONTROL_MODE && modem_freedv_osd())
+            freedv_set_osd(f, 1);
         g_chanstats_on = chanstats_setting();
         freedv_set_noise_stats(f, g_chanstats_on);
     }
@@ -427,6 +453,16 @@ static int  fdv_kb_redecode(void *ctx, const uint8_t *known, const uint8_t *mask
     return freedv_get_bits_per_modem_frame(FDV(ctx)) / 8;
 }
 
+static int  fdv_kb_osd(void *ctx, uint8_t *bytes_out, int *crc_class)
+{
+    int cls = freedv_redecode_osd(FDV(ctx), bytes_out);
+    if (!cls)
+        return 0;
+    if (crc_class)
+        *crc_class = cls;
+    return freedv_get_bits_per_modem_frame(FDV(ctx)) / 8;
+}
+
 const modem_backend_t modem_backend_freedv = {
     .name             = "freedv",
     .open             = fdv_open,
@@ -455,4 +491,5 @@ const modem_backend_t modem_backend_freedv = {
     .get_freq_offset  = fdv_get_freq_offset,
     .kb_failed        = fdv_kb_failed,
     .kb_redecode      = fdv_kb_redecode,
+    .kb_osd           = fdv_kb_osd,
 };

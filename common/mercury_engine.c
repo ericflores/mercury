@@ -211,6 +211,7 @@ int mercury_engine_init(const mercury_config *cfg,
     modem_freedv_set_ldpc_fast(cfg->rx_ldpc_fast ? 1 : 0);
     modem_freedv_set_decision_directed(cfg->rx_decision_directed ? 1 : 0);
     modem_freedv_set_known_bits(cfg->rx_known_bits ? 1 : 0);
+    modem_freedv_set_osd(cfg->rx_osd ? 1 : 0);
     modem_freedv_set_chanstats(cfg->chanstats ? 1 : 0);
     modem_freedv_set_rx_all(cfg->rx_improvements ? 1 : 0);
     /* The MFSK loop is one of the trial switch's features too.  modem_mfsk.c

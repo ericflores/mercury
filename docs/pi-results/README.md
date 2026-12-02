@@ -22,3 +22,11 @@ Zero 2 W (Cortex-A53, 1 GHz); the owner's Pi 3 B+ has the same core.
 - Stage 2 (SIMD kernels, `utils/pi_ldpc_simd.sh`, output `~/mercury-pi-simd.txt`):
   not run yet. It runs the NEON identity test against the stock decoder on the
   Pi, then `ldpc_speed` stock / flat / neon.
+- `pi3b+-ldpc-neon-2026-12-02.txt`: proposal 39 stage 2 on ARM for the first
+  time. `test_ldpc_flat` passes on the Pi: the NEON kernel is bit-identical to
+  the stock decoder on all 7 codes, and its phi0 table equals phi0() on
+  3,002,368 inputs. A failing decode, stock -> flat -> NEON: DATAC16's code
+  26-28 -> 17-18 -> 7.9-8.1 ms (3.3-3.5x), DATAC3's 124-131 -> 74-78 -> 37-39 ms
+  (3.4x), DATAC1's 654-684 -> 230-252 -> 117-126 ms (5.4-5.6x), DATAC17's
+  2543-2614 -> 987-1052 -> 466-473 ms (5.5x). The automatic choice picks NEON.
+  1.2 GHz (soft temperature limit) at the end.

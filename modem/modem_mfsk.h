@@ -168,9 +168,11 @@ void mfsk_pattern_window_free(mfsk_pattern_window_t *w);
  *
  * modem_mfsk_set_read_tap: call fn after every payload read the instance
  * makes, with the read's soft bits (n of them, in code order: payload bits
- * first, MSB first, then the parity; positive meaning 0) and its stock
- * verdict (the CRC of the plain decode), before any hypothesis is tried.
- * fn NULL: none (the default).  It changes nothing the receiver does.
+ * first, MSB first, then the parity; positive meaning 0), its stock verdict
+ * (the CRC of the plain decode), before any hypothesis is tried, and the
+ * depadded FFT bins mfsk_demod demapped them from (nsym symbols of ncar
+ * bins, each bin its real and imaginary part).  fn NULL: none (the
+ * default).  It changes nothing the receiver does.
  *
  * modem_mfsk_kb_decode: decode llr (soft bits as a read tap gets them)
  * under the hypothesis h exactly as a failed read is decoded again, with the
@@ -179,7 +181,8 @@ void mfsk_pattern_window_free(mfsk_pattern_window_t *w);
  * the decode converged (its hard decisions are a codeword), every pinned
  * bit came out as pinned, and the CRC16 is of h's class.  r, if not NULL,
  * gets each of the three apart, for the bench's alternative rules. */
-typedef void (*modem_mfsk_read_tap_fn)(void *arg, const float *llr, int n, int pass);
+typedef void (*modem_mfsk_read_tap_fn)(void *arg, const float *llr, int n, int pass,
+                                       const double *bins, int nsym, int ncar);
 void modem_mfsk_set_read_tap(void *ctx, modem_mfsk_read_tap_fn fn, void *arg);
 typedef struct { int converged, pins_held, crc_ok; } modem_mfsk_kb_result_t;
 int  modem_mfsk_kb_decode(void *ctx, const float *llr, const modem_kb_hyp_t *h, uint8_t *bytes_out,

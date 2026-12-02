@@ -104,8 +104,11 @@ typedef struct {
     float llr[MAXREADS][NN];
 } reads_t;
 
-static void read_tap(void *arg, const float *llr, int n, int pass)
+static void read_tap(void *arg, const float *llr, int n, int pass, const double *bins, int nsym, int ncar)
 {
+    (void)bins;
+    TEST_ASSERT_EQUAL_INT(320, nsym);
+    TEST_ASSERT_EQUAL_INT(50, ncar);
     reads_t *r = arg;
     TEST_ASSERT_EQUAL_INT(NN, n);
     if (r->n >= MAXREADS) { r->over++; return; }

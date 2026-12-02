@@ -965,6 +965,8 @@ static int mfsk_frame_crc_ok(mfsk_modem_t *h, const int *bits, uint8_t *bytes_ou
  * add).  Their magnitude is DATAC16's (freedv_redecode_known), far past
  * mfsk_demod's clamp of 5. */
 #define MFSK_KB_PIN_LLR 100.0f
+/* the read tap hands the bins over as (re, im) pairs */
+_Static_assert(sizeof(mfsk_cplx) == 2 * sizeof(double), "mfsk_cplx is two doubles");
 
 static int mfsk_kb_decode(mfsk_modem_t *h, const float *llr, const modem_kb_hyp_t *hy,
                           uint8_t *bytes_out, modem_mfsk_kb_result_t *r)
@@ -1020,7 +1022,7 @@ static int mfsk_kb_read(mfsk_modem_t *h, int pass, uint8_t *bytes_out)
 {
     h->kb_hit_tag = 0;
     if (h->read_tap)
-        h->read_tap(h->read_tap_arg, h->llr_di, h->code->N, pass);
+        h->read_tap(h->read_tap_arg, h->llr_di, h->code->N, pass, (const double *)h->rb, h->NPAY, MFSK_NCAR);
     for (int i = 0; i < h->kb_n && !pass; i++)
     {
         if (!mfsk_kb_decode(h, h->llr_di, &h->kb_h[i], bytes_out, NULL))

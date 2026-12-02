@@ -78,6 +78,7 @@
 #include "datalink_arq/arq_protocol.h"
 #include "datalink_arq/carousel.h"
 #include "framer.h"
+#include "mfsk.h"
 #include "mfsk_ldpc.h"
 #include "modem_mfsk.h"
 
@@ -518,20 +519,122 @@ static int noise_only(int trials, unsigned long long seed)
 
 static const modem_backend_t *fbe = &modem_backend_mfsk;
 
+#define FL_NSYM 320
+#define FL_NCAR 50
 typedef struct {
     int n, over;
     int pass[FL_MAXREADS];
     float llr[FL_MAXREADS][FL_N];
+    double bins[FL_MAXREADS][FL_NSYM * FL_NCAR * 2];   /* KB_DEMAP=1 only */
 } fl_reads_t;
 
-static void fl_tap(void *arg, const float *llr, int n, int pass)
+static int g_demap;   /* KB_DEMAP=1: also the demapper variant (fl_demap) */
+
+static void fl_tap(void *arg, const float *llr, int n, int pass, const double *bins, int nsym, int ncar)
 {
     fl_reads_t *r = arg;
-    if (n != FL_N) { fprintf(stderr, "read of %d soft bits\n", n); exit(1); }
+    if (n != FL_N || nsym != FL_NSYM || ncar != FL_NCAR) { fprintf(stderr, "read of %d soft bits\n", n); exit(1); }
     if (r->n >= FL_MAXREADS) { r->over++; return; }
     r->pass[r->n] = pass;
     memcpy(r->llr[r->n], llr, sizeof(float) * FL_N);
+    if (g_demap) memcpy(r->bins[r->n], bins, sizeof(double) * FL_NSYM * FL_NCAR * 2);
     r->n++;
+}
+
+/* The demapper variant (KB_DEMAP=1): mfsk_demod's max-log on its own
+ * metric, with the tones whose Gray label disagrees with a pinned bit of
+ * their symbol removed before the maxima are taken, then the pins in the
+ * decoder as the receiver puts them, the modem's min-sum, the receiver's
+ * acceptance rule.  With nothing pinned it reproduces mfsk_demod (checked
+ * on every read, fl_demap_check).  r gets what the decode came to. */
+static mfsk_t fl_m;
+static int fl_ilv[FL_NSYM * 5];
+static mfsk_ldpc_ws_t *fl_ws;
+
+static void fl_demap_llr(const double *bins, const modem_kb_hyp_t *hy, float *llr_di)
+{
+    static float llr[FL_NSYM * 5];
+    int M = fl_m.M, nbit = fl_m.nBits, off = fl_m.stream_offsets[0];
+    for (int s = 0; s < FL_NSYM; s++) {
+        double Er[64], sum = 0.0, emax = 0.0, E[64];
+        int n = 0;
+        for (int mm = 0; mm < M; mm++) {
+            const double *v = &bins[2 * (s * FL_NCAR + off + mm)];
+            double e = v[0] * v[0] + v[1] * v[1];
+            if (!isfinite(e)) { Er[mm] = 0.0; continue; }
+            Er[mm] = e; sum += e; n++;
+            if (e > emax) emax = e;
+        }
+        double nv = n > 1 ? (sum - emax) / (n - 1) : 1e-30;
+        if (nv < 1e-30) nv = 1e-30;
+        double scale = 1.0 / (2.0 * nv);
+        int hop = (s * fl_m.tone_hop_step) % M;
+        for (int mm = 0; mm < M; mm++) E[mm] = Er[(mm + hop) % M];
+        int allowed[64];
+        for (int mm = 0; mm < M; mm++) {
+            int g = mm ^ (mm >> 1);
+            allowed[mm] = 1;
+            for (int k = 0; hy && k < nbit; k++) {
+                int j = fl_ilv[s * nbit + k];
+                if (j >= hy->nbytes * 8) continue;
+                int sh = 7 - (j & 7);
+                if (!((hy->mask[j >> 3] >> sh) & 1)) continue;
+                if (((g >> (nbit - 1 - k)) & 1) != ((hy->known[j >> 3] >> sh) & 1)) allowed[mm] = 0;
+            }
+        }
+        for (int k = 0; k < nbit; k++) {
+            int mask = 1 << (nbit - 1 - k);
+            double m0 = -1e30, m1 = -1e30;
+            for (int mm = 0; mm < M; mm++) {
+                if (!allowed[mm]) continue;
+                int g = mm ^ (mm >> 1);
+                if (g & mask) { if (E[mm] > m1) m1 = E[mm]; }
+                else if (E[mm] > m0) m0 = E[mm];
+            }
+            double L = (m0 - m1) * scale;
+            if (!isfinite(L)) L = 0.0;
+            else if (L > 5.0) L = 5.0;
+            else if (L < -5.0) L = -5.0;
+            llr[s * nbit + k] = (float)L;
+        }
+    }
+    for (int t = 0; t < FL_NSYM * nbit; t++)
+        if (fl_ilv[t] < FL_N) llr_di[fl_ilv[t]] = llr[t];
+}
+
+static long g_demap_mismatch;
+static void fl_demap_check(const double *bins, const float *llr_di)
+{
+    float l[FL_N];
+    fl_demap_llr(bins, NULL, l);
+    for (int i = 0; i < FL_N; i++)
+        if (l[i] != llr_di[i]) { g_demap_mismatch++; return; }
+}
+
+static int fl_demap(const double *bins, const modem_kb_hyp_t *hy, uint16_t seed, int accept_plain,
+                    uint8_t *out, modem_mfsk_kb_result_t *r)
+{
+    float l[FL_N];
+    fl_demap_llr(bins, hy, l);
+    for (int i = 0; i < hy->nbytes * 8; i++) {
+        int sh = 7 - (i & 7);
+        if ((hy->mask[i >> 3] >> sh) & 1) l[i] = ((hy->known[i >> 3] >> sh) & 1) ? -100.0f : 100.0f;
+    }
+    int bits[FL_K];
+    r->converged = mfsk_ldpc_decode_ws(fl_ws, &mfsk_ldpc_8_16, l, bits, 50);
+    r->pins_held = 1;
+    for (int i = 0; i < hy->nbytes * 8; i++) {
+        int sh = 7 - (i & 7);
+        if (((hy->mask[i >> 3] >> sh) & 1) && bits[i] != ((hy->known[i >> 3] >> sh) & 1)) r->pins_held = 0;
+    }
+    for (int by = 0; by < FL_FB; by++) {
+        uint8_t v = 0;
+        for (int b = 0; b < 8; b++) v = (uint8_t)(v << 1 | (bits[by * 8 + b] & 1));
+        out[by] = v;
+    }
+    uint16_t crc = freedv_gen_crc16(out, FL_NPL), got = (uint16_t)(out[FL_NPL] << 8 | out[FL_NPL + 1]);
+    r->crc_ok = hy->crc_class == 2 ? seed && (uint16_t)(crc ^ seed) == got : (!seed || accept_plain) && crc == got;
+    return r->converged && r->pins_held && r->crc_ok;
 }
 
 /* The floor frame of type ty and the state of the station that expects it
@@ -684,6 +787,10 @@ static int floor_deliver(const char *chan_name, double x, int trials, unsigned l
     long h_tried = 0, h_conv = 0;
     double t_right = 0.0, t_wrong = 0.0, snr_sum = 0.0;
     long n_t_right = 0, n_t_wrong = 0;
+    /* KB_DEMAP=1: the same decodes with the disagreeing tones removed */
+    long dm_right = 0, dm_right_unconv = 0, dm_taken_right = 0, dm_taken_other = 0, dm_burst = 0, dm_burst_wrong = 0;
+    double t_dm = 0.0;
+    long n_dm = 0;
     for (int t = 0; t < trials; t++) {
         world_t w;
         random_call(&rng, w.me);
@@ -740,7 +847,7 @@ static int floor_deliver(const char *chan_name, double x, int trials, unsigned l
         bool reached = false, any = r_off.n > 0;
         int first_rule[R_N];
         for (int q = 0; q < R_N; q++) first_rule[q] = -1;
-        int stock_at = -1, built_hyp = -1;
+        int stock_at = -1, built_hyp = -1, dm_first = -1;
         for (int k = 0; k < r_off.n; k++) {
             int e = 0;
             for (int i = 0; i < FL_N; i++) e += (r_off.llr[k][i] < 0.0f) != (cw[i] != 0);
@@ -777,6 +884,22 @@ static int floor_deliver(const char *chan_name, double x, int trials, unsigned l
                     if (right) n_rec_by[j]++;
                 }
             }
+            if (g_demap) {
+                fl_demap_check(r_off.bins[k], r_off.llr[k]);
+                for (int j = 0; j < nh; j++) {
+                    modem_mfsk_kb_result_t res;
+                    uint8_t o[FL_FB];
+                    double t0 = thread_cpu_s();
+                    int acc = fl_demap(r_off.bins[k], &hy[j], rx_seed, 1, o, &res);
+                    t_dm += thread_cpu_s() - t0;
+                    n_dm++;
+                    bool right = !wrongseed && !memcmp(o, f, FL_FB);
+                    dm_right += right;
+                    dm_right_unconv += right && !res.converged;
+                    if (acc) { if (right) dm_taken_right++; else dm_taken_other++; }
+                    if (acc && dm_first < 0) dm_first = right ? 1 : 0;
+                }
+            }
             /* the false-accept control on the same read */
             arq_kb_hyp_t hs[8];
             int nw = wrong_hyps(ty, &w, hs);
@@ -801,6 +924,8 @@ static int floor_deliver(const char *chan_name, double x, int trials, unsigned l
             if (first_rule[q] == 1 && !got_off) rule_burst[q]++;
             if (first_rule[q] == 0) rule_burst_wrong[q]++;
         }
+        if (dm_first == 1 && !got_off) dm_burst++;
+        if (dm_first == 0) dm_burst_wrong++;
         /* what the bench predicts the on receiver delivered, against what it did */
         bool pred_on = got_off || (built_hyp >= 0 && first_rule[R_BUILT] == 1);
         if (pred_on != got_on) n_predict_disagree++;
@@ -830,6 +955,12 @@ static int floor_deliver(const char *chan_name, double x, int trials, unsigned l
         printf(" | %s: takes %ld of them and %ld others; bursts it would add %ld (wrong %ld)", rule_name[q],
                rule_right[q], rule_other[q], rule_burst[q], rule_burst_wrong[q]);
     printf("\n");
+    if (g_demap)
+        printf("  demapper, tones that disagree with a pin removed: decodes that came out as the frame sent %ld "
+               "(not converged %ld); the rule built takes %ld of them and %ld others; bursts it would add %ld "
+               "(wrong %ld); %.2f ms a decode (%ld); without pins it reproduced mfsk_demod on every read but %ld\n",
+               dm_right, dm_right_unconv, dm_taken_right, dm_taken_other, dm_burst, dm_burst_wrong,
+               n_dm ? 1000.0 * t_dm / n_dm : 0.0, n_dm, g_demap_mismatch);
     fflush(stdout);
     if (ch) chanutil_close(ch);
     return 0;
@@ -899,6 +1030,10 @@ static int floor_noise(int trials, unsigned long long seed)
 int main(int argc, char **argv)
 {
     init_model();
+    g_demap = getenv("KB_DEMAP") && getenv("KB_DEMAP")[0] == '1';
+    mfsk_init(&fl_m, 32, FL_NCAR, 1);
+    mfsk_interleave_init(fl_ilv, FL_NSYM * 5);
+    fl_ws = mfsk_ldpc_ws_new();
     ldpc_codes_setup(&L, "H_256_768_22");
     set_data_bits_per_frame(&L, 128);
     if (argc >= 7 && !strcmp(argv[1], "deliver")) {

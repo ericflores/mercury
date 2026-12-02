@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #ifndef USE_ORIGINAL_PHI0
+#include "ldpc_flat.h"
 #include "phi0.h"
 #endif
 
@@ -537,6 +538,13 @@ int run_ldpc_decoder(struct LDPC *ldpc, uint8_t out_char[], float input[],
   return run_ldpc_decoder_post(ldpc, out_char, input, parityCheckCount, NULL);
 }
 
+void ldpc_flat_release(struct LDPC *ldpc) {
+  if (ldpc && ldpc->flat) {
+    ldpc_flat_free(ldpc->flat);
+    ldpc->flat = NULL;
+  }
+}
+
 /* The same, also giving the posterior soft bit of every bit of the codeword
  * (CodeLength values, in the order of input[]; positive means 0) when
  * posterior is not NULL. */
@@ -549,6 +557,18 @@ int run_ldpc_decoder_post(struct LDPC *ldpc, uint8_t out_char[], float input[],
   int i;
   struct c_node *c_nodes;
   struct v_node *v_nodes;
+
+  /* flat-array decoder (proposal 39): the same results, faster; the stock
+   * decoder below is the fallback when it declines this graph */
+  if (ldpc->fast) {
+    if (!ldpc->flat && !ldpc->flat_failed) {
+      ldpc->flat = ldpc_flat_new(ldpc);
+      if (!ldpc->flat) ldpc->flat_failed = 1;
+    }
+    if (ldpc->flat)
+      return ldpc_flat_decode(ldpc->flat, ldpc, out_char, input,
+                              parityCheckCount, posterior);
+  }
 
   /* default values */
 

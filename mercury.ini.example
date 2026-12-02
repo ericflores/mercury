@@ -279,6 +279,15 @@ rx_bandstop = false
 ; decoder.  MERCURY_RX_EARLY_STOP=1 overrides it.
 rx_early_stop = false
 
+; Decode LDPC with a flat-array version of the same sum-product decoder.  It
+; gives the same decoded bits, iteration counts and soft outputs bit for bit
+; (tested against the stock decoder on every code), so nothing a frame
+; decodes to changes; only the CPU does: 1.3-1.8x less on a desktop, 2.6-2.8x
+; less on a Raspberry Pi 3 B+ for the long codes (DATAC1, DATAC17, QAM16C2).
+; Costs a few hundred kB per receiver instance, built on the first decode.
+; true or false (default false).  MERCURY_LDPC_FAST=1 overrides it.
+rx_ldpc_fast = false
+
 ; One more decode attempt for OFDM frames that every other attempt failed
 ; (issue #20).  The receiver's channel estimate rests on 2 pilot symbols per
 ; carrier and frame; here the decoder's own belief about the 4 data symbols
@@ -325,7 +334,7 @@ rx_mfsk_iterative = false
 ; For a trial: every receiver-only improvement above on at once, at its
 ; recommended setting (rx_chanest auto, rx_cp_recycle 4, rx_profile_track,
 ; rx_noise_weight, rx_decision_directed, rx_notch, rx_bandstop, rx_blanker 8,
-; rx_early_stop, rx_mfsk_iterative).  All of them are receiver-side: the
+; rx_early_stop, rx_ldpc_fast, rx_mfsk_iterative).  All of them are receiver-side: the
 ; station works with any peer, and nothing it transmits changes.  Each key
 ; above can still switch its feature on without this one, and a feature's
 ; environment variable set to 0 switches that feature off even with this

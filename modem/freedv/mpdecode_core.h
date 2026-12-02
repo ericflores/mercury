@@ -15,6 +15,8 @@
 
 #include "comp.h"
 
+struct ldpc_flat;
+
 struct LDPC {
   char name[32];
   int max_iter;
@@ -44,7 +46,20 @@ struct LDPC {
    * 0 = run to max_iter as always (the default; the code table leaves it
    * zero).  See SumProductStall() in mpdecode_core.c for the rule. */
   int early_stop;
+
+  /* Mercury (docs/improvements/39-ldpc-speed.md): decode with the flat-array
+   * decoder of ldpc_flat.c, which gives the same results bit for bit.
+   * 0 = the stock decoder (the default; the code table leaves it zero).
+   * flat is built on the first decode with fast on and owned by this
+   * instance (freed by ldpc_flat_release()); flat_failed remembers that the
+   * graph was refused, so the stock decoder is kept without retrying. */
+  int fast;
+  struct ldpc_flat *flat;
+  int flat_failed;
 };
+
+/* Free the flat decoder an instance built (no-op when it has none). */
+void ldpc_flat_release(struct LDPC *ldpc);
 
 void encode(struct LDPC *ldpc, unsigned char ibits[], unsigned char pbits[]);
 

@@ -13,7 +13,14 @@
  *   EbN0_dB    for the converging decodes (default 2.5)
  *   reps_scale multiplies the number of decodes per code (default 1;
  *              use 0.2 for a quick look, 3 for a steadier figure)
- *   flat       time ldpc_flat_decode() instead of the stock decoder, same inputs
+ *   mode       what to time, same inputs for all of them:
+ *                stock                          run_ldpc_decoder() (default)
+ *                flat | scalar                  ldpc_flat_decode(), scalar kernel
+ *                sse2 | avx2 | avx512 | neon    ldpc_flat_decode(), that SIMD kernel
+ *                simd                           the kernel ldpc_flat_new() picks
+ *                a comma list (stock,flat,sse2,avx2,avx512) or "all": every
+ *                  one on the same inputs in turn, three rounds each, the
+ *                  fastest round counted, side by side
  *
  * The codes are those the OFDM modes open (modem/freedv/ofdm_mode.c):
  * H_128_256_5 DATAC0, H_256_512_4 DATAC13, H_256_768_22 DATAC15/DATAC16
@@ -58,6 +65,13 @@ static double now_cpu(void)
   return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec;
 }
 
+#define MAXMODE 8
+
+static const char *g_modes[MAXMODE];
+static int g_nm;
+
+static void add_mode(const char *m) { if (g_nm < MAXMODE) g_modes[g_nm++] = m; }
+
 int main(int argc, char **argv)
 {
   static const char *names[] = {"H_128_256_5",    "H_256_512_4",     "H_256_768_22",
@@ -67,59 +81,101 @@ int main(int argc, char **argv)
   double ebn0_db = argc > 1 ? atof(argv[1]) : 2.5;
   double scale = argc > 2 ? atof(argv[2]) : 1.0;
   if (scale <= 0.0) scale = 1.0;
-  int flat = argc > 3 && strcmp(argv[3], "flat") == 0;
+  char *modearg = strdup(argc > 3 ? argv[3] : "stock");
+  if (!strcmp(modearg, "all")) {
+    add_mode("stock");
+    add_mode("flat");
+    const char *v[8];
+    int nv = ldpc_flat_variants(v, 8);
+    for (int i = 1; i < nv; i++) add_mode(v[i]);
+  } else {
+    for (char *t = strtok(modearg, ","); t; t = strtok(NULL, ",")) add_mode(t);
+  }
+  if (g_nm == 0) add_mode("stock");
+  const int multi = g_nm > 1;
+  const int rounds = multi ? 3 : 1;
 
-  printf("# ldpc_speed (%s): Eb/N0 %.2f dB for the converging decodes; CPU ms per decode\n", flat ? "flat" : "stock", ebn0_db);
-  printf("%-16s %6s %6s %5s | %9s %9s | %9s %6s %8s\n", "code", "N", "M", "maxit", "fail ms",
-         "us/iter", "conv ms", "iters", "ok");
+  printf("# ldpc_speed: Eb/N0 %.2f dB for the converging decodes; CPU ms per decode, %s\n", ebn0_db,
+         multi ? "fastest of 3 rounds, same inputs" : g_modes[0]);
+  printf("%-16s %6s %6s %5s |", "code", "N", "M", "maxit");
+  for (int m = 0; m < g_nm; m++) printf(" %9s", g_modes[m]);
+  printf(" | what\n");
   for (int c = 0; c < ncodes; c++) {
     struct LDPC ldpc;
     ldpc_codes_setup(&ldpc, (char *)names[c]);
     int N = ldpc.CodeLength, M = ldpc.NumberParityBits, K = N - M;
+    int reps = (int)((N > 8000 ? 6 : N > 2000 ? 20 : 100) * scale);
+    if (reps < 2) reps = 2;
+    float *fail_in = malloc(sizeof(float) * (size_t)N * (size_t)reps);
+    float *conv_in = malloc(sizeof(float) * (size_t)N * (size_t)reps);
     float *llr = malloc(sizeof(float) * (size_t)N);
     uint8_t *out = malloc((size_t)N);
     unsigned char *ib = malloc((size_t)K), *pb = malloc((size_t)M);
-    if (!llr || !out || !ib || !pb) return 1;
-    struct ldpc_flat *fl = flat ? ldpc_flat_new(&ldpc) : NULL;
-    if (flat && !fl) return 1;
-    int reps = (int)((N > 8000 ? 6 : N > 2000 ? 20 : 100) * scale);
-    if (reps < 2) reps = 2;
-
-    /* a frame that fails: noise only, the decoder runs to max_iter */
-    int pcc = 0, itsum = 0;
-    double t0 = now_cpu();
-    for (int r = 0; r < reps; r++) {
-      for (int i = 0; i < N; i++) llr[i] = (float)(2.0 * gauss());
-      itsum += flat ? ldpc_flat_decode(fl, &ldpc, out, llr, &pcc, NULL)
-                    : run_ldpc_decoder(&ldpc, out, llr, &pcc);
-    }
-    double t_fail = (now_cpu() - t0) / reps;
-    double it_fail = (double)itsum / reps;
-
-    /* an ordinary frame: random codeword, BPSK, AWGN; LLR positive = 0 */
+    if (!fail_in || !conv_in || !llr || !out || !ib || !pb) return 1;
     double rate = (double)K / N;
     double sig = sqrt(1.0 / (2.0 * rate * pow(10.0, ebn0_db / 10.0)));
-    int ok = 0;
-    itsum = 0;
-    t0 = now_cpu();
     for (int r = 0; r < reps; r++) {
+      for (int i = 0; i < N; i++) fail_in[(size_t)r * N + i] = (float)(2.0 * gauss());
       for (int i = 0; i < K; i++) ib[i] = urand() < 0.5;
       encode(&ldpc, ib, pb);
       for (int i = 0; i < N; i++) {
         int b = i < K ? ib[i] : pb[i - K];
         double y = (b ? -1.0 : 1.0) + sig * gauss();
-        llr[i] = (float)(2.0 * y / (sig * sig));
+        conv_in[(size_t)r * N + i] = (float)(2.0 * y / (sig * sig));
       }
-      itsum += flat ? ldpc_flat_decode(fl, &ldpc, out, llr, &pcc, NULL)
-                    : run_ldpc_decoder(&ldpc, out, llr, &pcc);
-      ok += pcc == M;
     }
-    double t_conv = (now_cpu() - t0) / reps;
-
-    printf("%-16s %6d %6d %5d | %9.2f %9.1f | %9.2f %6.1f %4d/%-3d\n", names[c], N, M,
-           ldpc.max_iter, 1e3 * t_fail, 1e6 * t_fail / it_fail, 1e3 * t_conv,
-           (double)itsum / reps, ok, reps);
-    ldpc_flat_free(fl);
+    double t_fail[MAXMODE], t_conv[MAXMODE], it_fail[MAXMODE], it_conv[MAXMODE];
+    int okc[MAXMODE];
+    for (int m = 0; m < g_nm; m++) {
+      const char *mode = g_modes[m];
+      struct ldpc_flat *fl = NULL;
+      int stock = !strcmp(mode, "stock");
+      if (!stock) {
+        fl = ldpc_flat_new_variant(&ldpc, !strcmp(mode, "flat") ? "scalar" : !strcmp(mode, "simd") ? "auto" : mode);
+        if (!fl) {
+          fprintf(stderr, "ldpc_speed: no kernel '%s' here\n", mode);
+          return 1;
+        }
+      }
+      t_fail[m] = t_conv[m] = 1e30;
+      for (int rd = 0; rd < rounds; rd++) {
+        int pcc = 0, itsum = 0;
+        double t0 = now_cpu();
+        for (int r = 0; r < reps; r++) {
+          memcpy(llr, fail_in + (size_t)r * N, sizeof(float) * (size_t)N);
+          itsum += stock ? run_ldpc_decoder(&ldpc, out, llr, &pcc) : ldpc_flat_decode(fl, &ldpc, out, llr, &pcc, NULL);
+        }
+        double tf = (now_cpu() - t0) / reps;
+        if (tf < t_fail[m]) t_fail[m] = tf;
+        it_fail[m] = (double)itsum / reps;
+        int ok = 0;
+        itsum = 0;
+        t0 = now_cpu();
+        for (int r = 0; r < reps; r++) {
+          memcpy(llr, conv_in + (size_t)r * N, sizeof(float) * (size_t)N);
+          itsum += stock ? run_ldpc_decoder(&ldpc, out, llr, &pcc) : ldpc_flat_decode(fl, &ldpc, out, llr, &pcc, NULL);
+          ok += pcc == M;
+        }
+        double tc = (now_cpu() - t0) / reps;
+        if (tc < t_conv[m]) t_conv[m] = tc;
+        it_conv[m] = (double)itsum / reps;
+        okc[m] = ok;
+      }
+      ldpc_flat_free(fl);
+    }
+    printf("%-16s %6d %6d %5d |", names[c], N, M, ldpc.max_iter);
+    for (int m = 0; m < g_nm; m++) printf(" %9.2f", 1e3 * t_fail[m]);
+    printf(" | fail (noise, %d iters), ms\n", (int)(it_fail[0] + 0.5));
+    printf("%-16s %6s %6s %5s |", "", "", "", "");
+    for (int m = 0; m < g_nm; m++) printf(" %9.2f", 1e3 * t_conv[m]);
+    printf(" | converging, ms (%.1f iters, %d/%d ok)\n", it_conv[0], okc[0], reps);
+    if (multi) {
+      printf("%-16s %6s %6s %5s |", "", "", "", "");
+      for (int m = 0; m < g_nm; m++) printf(" %8.2fx", t_fail[0] / t_fail[m]);
+      printf(" | fail speed-up over %s\n", g_modes[0]);
+    }
+    free(fail_in);
+    free(conv_in);
     free(llr);
     free(out);
     free(ib);

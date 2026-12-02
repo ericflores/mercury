@@ -19,3 +19,6 @@ Zero 2 W (Cortex-A53, 1 GHz); the owner's Pi 3 B+ has the same core.
   converging decodes the same ratios. The long codes gain most on the A53,
   where the stock decoder's scattered nodes miss the cache; on x86 the gain was
   1.3-1.8x. Stage 1's acceptance (2x on the Pi for DATAC1 and DATAC17) is met.
+- Stage 2 (SIMD kernels, `utils/pi_ldpc_simd.sh`, output `~/mercury-pi-simd.txt`):
+  not run yet. It runs the NEON identity test against the stock decoder on the
+  Pi, then `ldpc_speed` stock / flat / neon.

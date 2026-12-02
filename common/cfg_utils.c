@@ -77,6 +77,7 @@ void cfg_set_defaults(mercury_config *cfg)
     cfg->rx_notch              = false;
     cfg->rx_bandstop           = false;
     cfg->rx_early_stop         = false;
+    cfg->rx_ldpc_fast          = false;
     cfg->rx_decision_directed  = false;
     cfg->rx_known_bits         = false;
     cfg->rx_mfsk_iterative     = false;
@@ -515,6 +516,8 @@ bool cfg_read(mercury_config *cfg, const char *ini_path)
     cfg->rx_bandstop = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_EARLY_STOP, cfg->rx_early_stop ? 1 : 0);
     cfg->rx_early_stop = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_LDPC_FAST, cfg->rx_ldpc_fast ? 1 : 0);
+    cfg->rx_ldpc_fast = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_IMPROVEMENTS, cfg->rx_improvements ? 1 : 0);
     cfg->rx_improvements = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_CHANSTATS, cfg->chanstats ? 1 : 0);
@@ -692,6 +695,7 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "rx_notch = %s\n", cfg->rx_notch ? "true" : "false");
     fprintf(f, "rx_bandstop = %s\n", cfg->rx_bandstop ? "true" : "false");
     fprintf(f, "rx_early_stop = %s\n", cfg->rx_early_stop ? "true" : "false");
+    fprintf(f, "rx_ldpc_fast = %s\n", cfg->rx_ldpc_fast ? "true" : "false");
     fprintf(f, "rx_decision_directed = %s\n", cfg->rx_decision_directed ? "true" : "false");
     fprintf(f, "rx_known_bits = %s\n", cfg->rx_known_bits ? "true" : "false");
     fprintf(f, "rx_mfsk_iterative = %s\n", cfg->rx_mfsk_iterative ? "true" : "false");

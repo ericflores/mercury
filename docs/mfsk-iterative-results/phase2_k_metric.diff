@@ -1,34 +1,34 @@
-diff --git a/modem/mfsk/mfsk_iter.c b/modem/mfsk/mfsk_iter.c
-index 6cfee4cc..4a05dabf 100644
---- a/modem/mfsk/mfsk_iter.c
-+++ b/modem/mfsk/mfsk_iter.c
-@@ -33,6 +33,8 @@ struct mfsk_iter
-     /* the read */
+diff --git a/modem/mfsk/mfsk_logmap.c b/modem/mfsk/mfsk_logmap.c
+index 5b8783a4..7221fbef 100644
+--- a/modem/mfsk/mfsk_logmap.c
++++ b/modem/mfsk/mfsk_logmap.c
+@@ -19,6 +19,8 @@ struct mfsk_logmap
+     unsigned char lab[MFSK_LOGMAP_MAXM]; /* a tone's bits: the Gray code of its index */
      float *mu;                /* nsym * nstreams * M: tone metrics, de-hopped */
      float *r;                 /* nsym: strongest bin / N0 - 1 */
-+    int metric;               /* MFSK_ITER_RAYLEIGH or MFSK_ITER_RICIAN_K */
++    int metric;               /* MFSK_LOGMAP_RAYLEIGH or MFSK_LOGMAP_RICIAN_K */
 +    float kfactor;            /* the last read's K estimate (RICIAN_K) */
-     /* the loop */
-     float *prior, *ls;        /* nb: slot order */
-     float *lc, *post;         /* N: code order */
-@@ -56,6 +58,7 @@ mfsk_iter_t *mfsk_iter_new(const mfsk_t *m, const mfsk_ldpc_code_t *c, const int
+ };
+ 
+ void mfsk_logmap_free(mfsk_logmap_t *w)
+@@ -35,6 +37,7 @@ mfsk_logmap_t *mfsk_logmap_new(const mfsk_t *m, int nsym)
          return NULL;
-     mfsk_iter_t *w = (mfsk_iter_t *)calloc(1, sizeof(*w));
+     mfsk_logmap_t *w = (mfsk_logmap_t *)calloc(1, sizeof(*w));
      if (!w) return NULL;
-+    w->metric = MFSK_ITER_RICIAN_K;
++    w->metric = MFSK_LOGMAP_RICIAN_K;
      w->M = m->M;
      w->nbits = m->nBits;
      w->nstreams = m->nStreams;
-@@ -119,6 +122,63 @@ mfsk_iter_t *mfsk_iter_new(const mfsk_t *m, const mfsk_ldpc_code_t *c, const int
+@@ -60,6 +63,63 @@ float *mfsk_logmap_metrics(mfsk_logmap_t *w)
  
  /* ---- the read's tone metrics ---- */
  
-+void mfsk_iter_set_metric(mfsk_iter_t *w, int metric)
++void mfsk_logmap_set_metric(mfsk_logmap_t *w, int metric)
 +{
 +    w->metric = metric;
 +}
 +
-+float mfsk_iter_kfactor(const mfsk_iter_t *w)
++float mfsk_logmap_kfactor(const mfsk_logmap_t *w)
 +{
 +    return w->kfactor;
 +}
@@ -62,7 +62,7 @@ index 6cfee4cc..4a05dabf 100644
 + * tone sent (in a fade it is a noise peak), which reads a fading channel a
 + * little steadier than it is: on CCIR Poor and NVIS most reads come out
 + * at K 0-3.  0 is Rayleigh, infinity the steady tone (most AWGN reads). */
-+static double read_kfactor(const mfsk_iter_t *w)
++static double read_kfactor(const mfsk_logmap_t *w)
 +{
 +    double es = 0.0, ee = 0.0;
 +    for (int s = 0; s < w->nsym; s++)
@@ -72,7 +72,7 @@ index 6cfee4cc..4a05dabf 100644
 +        ee += e * e;
 +    }
 +    double m = es / w->nsym, v = ee / w->nsym - m * m;
-+    double g = m - 1.0 < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : m - 1.0;
++    double g = m - 1.0 < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : m - 1.0;
 +    double mm = 1.0 + g, vv = v / (m * m) * mm * mm, disc = mm * mm - vv;
 +    double d = disc <= 0.0 ? g : mm - sqrt(disc) - 1.0;
 +    if (d < 0.0) d = 0.0;
@@ -80,31 +80,31 @@ index 6cfee4cc..4a05dabf 100644
 +    return d > 1e-9 ? (g - d) / d : INFINITY;
 +}
 +
- void mfsk_iter_prepare(mfsk_iter_t *w, const mfsk_cplx *rb)
+ void mfsk_logmap_prepare(mfsk_logmap_t *w, const mfsk_cplx *rb)
  {
      const int M = w->M, S = w->nstreams;
-@@ -163,7 +223,12 @@ void mfsk_iter_prepare(mfsk_iter_t *w, const mfsk_cplx *rb)
-     /* The tone SNR g of a symbol: the mean of r over +-MFSK_ITER_GWIN
+@@ -104,7 +164,12 @@ void mfsk_logmap_prepare(mfsk_logmap_t *w, const mfsk_cplx *rb)
+     /* The tone SNR g of a symbol: the mean of r over +-MFSK_LOGMAP_GWIN
       * symbols, a running sum.  The Rayleigh metric of a tone of energy E is
       * (E / N0) g / (1 + g): the log-likelihood ratio of "this tone carries
 -     * the signal" when its amplitude is Rayleigh with mean SNR g. */
 +     * the signal" when its amplitude is Rayleigh with mean SNR g; the
-+     * Rician one is in mfsk_iter.h. */
++     * Rician one is in mfsk_logmap.h. */
 +    double kf = 0.0;
-+    if (w->metric == MFSK_ITER_RICIAN_K)
++    if (w->metric == MFSK_LOGMAP_RICIAN_K)
 +        kf = read_kfactor(w);
 +    w->kfactor = (float)kf;
      double run = 0.0;
      int lo = 0, hi = -1;
      for (int s = 0; s < w->nsym; s++)
-@@ -174,9 +239,22 @@ void mfsk_iter_prepare(mfsk_iter_t *w, const mfsk_cplx *rb)
+@@ -115,9 +180,22 @@ void mfsk_logmap_prepare(mfsk_logmap_t *w, const mfsk_cplx *rb)
          while (lo < want_lo) run -= w->r[lo++];
          float g = (float)(run / (hi - lo + 1));
-         if (!(g >= MFSK_ITER_GMIN)) g = MFSK_ITER_GMIN;
+         if (!(g >= MFSK_LOGMAP_GMIN)) g = MFSK_LOGMAP_GMIN;
 -        float f = g / (1.0f + g);
          float *mu = &w->mu[s * S * M];
 -        for (int k = 0; k < S * M; k++) mu[k] *= f;
-+        if (w->metric == MFSK_ITER_RICIAN_K && kf > 0.0)
++        if (w->metric == MFSK_LOGMAP_RICIAN_K && kf > 0.0)
 +        {
 +            /* Rician of K-factor kf: LOS power s2, diffuse power plus the
 +             * noise v, both over N0 (see read_kfactor) */
@@ -122,79 +122,35 @@ index 6cfee4cc..4a05dabf 100644
      }
  }
  
-diff --git a/modem/mfsk/mfsk_iter.h b/modem/mfsk/mfsk_iter.h
-index 0668047d..9e74ce2b 100644
---- a/modem/mfsk/mfsk_iter.h
-+++ b/modem/mfsk/mfsk_iter.h
-@@ -6,21 +6,26 @@
-  * When that fails its CRC, this runs on the same read, the same 32-tone
-  * energies:
-  *
-- *   round r: demap every symbol with the exact log-MAP rule on the Rayleigh
-- *   likelihood, using as a prior on each bit the decoder's extrinsic output
-- *   from round r-1 (none in round 1); decode with sum-product (the exact tanh
-- *   rule); check the CRC; stop at the first pass.
-+ *   round r: demap every symbol with the exact log-MAP rule on the
-+ *   likelihood of a Rician tone whose K-factor is estimated from the read
-+ *   (K 0 is Rayleigh fading, K infinite a steady tone), using as a prior on
-+ *   each bit the decoder's extrinsic output from round r-1 (none in round
-+ *   1); decode with sum-product (the exact tanh rule); check the CRC; stop
-+ *   at the first pass.
-  *
-  * A prior on a bit is used for the other bits of its symbol, never for the
-  * bit's own output (the demapper's output is extrinsic).  A prior of
-  * +-MFSK_ITER_PIN removes the tones that disagree with it: that is how a bit
-  * known in advance (a known-bit predictor, not part of this file) is pinned.
-  *
-- * Measured (docs/MFSK-BICM-ID-FINDINGS.md, bench, 281-381 frames reaching
-- * the decoder a point): +0.90 dB at the 50 % point on CCIR Poor, +0.88 dB on
-- * the 7 ms NVIS preset, +0.36 dB on AWGN, against the stock decoder.  The
-- * loop is the gain: one round of the same demapper and decoder gives -0.10
-- * to +0.25 dB.
-+ * Measured (docs/MFSK-BICM-ID-FINDINGS.md, the bench, and
-+ * docs/MFSK-ITERATIVE-FINDINGS.md, this code; 3,000-3,600 frames reaching
-+ * the decoder a channel): with the Rayleigh metric +0.36 dB at the 50 %
-+ * point on AWGN, +0.91 dB on CCIR Poor, +0.89 dB on the 7 ms NVIS preset,
-+ * against the stock decoder; with the K estimated per read +0.53 dB on AWGN
-+ * (the steady metric's) and 0.04-0.05 dB less than Rayleigh on the two
-+ * fading channels, on seeds not used to choose it.  The loop is the gain:
-+ * one round of the same demapper and decoder gives -0.14 to +0.16 dB.
-  *
-  * Everything is float and every buffer is allocated once, by mfsk_iter_new:
-  * a decode allocates nothing.  One workspace serves one decoder; two decodes
-@@ -81,12 +86,28 @@ int mfsk_iter_decode(mfsk_iter_t *w, const mfsk_cplx *rb, const float *pin, int
-  * noise variance N0 (the mean of each stream's bins but its strongest, as
-  * mfsk_demod), the tone SNR g estimated from the read itself (the mean over
-  * +-MFSK_ITER_GWIN symbols of strongest bin / N0 - 1, floored at
-- * MFSK_ITER_GMIN), and each tone's Rayleigh log-likelihood
-- * (E / N0) g / (1 + g). */
-+ * MFSK_ITER_GMIN), and each tone's log-likelihood ratio of carrying the
-+ * signal, by the metric below. */
- #define MFSK_ITER_GWIN 8
- #define MFSK_ITER_GMIN 0.3f
- void mfsk_iter_prepare(mfsk_iter_t *w, const mfsk_cplx *rb);
+diff --git a/modem/mfsk/mfsk_logmap.h b/modem/mfsk/mfsk_logmap.h
+index d6795428..026b7be8 100644
+--- a/modem/mfsk/mfsk_logmap.h
++++ b/modem/mfsk/mfsk_logmap.h
+@@ -41,6 +41,22 @@ void mfsk_logmap_free(mfsk_logmap_t *d);
+ /* The read's tone metrics, kept in d until the next call. */
+ void mfsk_logmap_prepare(mfsk_logmap_t *d, const mfsk_cplx *rb);
  
-+/* The tone metric mfsk_iter_prepare computes.  MFSK_ITER_RICIAN_K (the
-+ * default): a Rician tone of K-factor K estimated per read from the moments
-+ * of the strongest bins (mfsk_iter.c, read_kfactor), the metric
++/* The tone metric mfsk_logmap_prepare computes.  MFSK_LOGMAP_RICIAN_K (the
++ * default with this patch): a Rician tone of K-factor K estimated per read
++ * from the moments of the strongest bins (read_kfactor), the metric
 + * (E/N0)(1 - 1/v) + log I0(2 sqrt((E/N0) s2) / v), s2 = g K/(K+1) the
 + * steady power and v = 1 + g/(K+1) the fading power plus the noise; K 0 is
-+ * the Rayleigh metric below, K infinite the steady tone's
-+ * log I0(2 sqrt(g E/N0)).  MFSK_ITER_RAYLEIGH: (E/N0) g/(1+g) always.  The
-+ * fixed metrics each lose on the other kind of channel: the steady one
-+ * -0.15 to -0.22 dB on CCIR Poor and NVIS, the Rayleigh one 0.17 dB on AWGN
-+ * against the steady (docs/MFSK-ITERATIVE-FINDINGS.md, phase 2).
-+ * mfsk_iter_kfactor gives the last read's K. */
-+#define MFSK_ITER_RAYLEIGH 0
-+#define MFSK_ITER_RICIAN_K 1
-+void mfsk_iter_set_metric(mfsk_iter_t *w, int metric);
-+float mfsk_iter_kfactor(const mfsk_iter_t *w);
++ * the Rayleigh metric, K infinite the steady tone's log I0(2 sqrt(g E/N0)).
++ * MFSK_LOGMAP_RAYLEIGH: (E/N0) g/(1+g) always.  Measured and not adopted
++ * (docs/MFSK-ITERATIVE-FINDINGS.md, phase 2): +0.17 dB on AWGN against
++ * Rayleigh among reached frames, 0.04-0.05 dB lost on CCIR Poor and NVIS,
++ * 0.08 dB on CCIR Poor end to end.  mfsk_logmap_kfactor gives the last
++ * read's K. */
++#define MFSK_LOGMAP_RAYLEIGH 0
++#define MFSK_LOGMAP_RICIAN_K 1
++void mfsk_logmap_set_metric(mfsk_logmap_t *d, int metric);
++float mfsk_logmap_kfactor(const mfsk_logmap_t *d);
 +
- /* Bit LLRs of every transmitted slot (nb of them, positive favours 0) from
-  * the prepared metrics, exact log-MAP over the tones, clamped at +-30.
-  * prior (or NULL): an a priori LLR per slot, used for the other bits of its
+ /* The metrics prepare left, for a tool to write others over: nsym x
+  * streams x M floats, symbol-major, tones de-hopped, a tone's
+  * log-likelihood ratio of carrying the signal. */
 diff --git a/tests/modem/test_mfsk_iterative.c b/tests/modem/test_mfsk_iterative.c
-index 63faab58..ff3367bc 100644
+index d056bda5..3c43d4bf 100644
 --- a/tests/modem/test_mfsk_iterative.c
 +++ b/tests/modem/test_mfsk_iterative.c
 @@ -14,7 +14,9 @@
@@ -245,7 +201,7 @@ index 63faab58..ff3367bc 100644
 +    double m = 0.0, v = 0.0;
 +    for (int s = 0; s < NSYM; s++) m += (R[s] + 1.0) / NSYM;
 +    for (int s = 0; s < NSYM; s++) v += (R[s] + 1.0 - m) * (R[s] + 1.0 - m) / NSYM;
-+    double gr = m - 1.0 < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : m - 1.0;
++    double gr = m - 1.0 < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : m - 1.0;
 +    /* the variance in units of the read's (1 + g)^2 */
 +    double vv = v / (m * m) * (1.0 + gr) * (1.0 + gr), d = gr;
 +    for (double lo = 0.0, hi = gr, it = 0; it < 200; it++) {   /* bisection */
@@ -257,11 +213,11 @@ index 63faab58..ff3367bc 100644
      for (int s = 0; s < NSYM; s++) {
          double a = 0.0;
          int n = 0;
-         for (int q = s - MFSK_ITER_GWIN; q <= s + MFSK_ITER_GWIN; q++)
+         for (int q = s - MFSK_LOGMAP_GWIN; q <= s + MFSK_LOGMAP_GWIN; q++)
              if (q >= 0 && q < NSYM) { a += R[q]; n++; }
--        double g = a / n < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : a / n;
+-        double g = a / n < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : a / n;
 -        for (int k = 0; k < 32; k++) mu[s][k] = E[s][k] / N0[s] * g / (1.0 + g);
-+        double g = a / n < MFSK_ITER_GMIN ? MFSK_ITER_GMIN : a / n, K = g_direct_k;
++        double g = a / n < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : a / n, K = g_direct_k;
 +        for (int k = 0; k < 32; k++) {
 +            double e = E[s][k] / N0[s];
 +            if (!rician || K <= 0.0) { mu[s][k] = e * g / (1.0 + g); continue; }
@@ -278,7 +234,7 @@ index 63faab58..ff3367bc 100644
      geometry();
      mfsk_iter_t *w = mfsk_iter_new(&gm, code, ilv, NN, NSYM);
      TEST_ASSERT_NOT_NULL(w);
-+    mfsk_iter_set_metric(w, MFSK_ITER_RAYLEIGH);
++    mfsk_logmap_set_metric(mfsk_iter_demapper(w), MFSK_LOGMAP_RAYLEIGH);
      static mfsk_cplx rb[NSYM * NCAR];
      static double mu[NSYM][32];
      uint8_t frame[100];
@@ -286,7 +242,7 @@ index 63faab58..ff3367bc 100644
      geometry();
      mfsk_iter_t *w = mfsk_iter_new(&gm, code, ilv, NN, NSYM);
      TEST_ASSERT_NOT_NULL(w);
-+    mfsk_iter_set_metric(w, MFSK_ITER_RAYLEIGH);
++    mfsk_logmap_set_metric(mfsk_iter_demapper(w), MFSK_LOGMAP_RAYLEIGH);
      static mfsk_cplx rb[NSYM * NCAR];
      static double mu[NSYM][32];
      static float prior[NN], out[NN];
@@ -315,13 +271,13 @@ index 63faab58..ff3367bc 100644
 +        int faded = rep >= 3;
 +        make_frame(frame, info, cw);
 +        make_read(cw, faded ? 10.0 : 6.0, faded ? 8 : 0, rb);
-+        mfsk_iter_prepare(w, rb);
-+        float kf = mfsk_iter_kfactor(w);
++        mfsk_logmap_prepare(mfsk_iter_demapper(w), rb);
++        float kf = mfsk_logmap_kfactor(mfsk_iter_demapper(w));
 +        if (faded) k_faded[rep - 3] = kf; else k_steady[rep] = kf;
 +        direct_metrics_k(rb, mu, 1);
 +        TEST_ASSERT_TRUE_MESSAGE(isinf(kf) == isinf(g_direct_k), "K infinite in one, not the other");
 +        if (!isinf(kf)) TEST_ASSERT_FLOAT_WITHIN(1e-3f * (1.0f + kf), (float)g_direct_k, kf);
-+        mfsk_iter_demap(w, NULL, out);
++        mfsk_logmap_demap(mfsk_iter_demapper(w), NULL, out);
 +        for (int s = 0; s < NSYM; s++) {
 +            double d[5];
 +            direct_symbol(mu[s], NULL, NULL, d);

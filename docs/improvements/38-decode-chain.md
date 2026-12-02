@@ -3,7 +3,7 @@
 **Kind:** receiver only; no wire change. **Depends on:** 05 (known bits),
 12 (OSD); the MFSK loop is new. **Switches:** one per stage, all default
 off: `[audio] rx_known_bits` / `MERCURY_KNOWN_BITS`, `[audio] rx_osd` /
-`MERCURY_OSD`, `[audio] rx_mfsk_iterative` / `MERCURY_MFSK_ITER`.
+`MERCURY_OSD`, `[audio] rx_mfsk_iterative` / `MERCURY_MFSK_ITERATIVE`.
 
 ## Goal
 
@@ -68,8 +68,13 @@ use an exact log-MAP demapper with priors and a sum-product decoder; around
 today's max-log soft bits and min-sum it gives only 0.3-0.4 dB. Rayleigh
 metric, 3 rounds of 15-25 iterations, messages restarted each round:
 +0.90 dB on CCIR Poor, +0.88 dB on NVIS, +0.36 dB on AWGN; the Rician
-metric gives AWGN +0.55 dB and loses on fading. Next: a metric that adapts
-to the measured fading instead of running both. On the floor, known bits
+metric gives AWGN +0.55 dB and loses on fading. **Built**
+(`modem/mfsk/mfsk_iter.c`, `MERCURY_MFSK_ITERATIVE`,
+`docs/MFSK-ITERATIVE-FINDINGS.md`): the Rayleigh loop in float reproduces
+the bench frame for frame; end to end +0.15 / +0.77 / +0.65 dB at the 50 %
+point of bursts sent. A metric that adapts (a Rician one with K estimated
+per read) was measured and not adopted: +0.17 dB on AWGN among reached
+frames, but 0.04-0.08 dB lost on fading. On the floor, known bits
 come first: control frames are zero-padded to 98 bytes, so 709-753 of 784
 payload bits are known, and every such frame that reached the decoder
 decoded. OSD-2 at K = 800 adds 0-0.1 dB behind the loop: not on the floor.

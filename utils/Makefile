@@ -82,7 +82,10 @@ acquire_vs_decode: acquire_vs_decode.c bench_common.c chanutil.c ../common/watte
 kb_bench: kb_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
           ../datalink_arq/arq_known_bits.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c \
           ../datalink_arq/arq_protocol.c ../datalink_arq/arith.c ../modem/framer.c ../common/virtual_clock.c \
-          ../common/hermes_log.c ../modem/freedv/libfreedvdata.a
+          ../common/hermes_log.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c \
+          ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_ldpc_1_16.c \
+          ../modem/mfsk/mfsk_ldpc_2_16.c ../modem/mfsk/mfsk_ldpc_3_16.c ../modem/mfsk/mfsk_ldpc_5_16.c \
+          ../modem/mfsk/mfsk_ldpc_8_16.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -Wno-sign-compare -I../datalink_arq -I../data_interfaces -I../audioio/ffaudio -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
 rx_bench: rx_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/rx_blanker.c ../modem/rx_notch.c ../modem/rx_bandstop.c ../modem/freedv/libfreedvdata.a

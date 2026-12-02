@@ -66,6 +66,31 @@ Keep it simple (the owner's call): the table is ordinary source. Anyone who
 prefers other criteria edits it, or regenerates it with other settings,
 and builds their own; nothing checks or prevents that.
 
+## Telemetry, the pieces it needs
+
+Three parts, in this order (the owner's outline):
+
+1. **A sender in Mercury**, off unless the user agrees: appends one
+   anonymous record per decode attempt to a local file, and sends the file
+   when the station has a connection. A station that is offline for weeks
+   (the case Mercury exists for) keeps it and sends it later.
+2. **A collector**: a small server that accepts those files. Who runs it,
+   where, and for how long is upstream's decision (cost, privacy notice,
+   retention).
+3. **An analysis program**: the calibration tool reading field records as
+   well as bench records, producing the table proposed for the next
+   release, and a report the maintainers review.
+
+What field data can and cannot show: it records the iteration at which
+frames converged, but a frame the rule abandoned leaves no trace of whether
+it would have converged later. To measure the rule's losses on the air, a
+small share of abandoned decodes has to be continued to the full limit in
+the background and the outcome recorded, which is what proposal 33 (a
+shadow decoder) does for whole receivers.
+
+A first step with no server: users attach their `chanstats` logs to an
+issue or send them by mail, and the analysis program reads those.
+
 ## Tests
 
 - The decoder with the table and without it gives identical bits for every

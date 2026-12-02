@@ -1,0 +1,4 @@
+(recovered from the console after the file was removed; full first line and the gate lines as printed, truncated at 200 chars)
+deliver chan ccir-poor x -20.00 type ACCEPT seed 2020 trials 500 meanSNR3k -9.22 | acquired 320  stock 236 (47.2%)  known-bits 260 (52.0%, +24)  failed packets 83 (garbage 25; real 58, recovered 24 =
+  gates, the station's hypotheses: decodes 83 codeword 24 | accepted by pins+CRC 37, +codeword 24, +mm<=8 35, +mm<=32 37, +count 100% 2, +count 90% 33 | the frame sent 37: codeword 24, mm<=8 35, mm<=3
+  gates, wrong hypotheses: decodes 498 codeword 0 | accepted by pins+CRC 0, +codeword 0, +mm<=8 0, +mm<=32 0, +count 100% 0, +count 90% 0 | fewest mismatches with the pins held 78

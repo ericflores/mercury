@@ -542,6 +542,52 @@ static void encode_ctl(const msg_t *m, uint8_t *b)
                       (m->backlog & 3));
 }
 
+/* Known bits (car_ctl_known): the frame a type fixes, encoded by encode_ctl
+ * itself from a message whose state-dependent fields are zero, and the
+ * fields that zero is certain for.  Keep the masks in step with the senders
+ * (send_status, send_req, fill_poll): tests/sim/test_carousel_sim.c checks
+ * every control frame of its sessions against them. */
+bool car_ctl_known(int kind, uint8_t value[CAR_POLL_BYTES], uint8_t mask[CAR_POLL_BYTES])
+{
+    msg_t m;
+    memset(&m, 0, sizeof(m));
+    memset(mask, 0, CAR_POLL_BYTES);
+    switch (kind) {
+    case CAR_KNOWN_STATUS:
+        m.type = M_STATUS;
+        mask[0] = 0xC0;                 /* the type */
+        mask[1] = 0xFE;                 /* rung and frames: zero */
+        mask[2] = 0xFF;                 /* loss and base: zero */
+        memset(mask + 3, 0xFF, 8);      /* the needs and the gap: zero */
+        mask[11] = 0x1C;                /* handover rung: zero */
+        mask[12] = 0xFF;                /* handover frames and id: zero */
+        break;
+    case CAR_KNOWN_REQ:
+        m.type = M_REQ;
+        mask[0] = 0xC0;
+        mask[2] = 0xFF;
+        memset(mask + 3, 0xFF, 8);
+        mask[11] = 0x1C;
+        mask[12] = 0xF0;                /* handover frames: zero (its id is M's round) */
+        break;
+    case CAR_KNOWN_POLL_UNSEEN:
+        m.type = M_POLL;
+        for (int o = 0; o < CAR_WIN; o++) m.need[o] = FB_UNSEEN;
+        m.gap = -1;
+        memset(mask + 3, 0xFF, 8);      /* 8 x 127 and 255 */
+        break;
+    default:
+        memset(value, 0, CAR_POLL_BYTES);
+        return false;
+    }
+    m.snr_db = snr_of_code(0);
+    encode_ctl(&m, value);
+    for (int i = 0; i < CAR_POLL_BYTES; i++) value[i] &= mask[i];
+    return true;
+}
+
+bool car_opened_block(const car_t *c) { return c && c->opened_any; }
+
 /* A control frame: on the control mode, or on MFSK behind CTL_FLOOR_MARK to a
  * control-deaf peer (see ctl_on_floor). */
 static void put_ctl(const car_t *c, car_frame_t *f, const msg_t *m)
@@ -849,6 +895,7 @@ static void open_block(car_t *c, int max_k)
     if (!len) return;
     car_sblock_t *s = &c->sb[c->nsb++];
     s->id = c->next_blk_id++;
+    c->opened_any = true;
     s->app_len = (int)len;
     s->len = (int)len + BLOCK_CHECK;
     s->K = (s->len + P - 1) / P;

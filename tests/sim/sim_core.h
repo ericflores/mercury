@@ -26,6 +26,15 @@ void            sim_inject(sim_t *s, sim_endpoint_t *ep, const arq_event_t *ev);
  * Returns virtual ms elapsed. */
 uint64_t        sim_run_until_idle(sim_t *s, uint64_t max_ms);
 
+/* A control-mode frame about to reach the receiver rx, which has not yet
+ * acted on it (its session is as it was when the frame was decoded): seeded,
+ * the carousel's (the seed is the receiver's), or a plain one (CALL, ACCEPT,
+ * DISCONNECT).  For tests of what a receiver knows of a frame before it
+ * decodes it.  NULL (the default): none. */
+typedef void (*sim_rx_tap_fn)(void *ctx, sim_endpoint_t *rx, bool seeded,
+                              const uint8_t *frame, size_t len);
+void            sim_set_rx_tap(sim_t *s, sim_rx_tap_fn fn, void *ctx);
+
 /* Number of pending channel events (for liveness checks). */
 int             sim_frames_in_flight(sim_t *s);
 

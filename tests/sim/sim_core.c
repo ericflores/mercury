@@ -95,6 +95,10 @@ struct sim {
     bool             tx_unsensed[2];
 
     arq_timing_ctx_t timing;  /* shared timing context (metrics only, not correctness) */
+
+    /* sim_set_rx_tap: every control-mode frame a station decodes */
+    sim_rx_tap_fn    rx_tap;
+    void            *rx_tap_ctx;
 };
 
 /* ======================================================================
@@ -383,6 +387,8 @@ static void fire_pending(sim_t *s, sim_pending_t *p)
             return;
         if (!control && p->mode != rs->peer_tx_mode)
             return;
+        if (control && s->rx_tap)
+            s->rx_tap(s->rx_tap_ctx, p->target, true, p->frame, p->frame_len);
         static arq_event_t cev;
         memset(&cev, 0, sizeof(cev));
         cev.id           = ARQ_EV_RX_CAROUSEL;
@@ -396,6 +402,8 @@ static void fire_pending(sim_t *s, sim_pending_t *p)
     }
 
     /* SIM_PENDING_FRAME */
+    if (p->mode == ARQ_CONTROL_MODE && s->rx_tap)
+        s->rx_tap(s->rx_tap_ctx, p->target, false, p->frame, p->frame_len);
     arq_event_t ev;
     bool ok = sim_translate_frame(p->frame, p->frame_len, p->rx_snr,
                                    sim_endpoint_call(p->target), &ev);
@@ -451,6 +459,7 @@ sim_endpoint_t *sim_b(sim_t *s) { return s->b; }
 int sim_frames_in_flight(sim_t *s) { return s->pending_count; }
 
 void sim_set_half_duplex(sim_t *s, bool on) { s->half_duplex = on; }
+void sim_set_rx_tap(sim_t *s, sim_rx_tap_fn fn, void *ctx) { s->rx_tap = fn; s->rx_tap_ctx = ctx; }
 void sim_set_carrier_sense(sim_t *s, bool on, uint32_t acq_ms)
 {
     s->carrier_sense = on;

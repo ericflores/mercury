@@ -291,6 +291,7 @@ typedef struct {
     int      stale_rounds;          /* floor rounds in a row that carried nothing new */
     const char *failed;             /* car_failed() */
     bool     peer_hi_known;
+    bool     opened_any;            /* I have opened a block this session (car_opened_block) */
     car_rblock_t rb[CAR_WIN];
     uint8_t  rbase;
     int      done_in_round;
@@ -494,6 +495,25 @@ uint64_t car_recover_by_ms(const car_t *c);
 /* The caller has heard the callee say its application has hung up (M_END),
  * whether or not everything of the callee's has arrived since. */
 bool     car_peer_ending(const car_t *c);
+/* Known bits (docs/improvements/38): the bits of a control frame of the
+ * peer's that are fixed once its type is assumed -- what a receiver whose
+ * decode of the frame failed may pin to decode it again (the CRC stays the
+ * judge).  Fills value and mask (CAR_POLL_BYTES each, the frame as
+ * encode_ctl lays it out); false when the type fixes nothing.
+ *   CAR_KNOWN_STATUS  a STATUS: 92 bits (send_status sets only the poll id,
+ *                     has-data, control-deaf, SNR, highest block, unopened
+ *                     and the backlog hint);
+ *   CAR_KNOWN_REQ     a REQ: 81 bits (send_req: no loss, base, needs, gap,
+ *                     handover rung or handover frames);
+ *   CAR_KNOWN_POLL_UNSEEN  a POLL to an end that has never opened a block
+ *                     (car_opened_block false): 64 bits, every need "none
+ *                     seen" and no gap.  Its type (0, or 3 from an ending
+ *                     peer) is not fixed.
+ * A frame on the floor (to a control-deaf peer) has another layout. */
+enum { CAR_KNOWN_STATUS = 1, CAR_KNOWN_REQ, CAR_KNOWN_POLL_UNSEEN };
+bool   car_ctl_known(int kind, uint8_t value[CAR_POLL_BYTES], uint8_t mask[CAR_POLL_BYTES]);
+/* I have opened a block in this session: the peer may know of it. */
+bool   car_opened_block(const car_t *c);
 /* Bytes taken from the application that the peer has not confirmed yet. */
 size_t car_tx_inflight(const car_t *c);
 /* ...of them, those no floor BREAK has said are in: what BUFFER shows. */

@@ -194,8 +194,11 @@ static int decision_directed_setting(void)
  * the ARQ predicts control frames only.  Receiver only.  OFF unless asked
  * for: audio:rx_known_bits in the ini (modem_freedv_set_known_bits(), before
  * the instances are opened) or MERCURY_KNOWN_BITS=1, which wins when set
- * (any other value switches it off).  Not part of MERCURY_RX_ALL: its
- * measurements are its own (docs/KNOWN-BITS-FINDINGS.md). */
+ * (any other value switches it off).  The same switch hands the
+ * hypotheses to the MFSK floor's decoders, which try them on a failed read
+ * themselves (modem.c, known_bits_floor_sync; docs/KNOWN-BITS-FLOOR-
+ * FINDINGS.md).  Not part of MERCURY_RX_ALL: its measurements are its own
+ * (docs/KNOWN-BITS-FINDINGS.md). */
 static int g_known_bits = 0;
 
 void modem_freedv_set_known_bits(int on)

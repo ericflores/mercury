@@ -22,10 +22,13 @@
  * Each hypothesis tried is one more 2^-16 chance for a wrong frame at the
  * CRC: there are at most MODEM_KB_MAX_HYP a read.
  *
- * The pins go in the decoder only, not the demapper (the findings,
- * "Demapper", measure what removing the tones that disagree with them would
- * add).  Their magnitude is DATAC16's (freedv_redecode_known), far past
- * mfsk_demod's clamp of 5.
+ * The pins go in the decoder only.  Removing the tones that disagree with
+ * them in the demapper as well turns most of the right decodes this rule
+ * refuses (4 % of them did not converge in 50 iterations) into converged
+ * ones, for 3 % more frames recovered (1,331 against 1,292 in 3,200 bursts
+ * at the cliff, the findings, "The demapper"); left to the demapper with
+ * priors of proposal 38's loop, where the pins belong.  Their magnitude is
+ * DATAC16's (freedv_redecode_known), far past mfsk_demod's clamp of 5.
  *
  * Copyright (C) 2026 Rhizomatica
  * SPDX-License-Identifier: GPL-3.0-or-later

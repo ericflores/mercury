@@ -201,8 +201,8 @@ typedef struct {
                                     * false (default) off. */
     bool     rx_known_bits;         /* Decode a control frame that failed again
                                     * with the bits the ARQ knows of it pinned
-                                    * (issue #38, first stage).  false
-                                    * (default) off. */
+                                    * (issue #38, first stage), on DATAC16 and
+                                    * on the MFSK floor.  false (default) off. */
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (issue #23).  false (default)
                                     * runs every decode to its limit. */

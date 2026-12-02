@@ -731,11 +731,17 @@ static _Atomic bool g_crc_seed_active = false;
 static bool            g_kb_on = false;
 static pthread_mutex_t g_kb_lock = PTHREAD_MUTEX_INITIALIZER;
 static arq_kb_set_t    g_kb_set;
+/* Bumped (under g_kb_lock) with every set published, so that the floor's
+ * decoders (known_bits_floor_sync) copy a set only when it changed. */
+static _Atomic unsigned g_kb_gen = 0;
+_Static_assert(ARQ_KB_MAX_HYP <= MODEM_KB_MAX_HYP, "the floor's instances hold every hypothesis the ARQ publishes");
+_Static_assert(ARQ_KB_FLOOR_BYTES <= MODEM_KB_MAX_BYTES, "a floor hypothesis fits a modem_kb_hyp_t");
 
 static void modem_kb_publish(const arq_kb_set_t *set)
 {
     pthread_mutex_lock(&g_kb_lock);
     g_kb_set = *set;
+    atomic_fetch_add(&g_kb_gen, 1u);
     pthread_mutex_unlock(&g_kb_lock);
 }
 
@@ -765,6 +771,42 @@ static size_t known_bits_try(const modem_backend_t *be, void *ctx, uint8_t *out,
         }
     }
     return 0;
+}
+
+/* The floor's decoders (the payload plane on an MFSK floor, the MFSK call
+ * listeners) read a frame several times inside one rawdata_rx() call, so
+ * they hold the hypotheses themselves (kb_set): the ARQ's set, each laid
+ * out as the floor sends its type (arq_kb_floor_layout), handed over when
+ * the ARQ has published a new one or the decoder has bound another
+ * instance.  The lock order is known_bits_try's: the caller holds the
+ * instance's lock, g_kb_lock is taken under it and nothing under that. */
+typedef struct { unsigned gen; void *ctx; } kb_floor_seen_t;
+
+static void known_bits_floor_sync(kb_floor_seen_t *seen, const modem_backend_t *be, void *ctx)
+{
+    unsigned gen = atomic_load(&g_kb_gen);
+    if (gen == seen->gen && ctx == seen->ctx)
+        return;
+    arq_kb_set_t set;
+    pthread_mutex_lock(&g_kb_lock);
+    set = g_kb_set;
+    gen = atomic_load(&g_kb_gen);
+    pthread_mutex_unlock(&g_kb_lock);
+    modem_kb_hyp_t hy[ARQ_KB_MAX_HYP];
+    int nbytes = be->bits_per_frame(ctx) / 8 - 2, n = 0;
+    for (int i = 0; i < set.n && i < ARQ_KB_MAX_HYP; i++)
+    {
+        if (nbytes > MODEM_KB_MAX_BYTES ||
+            arq_kb_floor_layout(&set.h[i], nbytes, hy[n].known, hy[n].mask) <= 0)
+            continue;
+        hy[n].tag = set.h[i].type;
+        hy[n].crc_class = set.h[i].crc_class;
+        hy[n].nbytes = nbytes;
+        n++;
+    }
+    be->kb_set(ctx, hy, n);
+    seen->gen = gen;
+    seen->ctx = ctx;
 }
 
 /* The peer's offset, for the pattern detectors (mfsk_pattern_set_rx_offset):
@@ -2296,6 +2338,7 @@ typedef struct {
     size_t bytes_cap;
     int last_sync;      /* previous sync state, for change detection */
     int backlog;        /* samples queued behind the chunk being decoded */
+    kb_floor_seen_t kb_seen;   /* known bits: the set this decoder's floor instance holds */
 } rx_decoder_state_t;
 
 typedef struct {
@@ -3039,6 +3082,11 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
                 ARQ_TRACE(ARQ_TR_TX_END, (uint8_t)(state->mode & 0xff),
                           (uint8_t)(nin & 0xff), (uint16_t)c);
         }
+        /* Known bits on the floor: the reads inside rawdata_rx() try the
+         * hypotheses themselves (docs/KNOWN-BITS-FLOOR-FINDINGS.md). */
+        bool kb_floor = g_kb_on && !monitor && be->kb_set && be->kb_hit && arq_kb_floor_mode(state->mode);
+        if (kb_floor)
+            known_bits_floor_sync(&state->kb_seen, be, ctx);
         nbytes_out = (size_t)be->rawdata_rx(ctx, state->bytes_out, state->demod_in);
         /* Known bits (docs/improvements/38): a control packet that failed
          * every attempt is decoded again with what the ARQ knows of the
@@ -3055,6 +3103,9 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
             mfsk_be_rx_decode_path(ctx) == MFSK_DECODE_PATH_ITERATIVE)
             HLOGT("modem-rx", "rx decode path %d (mode %d, %zu bytes)", MFSK_DECODE_PATH_ITERATIVE,
                   state->mode, nbytes_out);
+        int kb_floor_type = 0, kb_floor_bits = 0;
+        if (kb_floor && nbytes_out > 0)
+            kb_floor_type = be->kb_hit(ctx, &kb_floor_bits);
         if (nbytes_out > 0 && !monitor)
         {
             publish_link_bitrate(&state->codec, state->mode);
@@ -3086,6 +3137,9 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
         if (kb_hit.type != ARQ_KB_NONE)
             HLOGT("modem-rx", "rx known-bits recovered %s (mode %d, %zu bytes, %d bits pinned)",
                   arq_kb_type_name(kb_hit.type), state->mode, nbytes_out, arq_kb_bits(&kb_hit));
+        if (kb_floor_type)
+            HLOGT("modem-rx", "rx known-bits recovered %s (mode %d, %zu bytes, %d bits pinned)",
+                  arq_kb_type_name(kb_floor_type), state->mode, nbytes_out, kb_floor_bits);
 
         /* Diagnosis: what the decoder actually saw.  sync, the status bits and
          * the SNR estimate together say whether a burst was heard at all, was

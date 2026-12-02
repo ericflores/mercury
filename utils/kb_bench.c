@@ -27,6 +27,31 @@
  *       completes is decoded again under every type's hypothesis (more than
  *       a station ever holds at once).
  *
+ *   kb_bench floor CHAN X TRIALS SEED TYPE [wrongseed]
+ *       The same on the 1 kHz MFSK floor (docs/KNOWN-BITS-FLOOR-FINDINGS.md):
+ *       real floor frames of TYPE, laid out as the floor sends them (CALL,
+ *       ACCEPT and DISCONNECT from arq_protocol.c padded as arq_fsm.c's
+ *       send_frame pads them; STATUS, REQ and POLL behind put_ctl's mark),
+ *       one burst a trial built as docs/bicm-id-results/tools/bicm_bench.c
+ *       builds it (peak 4000, 0.5 s and 0-4 symbols of lead, 2 s of tail;
+ *       AWGN by SNR3k, a Watterson preset through chanutil over the whole
+ *       buffer with the SNR3k corrected to the burst's span), to two fresh
+ *       stock receivers: one holding the expecting station's hypotheses as
+ *       modem.c hands them over (kb_set), one holding none.  Delivered off
+ *       and on are what each gave.  Every read the off receiver made is
+ *       then decoded again under the station's hypotheses
+ *       (modem_mfsk_kb_decode, the receiver's own code) to count which
+ *       acceptance rule would take what, and under every wrong hypothesis
+ *       (every other type, the right type with a wrong session id or
+ *       callsign) for the false-accept control.  A read is "real" when its
+ *       hard decisions are within a raw error rate of 35 % of the codeword
+ *       sent, as bicm_bench counts it; a burst "reached the decoder" when
+ *       it has a real read.
+ *   kb_bench floornoise TRIALS SEED
+ *       Reads of nothing: bursts whose payload is faded out (the preamble
+ *       and postamble at -6 dB SNR3k), and noise alone, to receivers holding
+ *       every pair of hypotheses; every read decoded under every type's.
+ *
  * Prints one summary line per run.  Not part of the modem: a bench tool.
  *
  * Copyright (C) 2026 Rhizomatica
@@ -47,9 +72,15 @@
 #include "ldpc_codes.h"
 #include "mpdecode_core.h"
 
+#include "datalink_arq/arq.h"
 #include "datalink_arq/arq_fsm.h"
 #include "datalink_arq/arq_known_bits.h"
 #include "datalink_arq/arq_protocol.h"
+#include "datalink_arq/carousel.h"
+#include "framer.h"
+#include "mfsk.h"
+#include "mfsk_ldpc.h"
+#include "modem_mfsk.h"
 
 extern void init_model(void);
 
@@ -477,9 +508,544 @@ static int noise_only(int trials, unsigned long long seed)
     return 0;
 }
 
+/* ======================================================================
+ * The MFSK floor
+ * ====================================================================== */
+#define FL_FB   100          /* the floor's frame: 98 payload bytes and the CRC16 */
+#define FL_NPL  98
+#define FL_N    1600
+#define FL_K    800
+#define FL_MAXREADS 48
+
+static const modem_backend_t *fbe = &modem_backend_mfsk;
+
+#define FL_NSYM 320
+#define FL_NCAR 50
+typedef struct {
+    int n, over;
+    int pass[FL_MAXREADS];
+    float llr[FL_MAXREADS][FL_N];
+    double bins[FL_MAXREADS][FL_NSYM * FL_NCAR * 2];   /* KB_DEMAP=1 only */
+} fl_reads_t;
+
+static int g_demap;   /* KB_DEMAP=1: also the demapper variant (fl_demap) */
+
+static void fl_tap(void *arg, const float *llr, int n, int pass, const double *bins, int nsym, int ncar)
+{
+    fl_reads_t *r = arg;
+    if (n != FL_N || nsym != FL_NSYM || ncar != FL_NCAR) { fprintf(stderr, "read of %d soft bits\n", n); exit(1); }
+    if (r->n >= FL_MAXREADS) { r->over++; return; }
+    r->pass[r->n] = pass;
+    memcpy(r->llr[r->n], llr, sizeof(float) * FL_N);
+    if (g_demap) memcpy(r->bins[r->n], bins, sizeof(double) * FL_NSYM * FL_NCAR * 2);
+    r->n++;
+}
+
+/* The demapper variant (KB_DEMAP=1): mfsk_demod's max-log on its own
+ * metric, with the tones whose Gray label disagrees with a pinned bit of
+ * their symbol removed before the maxima are taken, then the pins in the
+ * decoder as the receiver puts them, the modem's min-sum, the receiver's
+ * acceptance rule.  With nothing pinned it reproduces mfsk_demod (checked
+ * on every read, fl_demap_check).  r gets what the decode came to. */
+static mfsk_t fl_m;
+static int fl_ilv[FL_NSYM * 5];
+static mfsk_ldpc_ws_t *fl_ws;
+
+static void fl_demap_llr(const double *bins, const modem_kb_hyp_t *hy, float *llr_di)
+{
+    static float llr[FL_NSYM * 5];
+    int M = fl_m.M, nbit = fl_m.nBits, off = fl_m.stream_offsets[0];
+    for (int s = 0; s < FL_NSYM; s++) {
+        double Er[64], sum = 0.0, emax = 0.0, E[64];
+        int n = 0;
+        for (int mm = 0; mm < M; mm++) {
+            const double *v = &bins[2 * (s * FL_NCAR + off + mm)];
+            double e = v[0] * v[0] + v[1] * v[1];
+            if (!isfinite(e)) { Er[mm] = 0.0; continue; }
+            Er[mm] = e; sum += e; n++;
+            if (e > emax) emax = e;
+        }
+        double nv = n > 1 ? (sum - emax) / (n - 1) : 1e-30;
+        if (nv < 1e-30) nv = 1e-30;
+        double scale = 1.0 / (2.0 * nv);
+        int hop = (s * fl_m.tone_hop_step) % M;
+        for (int mm = 0; mm < M; mm++) E[mm] = Er[(mm + hop) % M];
+        int allowed[64];
+        for (int mm = 0; mm < M; mm++) {
+            int g = mm ^ (mm >> 1);
+            allowed[mm] = 1;
+            for (int k = 0; hy && k < nbit; k++) {
+                int j = fl_ilv[s * nbit + k];
+                if (j >= hy->nbytes * 8) continue;
+                int sh = 7 - (j & 7);
+                if (!((hy->mask[j >> 3] >> sh) & 1)) continue;
+                if (((g >> (nbit - 1 - k)) & 1) != ((hy->known[j >> 3] >> sh) & 1)) allowed[mm] = 0;
+            }
+        }
+        for (int k = 0; k < nbit; k++) {
+            int mask = 1 << (nbit - 1 - k);
+            double m0 = -1e30, m1 = -1e30;
+            for (int mm = 0; mm < M; mm++) {
+                if (!allowed[mm]) continue;
+                int g = mm ^ (mm >> 1);
+                if (g & mask) { if (E[mm] > m1) m1 = E[mm]; }
+                else if (E[mm] > m0) m0 = E[mm];
+            }
+            double L = (m0 - m1) * scale;
+            if (!isfinite(L)) L = 0.0;
+            else if (L > 5.0) L = 5.0;
+            else if (L < -5.0) L = -5.0;
+            llr[s * nbit + k] = (float)L;
+        }
+    }
+    for (int t = 0; t < FL_NSYM * nbit; t++)
+        if (fl_ilv[t] < FL_N) llr_di[fl_ilv[t]] = llr[t];
+}
+
+static long g_demap_mismatch;
+static void fl_demap_check(const double *bins, const float *llr_di)
+{
+    float l[FL_N];
+    fl_demap_llr(bins, NULL, l);
+    for (int i = 0; i < FL_N; i++)
+        if (l[i] != llr_di[i]) { g_demap_mismatch++; return; }
+}
+
+static int fl_demap(const double *bins, const modem_kb_hyp_t *hy, uint16_t seed, int accept_plain,
+                    uint8_t *out, modem_mfsk_kb_result_t *r)
+{
+    float l[FL_N];
+    fl_demap_llr(bins, hy, l);
+    for (int i = 0; i < hy->nbytes * 8; i++) {
+        int sh = 7 - (i & 7);
+        if ((hy->mask[i >> 3] >> sh) & 1) l[i] = ((hy->known[i >> 3] >> sh) & 1) ? -100.0f : 100.0f;
+    }
+    int bits[FL_K];
+    r->converged = mfsk_ldpc_decode_ws(fl_ws, &mfsk_ldpc_8_16, l, bits, 50);
+    r->pins_held = 1;
+    for (int i = 0; i < hy->nbytes * 8; i++) {
+        int sh = 7 - (i & 7);
+        if (((hy->mask[i >> 3] >> sh) & 1) && bits[i] != ((hy->known[i >> 3] >> sh) & 1)) r->pins_held = 0;
+    }
+    for (int by = 0; by < FL_FB; by++) {
+        uint8_t v = 0;
+        for (int b = 0; b < 8; b++) v = (uint8_t)(v << 1 | (bits[by * 8 + b] & 1));
+        out[by] = v;
+    }
+    uint16_t crc = freedv_gen_crc16(out, FL_NPL), got = (uint16_t)(out[FL_NPL] << 8 | out[FL_NPL + 1]);
+    r->crc_ok = hy->crc_class == 2 ? seed && (uint16_t)(crc ^ seed) == got : (!seed || accept_plain) && crc == got;
+    return r->converged && r->pins_held && r->crc_ok;
+}
+
+/* The floor frame of type ty and the state of the station that expects it
+ * (the unknown fields random, as make_frame); returns its CRC class. */
+static int fl_frame(int ty, const world_t *w, bench_rng *r, uint8_t *f, arq_kb_in_t *in)
+{
+    uint8_t c[NB];
+    int cls = make_frame(ty, w, r, c, in);
+    memset(f, 0, FL_FB);
+    if (cls == ARQ_KB_CRC_SEEDED) {
+        f[0] = CAR_CTL_FLOOR_MARK;                  /* put_ctl */
+        memcpy(f + 1, c, 14);
+    } else {
+        int n = ty == ARQ_KB_DISCONNECT ? ARQ_FRAME_HDR_SIZE : 14;
+        int ptype = ty == ARQ_KB_DISCONNECT ? PACKET_TYPE_ARQ_CONTROL : PACKET_TYPE_ARQ_CALL2;
+        memcpy(f, c, (size_t)n);                    /* send_frame */
+        write_frame_header(f, ptype, frame_header_extension(c[0]));
+    }
+    uint16_t crc = freedv_gen_crc16(f, FL_NPL) ^ (cls == ARQ_KB_CRC_SEEDED ? w->seed : 0);
+    f[FL_NPL] = (uint8_t)(crc >> 8);
+    f[FL_NPL + 1] = (uint8_t)crc;
+    return cls;
+}
+
+static int fl_hyp(const arq_kb_hyp_t *h, modem_kb_hyp_t *hy)
+{
+    if (arq_kb_floor_layout(h, FL_NPL, hy->known, hy->mask) <= 0) return 0;
+    hy->tag = h->type;
+    hy->crc_class = h->crc_class;
+    hy->nbytes = FL_NPL;
+    return 1;
+}
+
+static int fl_hyps(const arq_kb_set_t *set, modem_kb_hyp_t *hy)
+{
+    int n = 0;
+    for (int i = 0; i < set->n; i++) n += fl_hyp(&set->h[i], &hy[n]);
+    return n;
+}
+
+static double thread_cpu_s(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+}
+
+static int16_t *fl_pre, *fl_dat, *fl_pst;
+static void *fl_tx;
+
+/* One burst of f through the channel into buf (malloc'd); returns its
+ * length; *snr the burst's SNR3k.  fade: the payload's signal off over
+ * [fade_from, fade_to) of it (equal: none). */
+static int fl_burst(const uint8_t *f, int chan, chanutil_t *ch, double x, bench_rng *rng, double fade_from,
+                    double fade_to, int16_t **buf, double *snr)
+{
+    if (!fl_tx) {
+        fl_tx = fbe->open(MERCURY_MODE_MFSK);
+        int cap = fbe->n_tx_samples(fl_tx) * 2 + 40000;
+        fl_pre = calloc((size_t)cap, 2); fl_dat = calloc((size_t)cap, 2); fl_pst = calloc((size_t)cap, 2);
+    }
+    int np = fbe->preamble_tx(fl_tx, fl_pre);
+    int nd = fbe->rawdata_tx(fl_tx, fl_dat, f);
+    int ns = fbe->postamble_tx(fl_tx, fl_pst);
+    int nb = np + nd + ns;
+    int lead = (int)(0.5 * FS) + (int)(bench_rng_uniform(rng) * 4 * 320), tail = (int)(2.0 * FS);
+    int ntot = lead + nb + tail;
+    double *b = malloc(sizeof(double) * (size_t)nb), pk = 0.0, ps = 0.0;
+    for (int i = 0; i < np; i++) b[i] = fl_pre[i];
+    for (int i = 0; i < nd; i++) b[np + i] = fl_dat[i];
+    for (int i = 0; i < ns; i++) b[np + nd + i] = fl_pst[i];
+    int f0 = np + (int)(fade_from * nd), f1 = np + (int)(fade_to * nd);
+    for (int i = 0; i < nb; i++) { if (fabs(b[i]) > pk) pk = fabs(b[i]); ps += b[i] * b[i]; }
+    double gn = HEADROOM_PEAK / pk;
+    ps = ps / nb * gn * gn;
+    for (int i = f0; i < f1; i++) b[i] = 0.0;
+    *buf = malloc(sizeof(int16_t) * (size_t)ntot);
+    if (chan != CHAN_AWGN) {
+        for (int i = 0; i < ntot; i++) {
+            int bi = i - lead;
+            (*buf)[i] = (bi >= 0 && bi < nb) ? (int16_t)lrint(b[bi] * gn) : 0;
+        }
+        float m = 0.0f;
+        chanutil_run(ch, *buf, ntot, &m);
+        /* the model averages the signal's power over the whole buffer (and
+         * its Hilbert filter's span): the burst holds all of it */
+        *snr = m + 10.0 * log10((double)(ntot + 257) / (double)nb);
+    } else {
+        double sigma = sqrt(ps / (pow(10.0, x / 10.0) * (3000.0 / (FS / 2.0))));
+        for (int i = 0; i < ntot; i++) {
+            int bi = i - lead;
+            double v = (bi >= 0 && bi < nb) ? b[bi] * gn : 0.0;
+            v += sigma * bench_rng_gauss(rng);
+            if (v > 32767.0) v = 32767.0;
+            if (v < -32768.0) v = -32768.0;
+            (*buf)[i] = (int16_t)lrint(v);
+        }
+        *snr = x;
+    }
+    free(b);
+    return ntot;
+}
+
+static int fl_run_rx(void *rx, const int16_t *buf, int ntot, uint8_t *out, int *tag)
+{
+    int nin = fbe->nin(rx), frames = 0;
+    uint8_t o[FL_FB];
+    *tag = 0;
+    for (int off = 0; off + nin <= ntot; off += nin) {
+        int nb = fbe->rawdata_rx(rx, o, buf + off);
+        if (nb <= 0) continue;
+        frames++;
+        memcpy(out, o, FL_FB);
+        int t = fbe->kb_hit(rx, NULL);
+        if (!*tag) *tag = t;
+    }
+    return frames;
+}
+
+/* The acceptance rules, on the decodes under the station's hypotheses:
+ * what each takes, of the frame sent and of anything else. */
+enum { R_BUILT, R_PINS_CRC, R_CONV_CRC, R_CRC, R_N };
+static const char *rule_name[R_N] = { "codeword+pins+CRC (built)", "pins+CRC", "codeword+CRC", "CRC alone" };
+static bool rule_takes(int rule, const modem_mfsk_kb_result_t *r)
+{
+    switch (rule) {
+    case R_BUILT:    return r->converged && r->pins_held && r->crc_ok;
+    case R_PINS_CRC: return r->pins_held && r->crc_ok;
+    case R_CONV_CRC: return r->converged && r->crc_ok;
+    default:         return r->crc_ok;
+    }
+}
+
+static int floor_deliver(const char *chan_name, double x, int trials, unsigned long long seed, int ty, bool wrongseed)
+{
+    int chan = chanutil_preset_from_name(chan_name);
+    if (chan < 0) { fprintf(stderr, "bad channel %s\n", chan_name); return 1; }
+    bench_rng rng;
+    bench_rng_seed(&rng, seed);
+    chanutil_t *ch = chan != CHAN_AWGN ? chanutil_open(chan, (float)x, (unsigned)(1234u + seed)) : NULL;
+    static fl_reads_t r_off, r_on;
+    static int info[FL_K], cw[FL_N];
+    long n_stock = 0, n_on = 0, n_on_wrong = 0, n_stock_wrong = 0, n_reached = 0, n_noread = 0, n_garbonly = 0;
+    long n_reads = 0, n_failed = 0, n_failed_real = 0, n_failed_garb = 0, n_reads_over = 0;
+    long n_rec_by[ARQ_KB_MAX_HYP] = {0}, n_on_by_tag[8] = {0};
+    long rule_right[R_N] = {0}, rule_other[R_N] = {0}, rule_burst[R_N] = {0}, rule_burst_wrong[R_N] = {0};
+    long right_decodes = 0, right_unconverged = 0, right_pins_broken = 0;
+    long n_predict_disagree = 0;
+    long w_tried = 0, w_conv = 0, w_acc = 0, w_crc = 0, w_pins_crc = 0;
+    long h_tried = 0, h_conv = 0;
+    double t_right = 0.0, t_wrong = 0.0, snr_sum = 0.0;
+    long n_t_right = 0, n_t_wrong = 0;
+    /* KB_DEMAP=1: the same decodes with the disagreeing tones removed */
+    long dm_right = 0, dm_right_unconv = 0, dm_taken_right = 0, dm_taken_other = 0, dm_burst = 0, dm_burst_wrong = 0;
+    double t_dm = 0.0;
+    long n_dm = 0;
+    for (int t = 0; t < trials; t++) {
+        world_t w;
+        random_call(&rng, w.me);
+        random_call(&rng, w.peer);
+        w.sid = (uint8_t)(((int)(bench_rng_uniform(&rng) * 63) + 1) << 1);
+        w.seed = (uint16_t)(1 + bench_rng_uniform(&rng) * 65534.0);
+        uint8_t f[FL_FB];
+        arq_kb_in_t in;
+        int cls = fl_frame(ty, &w, &rng, f, &in);
+        uint16_t rx_seed = in.seeded ? w.seed : 0;
+        if (wrongseed) {
+            uint16_t other = (uint16_t)(w.seed ^ (1 + (int)(bench_rng_uniform(&rng) * 65534.0)));
+            if (cls == ARQ_KB_CRC_SEEDED) {
+                uint16_t crc = freedv_gen_crc16(f, FL_NPL) ^ other;
+                f[FL_NPL] = (uint8_t)(crc >> 8);
+                f[FL_NPL + 1] = (uint8_t)crc;
+            }
+            if (!rx_seed) rx_seed = w.seed;         /* a plain frame into a session receiver */
+        }
+        for (int i = 0; i < FL_K; i++) info[i] = (f[i >> 3] >> (7 - (i & 7))) & 1;
+        mfsk_ldpc_encode(&mfsk_ldpc_8_16, info, cw);
+        arq_kb_set_t set;
+        arq_kb_predict(&in, &set);
+        modem_kb_hyp_t hy[ARQ_KB_MAX_HYP];
+        int nh = fl_hyps(&set, hy);
+
+        int16_t *buf;
+        double snr;
+        int ntot = fl_burst(f, chan, ch, x, &rng, 0.0, 0.0, &buf, &snr);
+        snr_sum += snr;
+        void *off = fbe->open(MERCURY_MODE_MFSK), *on = fbe->open(MERCURY_MODE_MFSK);
+        fbe->set_crc_seed(off, rx_seed, 1);
+        fbe->set_crc_seed(on, rx_seed, 1);
+        if (fbe->kb_set(on, hy, nh) != nh) { fprintf(stderr, "kb_set refused\n"); return 1; }
+        memset(&r_off, 0, sizeof(r_off));
+        memset(&r_on, 0, sizeof(r_on));
+        modem_mfsk_set_read_tap(off, fl_tap, &r_off);
+        modem_mfsk_set_read_tap(on, fl_tap, &r_on);
+        uint8_t o_off[FL_FB], o_on[FL_FB];
+        int tag_off, tag_on;
+        int k_off = fl_run_rx(off, buf, ntot, o_off, &tag_off);
+        int k_on = fl_run_rx(on, buf, ntot, o_on, &tag_on);
+        free(buf);
+        bool got_off = k_off && !memcmp(o_off, f, FL_FB) && !wrongseed;
+        bool got_on = k_on && !memcmp(o_on, f, FL_FB) && !wrongseed;
+        n_stock += got_off;
+        n_on += got_on;
+        n_stock_wrong += k_off && !got_off;
+        n_on_wrong += k_on && !got_on;
+        if (got_on && !got_off && tag_on > 0 && tag_on < 8) n_on_by_tag[tag_on]++;
+        n_reads_over += r_off.over;
+
+        /* the off receiver's reads, in order */
+        bool reached = false, any = r_off.n > 0;
+        int first_rule[R_N];
+        for (int q = 0; q < R_N; q++) first_rule[q] = -1;
+        int stock_at = -1, built_hyp = -1, dm_first = -1;
+        for (int k = 0; k < r_off.n; k++) {
+            int e = 0;
+            for (int i = 0; i < FL_N; i++) e += (r_off.llr[k][i] < 0.0f) != (cw[i] != 0);
+            bool real = e < 0.35 * FL_N;
+            reached |= real;
+            n_reads++;
+            if (r_off.pass[k]) { if (stock_at < 0) stock_at = k; continue; }
+            n_failed++;
+            n_failed_real += real;
+            n_failed_garb += !real;
+            /* the station's hypotheses, in order, as the receiver tries them */
+            for (int j = 0; j < nh; j++) {
+                modem_mfsk_kb_result_t res;
+                uint8_t o[FL_FB];
+                double t0 = thread_cpu_s();
+                modem_mfsk_kb_decode(off, r_off.llr[k], &hy[j], o, &res);
+                double dt = thread_cpu_s() - t0;
+                bool right = !wrongseed && !memcmp(o, f, FL_FB);
+                h_tried++;
+                h_conv += res.converged;
+                if (hy[j].tag == ty) { t_right += dt; n_t_right++; } else { t_wrong += dt; n_t_wrong++; }
+                if (right) {
+                    right_decodes++;
+                    right_unconverged += !res.converged;
+                    right_pins_broken += !res.pins_held;
+                }
+                for (int q = 0; q < R_N; q++) {
+                    if (!rule_takes(q, &res)) continue;
+                    if (right) rule_right[q]++; else rule_other[q]++;
+                    if (first_rule[q] < 0 && stock_at < 0) first_rule[q] = right ? 1 : 0;
+                }
+                if (rule_takes(R_BUILT, &res) && stock_at < 0 && built_hyp < 0) {
+                    built_hyp = j;
+                    if (right) n_rec_by[j]++;
+                }
+            }
+            if (g_demap) {
+                fl_demap_check(r_off.bins[k], r_off.llr[k]);
+                for (int j = 0; j < nh; j++) {
+                    modem_mfsk_kb_result_t res;
+                    uint8_t o[FL_FB];
+                    double t0 = thread_cpu_s();
+                    int acc = fl_demap(r_off.bins[k], &hy[j], rx_seed, 1, o, &res);
+                    t_dm += thread_cpu_s() - t0;
+                    n_dm++;
+                    bool right = !wrongseed && !memcmp(o, f, FL_FB);
+                    dm_right += right;
+                    dm_right_unconv += right && !res.converged;
+                    if (acc) { if (right) dm_taken_right++; else dm_taken_other++; }
+                    if (acc && dm_first < 0) dm_first = right ? 1 : 0;
+                }
+            }
+            /* the false-accept control on the same read */
+            arq_kb_hyp_t hs[8];
+            int nw = wrong_hyps(ty, &w, hs);
+            for (int j = 0; j < nw; j++) {
+                modem_kb_hyp_t one;
+                if (!fl_hyp(&hs[j], &one)) continue;
+                modem_mfsk_kb_result_t res;
+                uint8_t o[FL_FB];
+                double t0 = thread_cpu_s();
+                modem_mfsk_kb_decode(off, r_off.llr[k], &one, o, &res);
+                t_wrong += thread_cpu_s() - t0;
+                n_t_wrong++;
+                w_tried++;
+                w_conv += res.converged && res.pins_held;
+                w_acc += rule_takes(R_BUILT, &res);
+                w_crc += res.crc_ok;
+                w_pins_crc += res.pins_held && res.crc_ok;
+            }
+        }
+        for (int q = 0; q < R_N; q++) {
+            if (first_rule[q] < 0) continue;
+            if (first_rule[q] == 1 && !got_off) rule_burst[q]++;
+            if (first_rule[q] == 0) rule_burst_wrong[q]++;
+        }
+        if (dm_first == 1 && !got_off) dm_burst++;
+        if (dm_first == 0) dm_burst_wrong++;
+        /* what the bench predicts the on receiver delivered, against what it did */
+        bool pred_on = got_off || (built_hyp >= 0 && first_rule[R_BUILT] == 1);
+        if (pred_on != got_on) n_predict_disagree++;
+        n_reached += reached;
+        n_noread += !any;
+        n_garbonly += any && !reached;
+        fbe->close(off);
+        fbe->close(on);
+    }
+    printf("floor chan %s x %.2f type %s%s seed %llu trials %d meanSNR3k %.2f | no read %ld, garbage only %ld, "
+           "reached %ld | stock %ld (%.1f%%)  known-bits %ld (%.1f%%, +%ld)  by CALL/ACCEPT/STATUS/REQ/POLL/DISC "
+           "%ld/%ld/%ld/%ld/%ld/%ld | wrong frames: stock %ld, known-bits %ld | reads %ld (overflow %ld), failed %ld "
+           "(real %ld, garbage %ld) | right hyps tried %ld converged %ld, recovered by hyp1/hyp2 %ld/%ld | "
+           "control: wrong hyps tried %ld converged %ld accepted %ld (CRC alone would %ld, pins+CRC %ld) | "
+           "redecode ms: own type %.2f (%ld), other %.2f (%ld) | bench/receiver disagree %ld\n",
+           chan_name, x, arq_kb_type_name(ty), wrongseed ? " wrongseed" : "", seed, trials, snr_sum / trials,
+           n_noread, n_garbonly, n_reached, n_stock, 100.0 * n_stock / trials, n_on, 100.0 * n_on / trials,
+           n_on - n_stock, n_on_by_tag[ARQ_KB_CALL], n_on_by_tag[ARQ_KB_ACCEPT], n_on_by_tag[ARQ_KB_STATUS],
+           n_on_by_tag[ARQ_KB_REQ], n_on_by_tag[ARQ_KB_POLL], n_on_by_tag[ARQ_KB_DISCONNECT], n_stock_wrong,
+           n_on_wrong, n_reads, n_reads_over, n_failed, n_failed_real, n_failed_garb, h_tried, h_conv, n_rec_by[0],
+           n_rec_by[1], w_tried, w_conv, w_acc, w_crc, w_pins_crc, n_t_right ? 1000.0 * t_right / n_t_right : 0.0,
+           n_t_right, n_t_wrong ? 1000.0 * t_wrong / n_t_wrong : 0.0, n_t_wrong, n_predict_disagree);
+    printf("  rules, the station's hypotheses on the failed reads: decodes that came out as the frame sent %ld "
+           "(not converged %ld, a pin broken %ld)",
+           right_decodes, right_unconverged, right_pins_broken);
+    for (int q = 0; q < R_N; q++)
+        printf(" | %s: takes %ld of them and %ld others; bursts it would add %ld (wrong %ld)", rule_name[q],
+               rule_right[q], rule_other[q], rule_burst[q], rule_burst_wrong[q]);
+    printf("\n");
+    if (g_demap)
+        printf("  demapper, tones that disagree with a pin removed: decodes that came out as the frame sent %ld "
+               "(not converged %ld); the rule built takes %ld of them and %ld others; bursts it would add %ld "
+               "(wrong %ld); %.2f ms a decode (%ld); without pins it reproduced mfsk_demod on every read but %ld\n",
+               dm_right, dm_right_unconv, dm_taken_right, dm_taken_other, dm_burst, dm_burst_wrong,
+               n_dm ? 1000.0 * t_dm / n_dm : 0.0, n_dm, g_demap_mismatch);
+    fflush(stdout);
+    if (ch) chanutil_close(ch);
+    return 0;
+}
+
+static int floor_noise(int trials, unsigned long long seed)
+{
+    bench_rng rng;
+    bench_rng_seed(&rng, seed);
+    static fl_reads_t r;
+    long frames = 0, reads = 0, tries = 0, conv = 0, acc = 0, crc = 0, pins_crc = 0, nsec = 0;
+    long frames_stock = 0, frames_kb = 0;
+    for (int t = 0; t < trials; t++) {
+        world_t w;
+        random_call(&rng, w.me);
+        random_call(&rng, w.peer);
+        w.sid = (uint8_t)(((int)(bench_rng_uniform(&rng) * 63) + 1) << 1);
+        w.seed = (uint16_t)(1 + bench_rng_uniform(&rng) * 65534.0);
+        arq_kb_hyp_t hs[8];
+        int nw = wrong_hyps(ARQ_KB_NONE, &w, hs);
+        modem_kb_hyp_t all[8];
+        int na = 0;
+        for (int j = 0; j < nw; j++) na += fl_hyp(&hs[j], &all[na]);
+        int16_t *buf;
+        int ntot;
+        if (t & 1) {
+            /* noise alone, the length of a burst and its margins */
+            ntot = (int)(18.0 * FS);
+            buf = malloc(sizeof(int16_t) * (size_t)ntot);
+            for (int i = 0; i < ntot; i++) buf[i] = (int16_t)lrint(1000.0 * bench_rng_gauss(&rng));
+        } else {
+            uint8_t f[FL_FB];
+            arq_kb_in_t in;
+            fl_frame(ARQ_KB_ACCEPT, &w, &rng, f, &in);
+            double snr;
+            ntot = fl_burst(f, CHAN_AWGN, NULL, -6.0, &rng, 0.0, 1.0, &buf, &snr);
+        }
+        nsec += ntot / (int)FS;
+        int p = (t / 2) % ((na + 1) / 2);
+        void *rx = fbe->open(MERCURY_MODE_MFSK);
+        fbe->set_crc_seed(rx, w.seed, 1);
+        fbe->kb_set(rx, &all[2 * p], 2 * p + 1 < na ? 2 : 1);
+        memset(&r, 0, sizeof(r));
+        modem_mfsk_set_read_tap(rx, fl_tap, &r);
+        uint8_t o[FL_FB];
+        int tag;
+        int nf = fl_run_rx(rx, buf, ntot, o, &tag);
+        frames += nf;
+        if (nf) {
+            /* a frame out of nothing: say whose decode it was */
+            int stock_pass = 0;
+            for (int k = 0; k < r.n; k++) stock_pass |= r.pass[k];
+            if (tag) frames_kb += nf; else frames_stock += nf;
+            fprintf(stderr, "floornoise trial %d (%s): %d frame(s), %s, first bytes %02x %02x %02x %02x\n", t,
+                    (t & 1) ? "noise" : "payload faded out", nf,
+                    tag ? "known bits" : stock_pass ? "the stock decode" : "?", o[0], o[1], o[2], o[3]);
+        }
+        free(buf);
+        reads += r.n;
+        for (int k = 0; k < r.n; k++)
+            for (int j = 0; j < na; j++) {
+                modem_mfsk_kb_result_t res;
+                tries++;
+                acc += modem_mfsk_kb_decode(rx, r.llr[k], &all[j], o, &res);
+                conv += res.converged && res.pins_held;
+                crc += res.crc_ok;
+                pins_crc += res.pins_held && res.crc_ok;
+            }
+        fbe->close(rx);
+    }
+    printf("floornoise trials %d seed %llu (%ld s) | frames delivered %ld (stock %ld, known bits %ld) | reads %ld, "
+           "decodes under every hypothesis %ld: converged with their pins %ld, accepted %ld (CRC alone would %ld, "
+           "pins+CRC %ld)\n",
+           trials, seed, nsec, frames, frames_stock, frames_kb, reads, tries, conv, acc, crc, pins_crc);
+    fflush(stdout);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     init_model();
+    g_demap = getenv("KB_DEMAP") && getenv("KB_DEMAP")[0] == '1';
+    mfsk_init(&fl_m, 32, FL_NCAR, 1);
+    mfsk_interleave_init(fl_ilv, FL_NSYM * 5);
+    fl_ws = mfsk_ldpc_ws_new();
     ldpc_codes_setup(&L, "H_256_768_22");
     set_data_bits_per_frame(&L, 128);
     if (argc >= 7 && !strcmp(argv[1], "deliver")) {
@@ -490,8 +1056,18 @@ int main(int argc, char **argv)
     }
     if (argc >= 4 && !strcmp(argv[1], "noise"))
         return noise_only(atoi(argv[2]), strtoull(argv[3], NULL, 10));
+    if (argc >= 7 && !strcmp(argv[1], "floor")) {
+        int ty = type_from_name(argv[6]);
+        if (!ty) { fprintf(stderr, "bad type %s\n", argv[6]); return 1; }
+        return floor_deliver(argv[2], atof(argv[3]), atoi(argv[4]), strtoull(argv[5], NULL, 10), ty,
+                             argc >= 8 && !strcmp(argv[7], "wrongseed"));
+    }
+    if (argc >= 4 && !strcmp(argv[1], "floornoise"))
+        return floor_noise(atoi(argv[2]), strtoull(argv[3], NULL, 10));
     fprintf(stderr,
             "usage: kb_bench deliver CHAN X TRIALS SEED TYPE [wrongseed]\n"
-            "       kb_bench noise TRIALS SEED\n");
+            "       kb_bench noise TRIALS SEED\n"
+            "       kb_bench floor CHAN X TRIALS SEED TYPE [wrongseed]\n"
+            "       kb_bench floornoise TRIALS SEED\n");
     return 1;
 }

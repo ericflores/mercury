@@ -377,7 +377,7 @@ static uint64_t level_air(const car_t *c, int lv) { return mode_air(lmode(c, lv)
  * peer still on DATAC15 missed the MFSK (sim, cliff:-5 bidir).  Nor on the
  * start rung: level 0 begins at -2 dB, where the control mode still works and
  * a 13.5 s MFSK control frame is pure cost. */
-#define CTL_FLOOR_MARK   0x07
+#define CTL_FLOOR_MARK   CAR_CTL_FLOOR_MARK
 /* Silence is evidence too.  When the channel falls below the control mode
  * nothing decodes, so no reading says so: both ends kept the SNR they had,
  * and the caller re-sent its DATAC16 handover every 11 s for 40 minutes

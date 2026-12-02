@@ -1,0 +1,100 @@
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 1, "rc": 0, "t": 242.3, "conn": 130.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 1, "rc": 0, "t": 242.35, "conn": 130.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 2, "rc": 0, "t": 139.06, "conn": 67.0, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 2, "rc": 0, "t": 163.02, "conn": 66.7, "mode": "MFSK", "rec": {"A": [["DISCONNECT", "100"]], "B": []}, "inb": [-12.4, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 3, "rc": 0, "t": 95.09, "conn": 66.6, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.6, -12.1], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 3, "rc": 0, "t": 129.46, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 4, "rc": 0, "t": 144.37, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 9, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 4, "rc": 0, "t": 144.42, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 5, "rc": 0, "t": 95.15, "conn": 66.9, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.6, -12.1], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 5, "rc": 0, "t": 242.07, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 1, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 6, "rc": 0, "t": 246.24, "conn": 134.1, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 6, "rc": 0, "t": 123.8, "conn": 67.1, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 1, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 7, "rc": 0, "t": 246.21, "conn": 134.1, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 7, "rc": 0, "t": 124.24, "conn": 66.7, "mode": "MFSK", "rec": {"A": [["STATUS", "100"]], "B": [["CALL", "100"], ["POLL", "100"]]}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 8, "rc": 0, "t": 158.63, "conn": 67.0, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.4, -12.1], "late": 4, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 8, "rc": 0, "t": 129.5, "conn": 66.9, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"]], "B": [["POLL", "100"]]}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 9, "rc": 0, "t": 124.03, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 2, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 9, "rc": 0, "t": 191.11, "conn": 133.8, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.3, -12.0], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 10, "rc": 0, "t": 191.43, "conn": 134.1, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.3, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 10, "rc": 0, "t": 157.33, "conn": 67.0, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.4, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 11, "rc": 0, "t": 242.5, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 11, "rc": 0, "t": 242.6, "conn": 130.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 12, "rc": 0, "t": 242.92, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 12, "rc": 0, "t": 124.08, "conn": 66.9, "mode": "MFSK", "rec": {"A": [], "B": [["CALL", "100"]]}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 13, "rc": 0, "t": 242.32, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 13, "rc": 0, "t": 242.22, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 3, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 14, "rc": 0, "t": 137.36, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 14, "rc": 0, "t": 158.06, "conn": 67.0, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"]], "B": []}, "inb": [-12.4, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 15, "rc": 0, "t": 242.93, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 15, "rc": 0, "t": 242.21, "conn": 130.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 3, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 16, "rc": 0, "t": 242.94, "conn": 130.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 1, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 16, "rc": 0, "t": 188.03, "conn": 130.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.3, -12.0], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 17, "rc": 0, "t": 242.04, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 17, "rc": 0, "t": 123.46, "conn": 66.8, "mode": "MFSK", "rec": {"A": [["STATUS", "100"]], "B": []}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 18, "rc": 0, "t": 225.94, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.3, -12.1], "late": 0, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 18, "rc": 0, "t": 143.86, "conn": 66.6, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 19, "rc": 0, "t": 242.91, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-12.2, -12.0], "late": 1, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 19, "rc": 0, "t": 124.07, "conn": 66.6, "mode": "MFSK", "rec": {"A": [], "B": [["CALL", "100"]]}, "inb": [-12.5, -12.1], "late": 1, "delivered": true}
+{"var": "off", "chan": "none", "no": "-5.5", "seed": 20, "rc": 0, "t": 211.2, "conn": 66.9, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.3, -12.1], "late": 3, "delivered": true}
+{"var": "on", "chan": "none", "no": "-5.5", "seed": 20, "rc": 0, "t": 128.68, "conn": 67.1, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-12.5, -12.1], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 101, "rc": 0, "t": 303.68, "conn": 131.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-10.0, -9.4], "late": 1, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 101, "rc": 0, "t": 196.59, "conn": 66.6, "mode": "MFSK", "rec": {"A": [["DISCONNECT", "100"]], "B": [["CALL", "100"]]}, "inb": [-10.4, -9.5], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 102, "rc": 0, "t": 248.42, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.4, -9.2], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 102, "rc": 0, "t": 242.96, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.4, -9.2], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 103, "rc": 0, "t": 242.67, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.9, -9.7], "late": 11, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 103, "rc": 0, "t": 242.77, "conn": 130.6, "mode": "MFSK500", "rec": {"A": [], "B": [["CALL", "23"]]}, "inb": [-9.8, -10.0], "late": 2, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 104, "rc": 0, "t": 242.64, "conn": 130.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.4, -9.1], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 104, "rc": 0, "t": 248.38, "conn": 130.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.6, -9.3], "late": 1, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 105, "rc": 1, "t": 180.37, "conn": null, "mode": "-", "rec": {"A": [], "B": []}, "inb": [-10.1, -9.8], "late": 0, "delivered": false}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 105, "rc": 0, "t": 195.43, "conn": 138.1, "mode": "MFSK500", "rec": {"A": [], "B": [["CALL", "100"]]}, "inb": [-10.4, -9.4], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 106, "rc": 0, "t": 243.21, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-10.1, -9.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 106, "rc": 0, "t": 124.11, "conn": 66.6, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"], ["STATUS", "100"]], "B": [["CALL", "23"], ["POLL", "100"]]}, "inb": [-10.0, -10.0], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 107, "rc": 0, "t": 242.61, "conn": 130.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.6, -9.8], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 107, "rc": 0, "t": 187.86, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.8, -9.6], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 108, "rc": 0, "t": 223.42, "conn": 132.2, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.8, -9.7], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 108, "rc": 0, "t": 212.15, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": [["CALL", "100"]]}, "inb": [-9.6, -9.8], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 109, "rc": 0, "t": 246.02, "conn": 134.2, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.9, -9.8], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 109, "rc": 0, "t": 157.96, "conn": 66.7, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"], ["STATUS", "100"]], "B": [["POLL", "100"]]}, "inb": [-9.9, -9.8], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 110, "rc": 0, "t": 259.29, "conn": 146.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.9, -9.6], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 110, "rc": 0, "t": 281.7, "conn": 132.8, "mode": "MFSK500", "rec": {"A": [], "B": [["CALL", "100"]]}, "inb": [-9.7, -9.2], "late": 3, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 111, "rc": 0, "t": 242.82, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.5, -10.1], "late": 27, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 111, "rc": 0, "t": 302.97, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.6, -9.9], "late": 6, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 112, "rc": 0, "t": 242.93, "conn": 130.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.8, -9.5], "late": 5, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 112, "rc": 0, "t": 123.88, "conn": 66.7, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"], ["DISCONNECT", "100"]], "B": [["CALL", "100"]]}, "inb": [-9.3, -9.6], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 113, "rc": 0, "t": 255.43, "conn": 143.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.6, -9.4], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 113, "rc": 0, "t": 255.41, "conn": 143.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.6, -9.4], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 114, "rc": 0, "t": 242.84, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.7, -9.6], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 114, "rc": 0, "t": 124.51, "conn": 66.8, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"], ["DISCONNECT", "100"]], "B": [["CALL", "100"], ["POLL", "100"]]}, "inb": [-9.7, -9.5], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 115, "rc": 0, "t": 242.5, "conn": 130.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.9, -9.7], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 115, "rc": 0, "t": 188.03, "conn": 130.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.9, -9.6], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 116, "rc": 0, "t": 243.2, "conn": 131.0, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-10.0, -9.4], "late": 1, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 116, "rc": 1, "t": 180.37, "conn": null, "mode": "-", "rec": {"A": [], "B": []}, "inb": [-9.9, -10.5], "late": 0, "delivered": false}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 117, "rc": 0, "t": 163.71, "conn": 67.2, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-10.2, -10.0], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 117, "rc": 0, "t": 279.51, "conn": 66.8, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"]], "B": []}, "inb": [-10.1, -10.3], "late": 4, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 118, "rc": 0, "t": 245.94, "conn": 133.8, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-10.3, -9.4], "late": 2, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 118, "rc": 0, "t": 110.34, "conn": 66.8, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"]], "B": []}, "inb": [-9.4, -10.5], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 119, "rc": 0, "t": 243.06, "conn": 131.2, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.5, -9.4], "late": 1, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 119, "rc": 0, "t": 243.43, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [["ACCEPT", "103"]], "B": []}, "inb": [-9.6, -9.5], "late": 0, "delivered": true}
+{"var": "off", "chan": "ccir-poor", "no": "-8", "seed": 120, "rc": 0, "t": 243.24, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.7, -9.6], "late": 0, "delivered": true}
+{"var": "on", "chan": "ccir-poor", "no": "-8", "seed": 120, "rc": 0, "t": 243.24, "conn": 130.4, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.8, -9.4], "late": 0, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 101, "rc": 0, "t": 242.93, "conn": 130.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.9, -9.7], "late": 4, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 101, "rc": 1, "t": 396.91, "conn": 66.6, "mode": "MFSK", "rec": {"A": [], "B": [["CALL", "100"], ["POLL", "100"]]}, "inb": [-10.4, -10.4], "late": 29, "delivered": false}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 102, "rc": 1, "t": 180.36, "conn": null, "mode": "-", "rec": {"A": [], "B": []}, "inb": [-9.3, -9.9], "late": 0, "delivered": false}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 102, "rc": 0, "t": 251.95, "conn": 140.1, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.4, -9.0], "late": 0, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 103, "rc": 0, "t": 230.94, "conn": 66.9, "mode": "MFSK", "rec": {"A": [["DISCONNECT", "100"]], "B": []}, "inb": [-9.9, -10.1], "late": 0, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 103, "rc": 0, "t": 163.24, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-10.3, -9.5], "late": 0, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 107, "rc": 0, "t": 188.34, "conn": 130.6, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.7, -9.6], "late": 0, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 107, "rc": 0, "t": 243.62, "conn": 131.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.6, -10.0], "late": 0, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 108, "rc": 0, "t": 189.45, "conn": 132.1, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.9, -9.1], "late": 0, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 108, "rc": 0, "t": 223.51, "conn": 132.1, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.7, -9.7], "late": 12, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 104, "rc": 0, "t": 242.57, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.4, -9.2], "late": 7, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 109, "rc": 0, "t": 129.44, "conn": 66.7, "mode": "MFSK", "rec": {"A": [["ACCEPT", "100"], ["DISCONNECT", "100"]], "B": []}, "inb": [-10.1, -10.2], "late": 0, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 104, "rc": 0, "t": 242.65, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.4, -9.2], "late": 0, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 109, "rc": 0, "t": 252.28, "conn": 139.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-10.1, -9.8], "late": 0, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 105, "rc": 0, "t": 242.98, "conn": 130.7, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.9, -8.9], "late": 0, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 110, "rc": 0, "t": 271.91, "conn": 133.2, "mode": "MFSK500", "rec": {"A": [], "B": []}, "inb": [-9.7, -9.4], "late": 0, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 105, "rc": 0, "t": 187.55, "conn": 130.3, "mode": "MFSK500", "rec": {"A": [], "B": [["CALL", "100"]]}, "inb": [-9.9, -9.2], "late": 1, "delivered": true}
+{"var": "onA", "chan": "ccir-poor", "no": "-8", "seed": 106, "rc": 0, "t": 129.3, "conn": 66.8, "mode": "MFSK", "rec": {"A": [], "B": []}, "inb": [-10.1, -9.2], "late": 0, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 110, "rc": 0, "t": 248.46, "conn": 136.6, "mode": "MFSK500", "rec": {"A": [], "B": [["CALL", "100"]]}, "inb": [-9.7, -9.5], "late": 12, "delivered": true}
+{"var": "onB", "chan": "ccir-poor", "no": "-8", "seed": 106, "rc": 0, "t": 128.9, "conn": 66.6, "mode": "MFSK", "rec": {"A": [], "B": [["CALL", "23"]]}, "inb": [-10.1, -9.6], "late": 0, "delivered": true}

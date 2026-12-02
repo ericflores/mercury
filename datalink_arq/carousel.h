@@ -509,8 +509,11 @@ bool     car_peer_ending(const car_t *c);
  *                     (car_opened_block false): 64 bits, every need "none
  *                     seen" and no gap.  Its type (0, or 3 from an ending
  *                     peer) is not fixed.
- * A frame on the floor (to a control-deaf peer) has another layout. */
+ * A frame on the floor (to a control-deaf peer) has another layout: the
+ * byte CAR_CTL_FLOOR_MARK, these CAR_POLL_BYTES, then zeros to the end of
+ * the floor's frame (put_ctl in carousel.c). */
 enum { CAR_KNOWN_STATUS = 1, CAR_KNOWN_REQ, CAR_KNOWN_POLL_UNSEEN };
+#define CAR_CTL_FLOOR_MARK 0x07
 bool   car_ctl_known(int kind, uint8_t value[CAR_POLL_BYTES], uint8_t mask[CAR_POLL_BYTES]);
 /* I have opened a block in this session: the peer may know of it. */
 bool   car_opened_block(const car_t *c);

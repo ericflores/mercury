@@ -262,6 +262,10 @@ typedef struct {
      * (mfsk_be_set_read_hook); NULL in the modem. */
     mfsk_read_hook_fn read_hook;
     void    *read_hook_user;
+    /* Known bits (mfsk/mfsk_known_bits.c): the hypotheses a read that fails
+     * its CRC is decoded again under; none (always, with the switch off)
+     * and no read tap leave the receive path the stock one. */
+    mfsk_kb_t kb;
 } mfsk_modem_t;
 
 /* Windowed-sinc low-pass (matches the harness). */
@@ -994,6 +998,9 @@ static int mfsk_iter_crc(void *user, const int *info)
     return mfsk_frame_crc_ok(c->h, info, c->bytes_out);
 }
 
+/* The read tap (mfsk_known_bits.h) hands the bins over as (re, im) pairs. */
+_Static_assert(sizeof(mfsk_cplx) == 2 * sizeof(double), "mfsk_cplx is two doubles");
+
 /* Demod and decode the payload as rd reads it, the dial offset refined about
  * acquisition's.  Leaves the LLRs in llr_di and what it did in dm_*; returns
  * whether the frame passed its CRC (bytes_out filled). */
@@ -1067,6 +1074,12 @@ static int mfsk_decode_at(mfsk_modem_t *h, long key, const mfsk_read_t *rd, uint
             h->read_path = MFSK_DECODE_PATH_ITERATIVE;
         }
     }
+
+    /* Known bits (mfsk_known_bits.c): with no hypothesis held and no tap,
+     * nothing more. */
+    if (h->kb.n > 0 || h->kb.tap)
+        pass = mfsk_kb_after_read(&h->kb, h->code, h->ldpc, h->llr_di, (const double *)h->rb, h->NPAY,
+                                  MFSK_NCAR, pass, h->crc_seed, h->crc_accept_plain, bytes_out, &h->rx_seeded);
     return pass;
 }
 
@@ -1966,6 +1979,35 @@ static void mfsk_be_set_harq(void *ctx, int enabled)
     if (!enabled) mfsk_be_harq_reset(ctx);
 }
 
+static int mfsk_be_kb_set(void *ctx, const modem_kb_hyp_t *hy, int n)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    return h ? mfsk_kb_set(&h->kb, hy, n, h->frame_bytes - 2) : 0;
+}
+
+static int mfsk_be_kb_hit(void *ctx, int *npinned)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    return h ? mfsk_kb_hit(&h->kb, npinned) : 0;
+}
+
+void modem_mfsk_set_read_tap(void *ctx, modem_mfsk_read_tap_fn fn, void *arg)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (!h) return;
+    h->kb.tap = fn;
+    h->kb.tap_arg = arg;
+}
+
+int modem_mfsk_kb_decode(void *ctx, const float *llr, const modem_kb_hyp_t *hy, uint8_t *bytes_out,
+                         modem_mfsk_kb_result_t *r)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (r) memset(r, 0, sizeof(*r));
+    if (!h || !llr || !hy || !bytes_out) return 0;
+    return mfsk_kb_decode(&h->kb, h->code, h->ldpc, llr, hy, h->crc_seed, h->crc_accept_plain, bytes_out, r);
+}
+
 const modem_backend_t modem_backend_mfsk = {
     .name             = "mfsk",
     .open             = mfsk_be_open,
@@ -1992,6 +2034,8 @@ const modem_backend_t modem_backend_mfsk = {
     .set_crc_seed     = mfsk_be_set_crc_seed,
     .rx_crc_seeded    = mfsk_be_rx_crc_seeded,
     .get_freq_offset  = mfsk_be_get_freq_offset,
+    .kb_set           = mfsk_be_kb_set,
+    .kb_hit           = mfsk_be_kb_hit,
 };
 
 

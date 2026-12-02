@@ -316,10 +316,11 @@ the loaded VM:
   unknown fields are random; it does not model a station whose state is
   wrong (a hypothesis that does not match only fails, as the wrong-type
   control shows).
-- The MFSK floor is not covered: control frames on MFSK (to a control-deaf
-  peer, CALLs and ACCEPTs at the floor) have another layout, padded to 98
-  bytes, with far more known bits, and go through the payload decoder.
-  Left for a later step.
+- The MFSK floor is not covered here: control frames on MFSK (to a
+  control-deaf peer, CALLs and ACCEPTs at the floor) have another layout,
+  padded to 98 bytes, with far more known bits, and go through the payload
+  decoder. Built and measured since, behind the same switch:
+  `docs/KNOWN-BITS-FLOOR-FINDINGS.md`.
 - The false-accept bound rests on 13,261 decodes; CRC16's own 2^-16 on top
   of it is not measured but follows from the CRC.
 - Timings on a loaded shared VM; no Raspberry Pi.

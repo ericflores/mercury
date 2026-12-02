@@ -16,6 +16,7 @@
 #define MERCURY_MODEM_MFSK_H
 
 #include "modem_backend.h"
+#include "mfsk/mfsk_known_bits.h"   /* the known-bits types of the test API below */
 
 /* Mode integer for the MFSK fringe mode.  Chosen well clear of the FreeDV
  * mode enum (which currently tops out at QAM16C2=25) so it can never collide
@@ -197,5 +198,30 @@ void mfsk_pattern_window_reset(mfsk_pattern_window_t *w);
 
 /* Free the window's buffer (safe on a zeroed or already-freed window). */
 void mfsk_pattern_window_free(mfsk_pattern_window_t *w);
+
+/* ---- Known bits on the floor (docs/KNOWN-BITS-FLOOR-FINDINGS.md) ----
+ * The receive path is kb_set / kb_hit in the backend's vtable.  These two
+ * are for the tests and the bench (utils/kb_bench floor).
+ *
+ * modem_mfsk_set_read_tap: call fn after every payload read the instance
+ * makes, with the read's soft bits (n of them, in code order: payload bits
+ * first, MSB first, then the parity; positive meaning 0), its stock verdict
+ * (the CRC of the plain decode), before any hypothesis is tried, and the
+ * depadded FFT bins mfsk_demod demapped them from (nsym symbols of ncar
+ * bins, each bin its real and imaginary part).  fn NULL: none (the
+ * default).  It changes nothing the receiver does.
+ *
+ * modem_mfsk_kb_decode: decode llr (soft bits as a read tap gets them)
+ * under the hypothesis h exactly as a failed read is decoded again, with the
+ * instance's seed and decoder; bytes_out gets the decode's frame (payload
+ * and CRC16) whatever the verdict.  Returns 1 if the frame would be taken:
+ * the decode converged (its hard decisions are a codeword), every pinned
+ * bit came out as pinned, and the CRC16 is of h's class.  r, if not NULL,
+ * gets each of the three apart, for the bench's alternative rules. */
+typedef mfsk_kb_read_tap_fn modem_mfsk_read_tap_fn;
+void modem_mfsk_set_read_tap(void *ctx, modem_mfsk_read_tap_fn fn, void *arg);
+typedef mfsk_kb_result_t modem_mfsk_kb_result_t;
+int  modem_mfsk_kb_decode(void *ctx, const float *llr, const modem_kb_hyp_t *h, uint8_t *bytes_out,
+                          modem_mfsk_kb_result_t *r);
 
 #endif /* MERCURY_MODEM_MFSK_H */

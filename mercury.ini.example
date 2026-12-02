@@ -295,12 +295,17 @@ rx_decision_directed = false
 ; state the ARQ knows most of the frame it expects: of an ACCEPT, as the
 ; caller, 81 of 112 bits (its session id and callsign, the CRC of the station
 ; it called, the zero bytes), of a STATUS 92, of a DISCONNECT 56, of a CALL
-; for its own callsign 23.  At most two such guesses per failed frame, and a
-; frame is taken only if the decode converged and its CRC passes; a wrong
-; guess fails the CRC.  Receiver only: it works with any peer.  true or false
-; (default false).  Bench-measured (docs/KNOWN-BITS-FINDINGS.md); not yet
-; tried on the air.  Costs one or two more LDPC decodes (about 5-9 ms each)
-; on a control frame that failed.  Not part of rx_improvements.
+; for its own callsign 23.  On the MFSK floor, where control goes below
+; DATAC16's reach, the same frames are padded with zeros to 98 bytes, and
+; 695 to 776 of their 784 bits are known: there the floor's receiver tries
+; them on every read that fails.  At most two such guesses per failed frame
+; or read, and a frame is taken only if the decode converged, every known
+; bit came out as known and its CRC passes; a wrong guess fails.  Receiver
+; only: it works with any peer.  true or false (default false).
+; Bench-measured (docs/KNOWN-BITS-FINDINGS.md, docs/KNOWN-BITS-FLOOR-
+; FINDINGS.md); not yet tried on the air.  Costs one or two more LDPC
+; decodes on a control frame that failed (about 5-9 ms each on DATAC16,
+; 0.4-2.6 ms on the floor).  Not part of rx_improvements.
 ; MERCURY_KNOWN_BITS=1 overrides it.
 rx_known_bits = false
 

@@ -52,6 +52,54 @@ cheap and recovers most control frames that reach the decoder, above all
 those whose content the receiver can predict (ACCEPT, STATUS, DISCONNECT).
 What limits control frames at the cliff is acquisition, before the decoder.
 
+## Second measurement: cap the sum-product, then OSD-2
+
+Question: does BP need 100 iterations before OSD, and is it better to
+resume BP between OSD attempts? Same frames, seeds and trial counts as
+above (6,413 frames reaching the decoder); BP resumed with its message
+arrays kept, checked bit-identical against uninterrupted runs on 4,446
+inputs; known bits pinned from the first iteration (one BP run). Shares
+are of frames that reach the decoder. Full tables:
+`docs/osd-cap-results/RESULTS.md`.
+
+| No known bits | AWGN −12/−13/−14 dB | CCIR Poor −9.2/−11.3/−13.2 dB | CPU ms, mean / failing frame (AWGN) |
+|---|---|---|---|
+| BP 100 (today) | 77.9 / 29.3 / 3.7 % | 83.0 / 59.4 / 26.7 % | 6.9 / 10.2 |
+| BP 10 + OSD-2 | 88.0 / 55.3 / 8.9 % | 90.0 / 72.5 / 42.2 % | 2.0 / 2.3 |
+| BP 20 + OSD-2 | 89.7 / 60.8 / 10.7 % | 90.2 / 72.8 / 44.2 % | 2.7 / 3.3 |
+| BP 30 + OSD-2 | 90.3 / 60.3 / 11.3 % | 89.9 / 73.0 / 43.7 % | 3.3 / 4.4 |
+| BP 100 + OSD-2 | 90.2 / 61.4 / 11.3 % | 90.2 / 73.3 / 44.0 % | 7.5 / 11.7 |
+| (BP 10 + OSD-2) × 3 | 90.5 / 63.5 / 13.2 % | 90.7 / 74.8 / 44.9 % | 3.4 / 6.7 |
+| (BP 5 + OSD-2) × 6 | 91.0 / 65.1 / 14.4 % | 90.9 / 75.5 / 45.6 % | 4.3 / 10.1 |
+
+- **A cap of 20-30 iterations then one OSD-2 delivers as much as 100 + OSD
+  (within about one point) for less than half the mean CPU** and about a
+  third on a failing frame. A cap of 10 loses up to 6 points without known
+  bits; with ACCEPT's 81 bits pinned, 10 + OSD already gives everything
+  (99.1 / 97.7 / 94.5 % AWGN, 98.8 / 98.0 / 96.4 % CCIR, 1.0 ms mean).
+- **Resuming BP between OSD attempts never delivers less**: (10 + OSD) × 3
+  delivers every frame 30 + OSD does plus 45 (AWGN) and 40 (CCIR) more, at
+  about the same mean CPU, but a hopeless frame costs 6.7 instead of 4.4 ms
+  and 6 CRC checks instead of 2. (5 + OSD) × 6 delivers the most and costs
+  as much as today's BP on a hopeless frame. With known bits the extra
+  rounds add 0-4 points.
+- **False accepts**: 10 in 76,956 sign-randomised control trials over all
+  schedules, in line with 2^-16 per CRC check; one wrong real frame passed
+  the CRC, in (5 + OSD) × 6 through BP's own decisions (0.64 expected from
+  its 42,151 checks on wrong words); 0 in 2,910 wrong-place captures per
+  schedule. More checkpoints mean more exposure, roughly in proportion.
+- **Part of the saving is not OSD**: on this code BP rarely meets its own
+  stopping rule (every parity check satisfied, computed from the signs of
+  the extrinsic messages), so it runs 100 iterations even on frames it
+  decodes: 931 of 1,163 at AWGN −12 dB. Even well above the cliff it
+  happens: in a separate check (`docs/osd-cap-results/tools/short_stop.c`,
+  300 BPSK frames per case at σ = 0.8 and 0.6, every frame's data bits
+  decoded right), 4-9 % of the frames ran all 100 iterations with the code
+  shortened as in DATAC16 and 6-11 % on the full code. A CRC check at a
+  checkpoint saves that time; BP's decisions
+  alone at 30 iterations pass the CRC on fewer frames than at 100 (70.6
+  against 77.9 % at AWGN −12 dB), so the cap needs the OSD behind it.
+
 ## Caveats
 
 - Known-bit values are those actually sent: a correct prediction is

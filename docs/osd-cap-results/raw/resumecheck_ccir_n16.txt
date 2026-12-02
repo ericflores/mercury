@@ -1,0 +1,9 @@
+resumecheck raw/ccir_n16.frm: 1992 inputs (996 captures + as many sign-randomised), 48 converged within 30
+  10+10+10         vs uninterrupted  30: decisions differ 0, accumulated posteriors differ (bitwise) 0, parity count differs 0, iterations differ 0
+  5x6              vs uninterrupted  30: decisions differ 0, accumulated posteriors differ (bitwise) 0, parity count differs 0, iterations differ 0
+  15+15            vs uninterrupted  30: decisions differ 0, accumulated posteriors differ (bitwise) 0, parity count differs 0, iterations differ 0
+  30 (one call)    vs uninterrupted  30: decisions differ 0, accumulated posteriors differ (bitwise) 0, parity count differs 0, iterations differ 0
+  50+50            vs uninterrupted 100: decisions differ 0, accumulated posteriors differ (bitwise) 0, parity count differs 0, iterations differ 0
+  100 (one call)   vs uninterrupted 100: decisions differ 0, accumulated posteriors differ (bitwise) 0, parity count differs 0, iterations differ 0
+  1x30             vs uninterrupted  30: decisions differ 0, accumulated posteriors differ (bitwise) 0, parity count differs 0, iterations differ 0
+  CPU, 100 iterations: stock run_ldpc_decoder_post 9.487 ms, resumable 9.512 ms per input

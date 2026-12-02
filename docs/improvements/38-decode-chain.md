@@ -55,6 +55,14 @@ and decoder, then OSD.
    posteriors accumulated over the iterations; the CRC is the acceptance
    check, never extra parity equations.
 
+**Schedule (measured, `docs/osd-cap-results/RESULTS.md`).** Pin the known
+bits from the first iteration (one BP run, not two), cap BP at 20-30
+iterations with a CRC check at the cap, then one OSD-2: as many frames as
+100 + OSD for less than half the CPU. A cap of 10 is enough when ACCEPT's
+81 bits are pinned. Resuming BP between OSD attempts ((10 + OSD) × 3)
+delivers 1-3 points more at the cliff but costs a hopeless frame more CPU
+and more CRC checks; offer it as a setting, not the default.
+
 ## Tests
 
 - Each switch off: bit-identical behaviour (the usual test).

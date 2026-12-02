@@ -972,6 +972,7 @@ static int floor_noise(int trials, unsigned long long seed)
     bench_rng_seed(&rng, seed);
     static fl_reads_t r;
     long frames = 0, reads = 0, tries = 0, conv = 0, acc = 0, crc = 0, pins_crc = 0, nsec = 0;
+    long frames_stock = 0, frames_kb = 0;
     for (int t = 0; t < trials; t++) {
         world_t w;
         random_call(&rng, w.me);
@@ -1006,7 +1007,17 @@ static int floor_noise(int trials, unsigned long long seed)
         modem_mfsk_set_read_tap(rx, fl_tap, &r);
         uint8_t o[FL_FB];
         int tag;
-        frames += fl_run_rx(rx, buf, ntot, o, &tag);
+        int nf = fl_run_rx(rx, buf, ntot, o, &tag);
+        frames += nf;
+        if (nf) {
+            /* a frame out of nothing: say whose decode it was */
+            int stock_pass = 0;
+            for (int k = 0; k < r.n; k++) stock_pass |= r.pass[k];
+            if (tag) frames_kb += nf; else frames_stock += nf;
+            fprintf(stderr, "floornoise trial %d (%s): %d frame(s), %s, first bytes %02x %02x %02x %02x\n", t,
+                    (t & 1) ? "noise" : "payload faded out", nf,
+                    tag ? "known bits" : stock_pass ? "the stock decode" : "?", o[0], o[1], o[2], o[3]);
+        }
         free(buf);
         reads += r.n;
         for (int k = 0; k < r.n; k++)
@@ -1020,9 +1031,10 @@ static int floor_noise(int trials, unsigned long long seed)
             }
         fbe->close(rx);
     }
-    printf("floornoise trials %d seed %llu (%ld s) | frames delivered %ld | reads %ld, decodes under every "
-           "hypothesis %ld: converged with their pins %ld, accepted %ld (CRC alone would %ld, pins+CRC %ld)\n",
-           trials, seed, nsec, frames, reads, tries, conv, acc, crc, pins_crc);
+    printf("floornoise trials %d seed %llu (%ld s) | frames delivered %ld (stock %ld, known bits %ld) | reads %ld, "
+           "decodes under every hypothesis %ld: converged with their pins %ld, accepted %ld (CRC alone would %ld, "
+           "pins+CRC %ld)\n",
+           trials, seed, nsec, frames, frames_stock, frames_kb, reads, tries, conv, acc, crc, pins_crc);
     fflush(stdout);
     return 0;
 }

@@ -52,6 +52,26 @@
  *       and postamble at -6 dB SNR3k), and noise alone, to receivers holding
  *       every pair of hypotheses; every read decoded under every type's.
  *
+ *   kb_bench chain CHAN X TRIALS SEED TYPE [wrongseed]
+ *       The decode chain (docs/OSD-CHAIN-FINDINGS.md), on the bursts and the
+ *       failed packets of `deliver`: two receivers on the same samples, one
+ *       with known bits (the re-decode of docs/KNOWN-BITS-FINDINGS.md), one
+ *       with known bits and the chain (freedv_set_osd).  Per burst: the
+ *       stock decode; known bits alone ("kb"); the hypotheses through the
+ *       chain ("kb+chain": pins, sum-product capped at 25, OSD-2, the CRC);
+ *       the chain with nothing known but the code's own unused bits
+ *       ("osd0", both CRC classes the instance accepts); and what the modem
+ *       does with the switch on, hypotheses then osd0 ("full").  Frames
+ *       delivered, wrong frames accepted, CRC checks, CPU per failed packet.
+ *       Controls on the same failed packets: every wrong hypothesis through
+ *       the chain; the frames' magnitudes with random signs (no codeword
+ *       underneath) through the chain with and without the right
+ *       hypothesis; with wrongseed every accept is false.
+ *   kb_bench chainnoise TRIALS SEED
+ *       Noise-only windows through a receiver with the chain on: every
+ *       packet it completes decoded again under every type's hypothesis and
+ *       with nothing known.
+ *
  * Prints one summary line per run.  Not part of the modem: a bench tool.
  *
  * Copyright (C) 2026 Rhizomatica
@@ -71,6 +91,8 @@
 #include "interldpc.h"
 #include "ldpc_codes.h"
 #include "mpdecode_core.h"
+
+#include "decode_chain.h"
 
 #include "datalink_arq/arq.h"
 #include "datalink_arq/arq_fsm.h"
@@ -1039,6 +1061,365 @@ static int floor_noise(int trials, unsigned long long seed)
     return 0;
 }
 
+
+/* ======================================================================
+ * The decode chain
+ * ====================================================================== */
+static double cpu_thread_s(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+}
+
+/* the CRC rule of freedv_redecode_known / freedv_redecode_osd, for the
+ * controls that call the chain on soft bits of their own */
+typedef struct { uint16_t seed; int accept_plain; } crc_rule_t;
+static int rule_crc(void *u, const uint8_t *cw, int cls)
+{
+    const crc_rule_t *r = u;
+    uint8_t p[16];
+    freedv_pack(p, (unsigned char *)cw, 128);
+    uint16_t sent = (uint16_t)(p[14] << 8 | p[15]), calc = freedv_gen_crc16(p, 14);
+    if (cls == 2) return r->seed && (uint16_t)(calc ^ r->seed) == sent;
+    if (cls == 1) return (!r->seed || r->accept_plain) && calc == sent;
+    return 0;
+}
+
+/* One burst of frame f into buf (lead of noise, the burst, 1 s of tail):
+ * the same as deliver() builds it. */
+static void render_burst(struct freedv *tx, bench_rng *rng, chanutil_t *ch, double x, const uint8_t *f, short *burst,
+                         short *buf, int lead, int ntot, double *snr_out)
+{
+    int n = bench_make_burst(tx, burst, (uint8_t *)f);
+    double ps = 0.0, pk = 0.0;
+    for (int i = 0; i < n; i++) {
+        ps += (double)burst[i] * burst[i];
+        if (fabs((double)burst[i]) > pk) pk = fabs((double)burst[i]);
+    }
+    ps /= n;
+    double gn = HEADROOM_PEAK / pk;
+    for (int i = 0; i < n; i++) burst[i] = (short)lrint(burst[i] * gn);
+    ps *= gn * gn;
+    double snr = x;
+    if (ch) {
+        float m = 0.0f;
+        chanutil_run(ch, (int16_t *)burst, n, &m);
+        snr = m;
+    }
+    *snr_out = snr;
+    double sigma = sqrt(ps / (pow(10.0, snr / 10.0) * (3000.0 / (FS / 2.0))));
+    for (int i = 0; i < ntot; i++) {
+        double s = 0.0;
+        int bi = i - lead;
+        if (bi >= 0 && bi < n) s = burst[bi];
+        if (!ch || bi < 0 || bi >= n) s += sigma * bench_rng_gauss(rng);
+        else (void)bench_rng_gauss(rng);
+        if (s > 32767.0) s = 32767.0;
+        if (s < -32768.0) s = -32768.0;
+        buf[i] = (short)lrint(s);
+    }
+}
+
+typedef struct {
+    long right, wrong;          /* bursts delivered right / frames accepted that are not the one sent */
+    long checks;                /* CRC checks */
+    double cpu;                 /* CPU seconds on failed packets */
+    long calls;                 /* decodes tried */
+} var_t;
+
+static long osd_checks(struct freedv *f)
+{
+    long c;
+    freedv_get_osd_counts(f, NULL, NULL, NULL, &c, NULL, NULL);
+    return c;
+}
+
+static int chain_bench(const char *chan_name, double x, int trials, unsigned long long seed, int ty, bool wrongseed)
+{
+    int chan = chanutil_preset_from_name(chan_name);
+    if (chan < 0) { fprintf(stderr, "bad channel %s\n", chan_name); return 1; }
+    bench_rng rng;
+    bench_rng_seed(&rng, seed);
+    struct freedv *tx = freedv_open(FREEDV_MODE_DATAC16), *r_kb = freedv_open(FREEDV_MODE_DATAC16),
+                  *r_ch = freedv_open(FREEDV_MODE_DATAC16);
+    freedv_set_frames_per_burst(tx, 1);
+    freedv_set_frames_per_burst(r_kb, 1);
+    freedv_set_frames_per_burst(r_ch, 1);
+    freedv_set_known_bits(r_kb, 1);
+    freedv_set_known_bits(r_ch, 1);
+    freedv_set_osd(r_ch, 1);
+    if (!freedv_get_osd(r_ch)) { fprintf(stderr, "the chain is not available\n"); return 1; }
+    decode_chain_t *dc = decode_chain_new(&L, NULL);   /* for the controls: soft bits of our own */
+    int nburst = freedv_get_n_tx_preamble_modem_samples(tx) + freedv_get_n_tx_modem_samples(tx) +
+                 freedv_get_n_tx_postamble_modem_samples(tx);
+    int lead = (int)(0.4 * FS), tail = 8000, ntot = lead + nburst + tail;
+    short *burst = malloc(sizeof(short) * (size_t)(nburst + 4)), *buf = malloc(sizeof(short) * (size_t)ntot);
+    chanutil_t *ch = chan != CHAN_AWGN ? chanutil_open(chan, (float)x, (unsigned)(1234u + seed)) : NULL;
+
+    long n_acq = 0, n_stock = 0, n_failed = 0, n_garbage = 0, n_status_mismatch = 0, n_off_mismatch = 0;
+    var_t kb = {0}, kc = {0}, o0 = {0}, full = {0};
+    long kb_conv_checks = 0;                 /* known bits alone: decodes that reached the CRC */
+    long full_hit_hyp = 0, only_osd0 = 0, only_chain_hyp = 0;
+    long ctl_wrong_hyp_tried = 0, ctl_wrong_hyp_acc = 0, ctl_wrong_hyp_checks = 0;
+    long ctl_rand_tried = 0, ctl_rand_acc = 0, ctl_rand_checks = 0, ctl_rand_hyp_tried = 0, ctl_rand_hyp_acc = 0,
+         ctl_rand_hyp_checks = 0;
+    long real_failed = 0, real_kb = 0, real_kc = 0, real_o0 = 0, real_full = 0;   /* real failed packets recovered right */
+    double cpu_kb = 0, cpu_kc = 0, cpu_o0 = 0, cpu_full = 0;
+    long n_cpu = 0;
+    double snr_sum = 0.0;
+    bench_rng ctl;
+    bench_rng_seed(&ctl, seed ^ 0xC0FFEEULL);
+
+    for (int t = 0; t < trials; t++) {
+        world_t w;
+        random_call(&rng, w.me);
+        random_call(&rng, w.peer);
+        w.sid = (uint8_t)(((int)(bench_rng_uniform(&rng) * 63) + 1) << 1);
+        w.seed = (uint16_t)(1 + bench_rng_uniform(&rng) * 65534.0);
+        uint8_t f[NB];
+        arq_kb_in_t in;
+        int cls = make_frame(ty, &w, &rng, f, &in);
+        uint16_t rx_seed = in.seeded ? w.seed : 0;
+        if (wrongseed) {
+            uint16_t other = (uint16_t)(w.seed ^ (1 + (int)(bench_rng_uniform(&rng) * 65534.0)));
+            if (cls == ARQ_KB_CRC_SEEDED) {
+                uint16_t crc = freedv_gen_crc16(f, 14) ^ other;
+                f[14] = (uint8_t)(crc >> 8);
+                f[15] = (uint8_t)crc;
+            }
+            if (!rx_seed) rx_seed = w.seed;
+        }
+        freedv_set_crc_seed(r_kb, rx_seed, 1);
+        freedv_set_crc_seed(r_ch, rx_seed, 1);
+        crc_rule_t rule = { rx_seed, 1 };
+        arq_kb_set_t set;
+        arq_kb_predict(&in, &set);
+        double snr;
+        render_burst(tx, &rng, ch, x, f, burst, buf, lead, ntot, &snr);
+        snr_sum += snr;
+
+        freedv_set_sync(r_kb, FREEDV_SYNC_UNSYNC);
+        freedv_set_sync(r_ch, FREEDV_SYNC_UNSYNC);
+        int pos = 0, got = 0, acq = 0;
+        int d_kb = 0, d_kc = 0, d_o0 = 0, d_full = 0;
+        uint8_t out[64], out2[64], out3[64];
+        while (pos < ntot) {
+            int nin = freedv_nin(r_ch);
+            if (nin != freedv_nin(r_kb)) n_off_mismatch++;
+            if (pos + nin > ntot) break;
+            int nb = (int)freedv_rawdatarx(r_ch, out, buf + pos);
+            int nb2 = (int)freedv_rawdatarx(r_kb, out2, buf + pos);
+            pos += nin;
+            if (freedv_get_rx_status(r_ch) != freedv_get_rx_status(r_kb) || nb != nb2) n_status_mismatch++;
+            if (freedv_get_rx_status(r_ch) & FREEDV_RX_SYNC && !(freedv_get_rx_status(r_ch) & FREEDV_RX_TRIAL_SYNC)) acq = 1;
+            if (nb > 0) {
+                if (!memcmp(out, f, NB) && !wrongseed) got = 1;
+                continue;
+            }
+            if (!freedv_failed_available(r_ch)) continue;
+            n_failed++;
+            float llr[640];
+            if (freedv_get_failed_llrs(r_ch, llr, 640) != 640) { fprintf(stderr, "no LLRs\n"); exit(1); }
+            unsigned char bits[128];
+            int cw[640], raw = 0;
+            freedv_unpack(bits, f, 128);
+            ldpc_encode_frame(&L, cw, bits);
+            for (int i = 0; i < 640; i++) raw += (llr[i] < 0.0f) != (cw[i] != 0);
+            bool garbage = raw > 0.35 * 640;
+            n_garbage += garbage;
+            real_failed += !garbage;
+
+            /* kb: today's known bits */
+            int r_kbd = 0;
+            double t0 = cpu_thread_s();
+            for (int k = 0; k < set.n && !r_kbd; k++) {
+                int c = freedv_redecode_known(r_kb, set.h[k].value, set.h[k].mask, 14, set.h[k].crc_class, out);
+                kb.calls++;
+                if (c) {
+                    if (!wrongseed && !memcmp(out, f, NB)) r_kbd = 1; else kb.wrong++;
+                }
+            }
+            double c_kb = cpu_thread_s() - t0;
+            for (int k = 0; k < set.n; k++) {            /* the CRC checks it made: decodes that reached it */
+                uint8_t o[64];
+                dflags_t df;
+                (void)redecode_d(llr, &set.h[k], rx_seed, o, &df);
+                kb_conv_checks += df.cw && df.pins;
+                if (r_kbd && !memcmp(o, f, NB)) break;
+            }
+
+            /* kb+chain: the hypotheses through the chain */
+            int r_kcd = 0;
+            long ck0 = osd_checks(r_ch);
+            t0 = cpu_thread_s();
+            for (int k = 0; k < set.n && !r_kcd; k++) {
+                int c = freedv_redecode_known(r_ch, set.h[k].value, set.h[k].mask, 14, set.h[k].crc_class, out);
+                kc.calls++;
+                if (c) {
+                    if (!wrongseed && !memcmp(out, f, NB)) r_kcd = 1; else kc.wrong++;
+                }
+            }
+            double c_kc = cpu_thread_s() - t0;
+            long ck_kc = osd_checks(r_ch) - ck0;
+            kc.checks += ck_kc;
+
+            /* osd0: nothing known */
+            int r_o0 = 0;
+            ck0 = osd_checks(r_ch);
+            t0 = cpu_thread_s();
+            int c0 = freedv_redecode_osd(r_ch, out3);
+            double c_o0 = cpu_thread_s() - t0;
+            o0.calls++;
+            long ck_o0 = osd_checks(r_ch) - ck0;
+            o0.checks += ck_o0;
+            if (c0) {
+                if (!wrongseed && !memcmp(out3, f, NB)) r_o0 = 1; else o0.wrong++;
+            }
+
+            /* full: what the modem does: hypotheses, then osd0 if none took it */
+            int r_fd = r_kcd || r_o0;
+            double c_full = c_kc + (r_kcd ? 0.0 : c_o0);
+            full.checks += ck_kc + (r_kcd ? 0 : ck_o0);
+
+            kb.cpu += c_kb; kc.cpu += c_kc; o0.cpu += c_o0; full.cpu += c_full;
+            cpu_kb += c_kb; cpu_kc += c_kc; cpu_o0 += c_o0; cpu_full += c_full;
+            n_cpu++;
+            d_kb |= r_kbd; d_kc |= r_kcd; d_o0 |= r_o0; d_full |= r_fd;
+            if (!garbage) { real_kb += r_kbd; real_kc += r_kcd; real_o0 += r_o0; real_full += r_fd; }
+            full_hit_hyp += r_kcd;
+            only_osd0 += !r_kcd && r_o0;
+            only_chain_hyp += r_kcd && !r_o0;
+
+            /* controls: every wrong hypothesis through the chain */
+            arq_kb_hyp_t hs[8];
+            int nh = wrong_hyps(ty, &w, hs);
+            for (int k = 0; k < nh; k++) {
+                ck0 = osd_checks(r_ch);
+                int c = freedv_redecode_known(r_ch, hs[k].value, hs[k].mask, 14, hs[k].crc_class, out);
+                ctl_wrong_hyp_tried++;
+                ctl_wrong_hyp_acc += c != 0;
+                ctl_wrong_hyp_checks += osd_checks(r_ch) - ck0;
+            }
+            /* controls: the frame's magnitudes with random signs: no codeword underneath */
+            {
+                for (int rep = 0; rep < 4; rep++) {
+                    float g[640];
+                    for (int i = 0; i < 640; i++) g[i] = (bench_rng_uniform(&ctl) < 0.5 ? -1.0f : 1.0f) * fabsf(llr[i]);
+                    decode_chain_stats_t st;
+                    uint8_t cwo[768];
+                    int cl[2], ncl = 0;
+                    if (rx_seed) cl[ncl++] = 2;
+                    cl[ncl++] = 1;
+                    ctl_rand_tried++;
+                    ctl_rand_acc += decode_chain_run(dc, g, NULL, NULL, 0, cl, ncl, rule_crc, &rule, cwo, &st) != 0;
+                    ctl_rand_checks += st.crc_checks;
+                    for (int k = 0; k < set.n; k++) {
+                        int cl1 = set.h[k].crc_class;
+                        ctl_rand_hyp_tried++;
+                        ctl_rand_hyp_acc += decode_chain_run(dc, g, set.h[k].value, set.h[k].mask, 14, &cl1, 1, rule_crc,
+                                                             &rule, cwo, &st) != 0;
+                        ctl_rand_hyp_checks += st.crc_checks;
+                    }
+                }
+            }
+        }
+        n_acq += acq;
+        n_stock += got;
+        kb.right += got || d_kb;
+        kc.right += got || d_kc;
+        o0.right += got || d_o0;
+        full.right += got || d_full;
+    }
+    long calls, it, runs, checks, hbp, hosd;
+    freedv_get_osd_counts(r_ch, &calls, &it, &runs, &checks, &hbp, &hosd);
+    printf("chain chan %s x %.2f type %s%s seed %llu trials %d meanSNR3k %.2f | acquired %ld  stock %ld (%.1f%%)  "
+           "failed packets %ld (garbage %ld, real %ld)  receivers disagree %ld/%ld\n",
+           chan_name, x, arq_kb_type_name(ty), wrongseed ? " wrongseed" : "", seed, trials, snr_sum / trials, n_acq, n_stock,
+           100.0 * n_stock / trials, n_failed, n_garbage, real_failed, n_status_mismatch, n_off_mismatch);
+    printf("  delivered bursts (stock + recovered): kb %ld (%.1f%%)  kb+chain %ld (%.1f%%)  osd0 %ld (%.1f%%)  full %ld (%.1f%%) | "
+           "real failed packets recovered: kb %ld  kb+chain %ld  osd0 %ld  full %ld | by the chain: from hypotheses %ld, "
+           "only from osd0 %ld, hypotheses but not osd0 %ld\n",
+           kb.right, 100.0 * kb.right / trials, kc.right, 100.0 * kc.right / trials, o0.right, 100.0 * o0.right / trials,
+           full.right, 100.0 * full.right / trials, real_kb, real_kc, real_o0, real_full, full_hit_hyp, only_osd0, only_chain_hyp);
+    printf("  wrong frames accepted: kb %ld  kb+chain %ld  osd0 %ld | CRC checks: kb %ld  kb+chain %ld  osd0 %ld  full %ld | "
+           "the chain receiver: %ld calls, %ld BP iterations, %ld OSD runs, delivered from BP %ld, from OSD %ld\n",
+           kb.wrong, kc.wrong, o0.wrong, kb_conv_checks, kc.checks, o0.checks, full.checks, calls, it, runs, hbp, hosd);
+    printf("  CPU ms per failed packet (all %ld): kb %.2f  kb+chain %.2f  osd0 %.2f  full %.2f | per hypothesis tried: kb %.2f (%ld)  "
+           "chain %.2f (%ld) | per osd0 %.2f\n",
+           n_cpu, n_cpu ? 1e3 * cpu_kb / n_cpu : 0.0, n_cpu ? 1e3 * cpu_kc / n_cpu : 0.0, n_cpu ? 1e3 * cpu_o0 / n_cpu : 0.0,
+           n_cpu ? 1e3 * cpu_full / n_cpu : 0.0, kb.calls ? 1e3 * kb.cpu / kb.calls : 0.0, kb.calls,
+           kc.calls ? 1e3 * kc.cpu / kc.calls : 0.0, kc.calls, o0.calls ? 1e3 * o0.cpu / o0.calls : 0.0);
+    printf("  controls: wrong hypotheses through the chain: %ld decodes, %ld CRC checks, accepted %ld | magnitudes with random signs: "
+           "no hypothesis %ld decodes, %ld CRC checks, accepted %ld; the right hypothesis %ld decodes, %ld CRC checks, accepted %ld\n",
+           ctl_wrong_hyp_tried, ctl_wrong_hyp_checks, ctl_wrong_hyp_acc, ctl_rand_tried, ctl_rand_checks, ctl_rand_acc,
+           ctl_rand_hyp_tried, ctl_rand_hyp_checks, ctl_rand_hyp_acc);
+    fflush(stdout);
+    if (ch) chanutil_close(ch);
+    decode_chain_free(dc);
+    free(burst); free(buf);
+    freedv_close(tx); freedv_close(r_kb); freedv_close(r_ch);
+    return 0;
+}
+
+
+static int chain_noise(int trials, unsigned long long seed)
+{
+    bench_rng rng;
+    bench_rng_seed(&rng, seed);
+    struct freedv *tx = freedv_open(FREEDV_MODE_DATAC16), *rx = freedv_open(FREEDV_MODE_DATAC16);
+    freedv_set_frames_per_burst(rx, 1);
+    freedv_set_known_bits(rx, 1);
+    freedv_set_osd(rx, 1);
+    int nburst = freedv_get_n_tx_preamble_modem_samples(tx) + freedv_get_n_tx_modem_samples(tx) +
+                 freedv_get_n_tx_postamble_modem_samples(tx);
+    int ntot = (int)(0.4 * FS) + nburst + 8000;
+    short *buf = malloc(sizeof(short) * (size_t)ntot);
+    long n_sync = 0, n_failed = 0, n_stock = 0, tried = 0, acc = 0;
+    for (int t = 0; t < trials; t++) {
+        world_t w;
+        random_call(&rng, w.me);
+        random_call(&rng, w.peer);
+        w.sid = (uint8_t)(((int)(bench_rng_uniform(&rng) * 63) + 1) << 1);
+        w.seed = (uint16_t)(1 + bench_rng_uniform(&rng) * 65534.0);
+        freedv_set_crc_seed(rx, w.seed, 1);
+        for (int i = 0; i < ntot; i++) {
+            double s = 1000.0 * bench_rng_gauss(&rng);
+            buf[i] = (short)lrint(s > 32767.0 ? 32767.0 : s < -32768.0 ? -32768.0 : s);
+        }
+        freedv_set_sync(rx, FREEDV_SYNC_UNSYNC);
+        int pos = 0, sync = 0;
+        uint8_t out[64];
+        while (pos < ntot) {
+            int nin = freedv_nin(rx);
+            if (pos + nin > ntot) break;
+            int nb = (int)freedv_rawdatarx(rx, out, buf + pos);
+            pos += nin;
+            if (freedv_get_rx_status(rx) & FREEDV_RX_SYNC && !(freedv_get_rx_status(rx) & FREEDV_RX_TRIAL_SYNC)) sync = 1;
+            if (nb > 0) n_stock++;
+            if (!freedv_failed_available(rx)) continue;
+            n_failed++;
+            arq_kb_hyp_t hs[8];
+            int nh = wrong_hyps(ARQ_KB_NONE, &w, hs);
+            for (int k = 0; k < nh; k++) {
+                tried++;
+                acc += freedv_redecode_known(rx, hs[k].value, hs[k].mask, 14, hs[k].crc_class, out) != 0;
+            }
+            tried++;
+            acc += freedv_redecode_osd(rx, out) != 0;
+        }
+        n_sync += sync;
+    }
+    long calls, it, runs, checks;
+    freedv_get_osd_counts(rx, &calls, &it, &runs, &checks, NULL, NULL);
+    printf("chainnoise trials %d seed %llu | windows with full sync %ld  packets completed and failed %ld  stock accepted %ld | "
+           "chain decodes %ld (CRC checks %ld, OSD runs %ld) accepted %ld\n",
+           trials, seed, n_sync, n_failed, n_stock, tried, checks, runs, acc);
+    free(buf);
+    freedv_close(tx); freedv_close(rx);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     init_model();
@@ -1054,6 +1435,14 @@ int main(int argc, char **argv)
         return deliver(argv[2], atof(argv[3]), atoi(argv[4]), strtoull(argv[5], NULL, 10), ty,
                        argc >= 8 && !strcmp(argv[7], "wrongseed"));
     }
+    if (argc >= 7 && !strcmp(argv[1], "chain")) {
+        int ty = type_from_name(argv[6]);
+        if (!ty) { fprintf(stderr, "bad type %s\n", argv[6]); return 1; }
+        return chain_bench(argv[2], atof(argv[3]), atoi(argv[4]), strtoull(argv[5], NULL, 10), ty,
+                           argc >= 8 && !strcmp(argv[7], "wrongseed"));
+    }
+    if (argc >= 4 && !strcmp(argv[1], "chainnoise"))
+        return chain_noise(atoi(argv[2]), strtoull(argv[3], NULL, 10));
     if (argc >= 4 && !strcmp(argv[1], "noise"))
         return noise_only(atoi(argv[2]), strtoull(argv[3], NULL, 10));
     if (argc >= 7 && !strcmp(argv[1], "floor")) {
@@ -1066,6 +1455,8 @@ int main(int argc, char **argv)
         return floor_noise(atoi(argv[2]), strtoull(argv[3], NULL, 10));
     fprintf(stderr,
             "usage: kb_bench deliver CHAN X TRIALS SEED TYPE [wrongseed]\n"
+            "       kb_bench chain CHAN X TRIALS SEED TYPE [wrongseed]\n"
+            "       kb_bench chainnoise TRIALS SEED\n"
             "       kb_bench noise TRIALS SEED\n"
             "       kb_bench floor CHAN X TRIALS SEED TYPE [wrongseed]\n"
             "       kb_bench floornoise TRIALS SEED\n");

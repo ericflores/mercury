@@ -13,7 +13,9 @@ date: tick what is done, and correct what turns out wrong.
   to the fork**, one at a time as each is ready and reviewed:
   `feat/ldpc-early-stop`, `feat/rx-notch`, `feat/rx-blanker`,
   `feat/chanstats`, `feat/rx-bandstop`, `feat/noise-weight`,
-  `feat/ofdm-receiver`. No other new branch without asking him.
+  `feat/ofdm-receiver`. Also authorised on 2026-12-02: `feat/mfsk-iterative`, for proposal 38
+  (known bits, the MFSK demodulator-decoder loop, OSD) when it is ready. No
+  other new branch without asking him.
 - This session cannot write to Rhizomatica/mercury (no API access, no
   push). **The owner opens each PR by hand in the browser**; he has never
   done it before the first one, so give him a step-by-step file each time

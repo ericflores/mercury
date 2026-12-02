@@ -5,51 +5,49 @@
 #include <stdint.h>
 
 struct ldpc_osd {
-    int N, M, K, rank, nwords, nbytes;
+    int N, M, K, rank, nwords;
 
-    uint64_t *Hraw;      /* M * nwords */
-    uint64_t *Rbuf;      /* M * nwords, permuted H working buffer */
-    uint64_t *Gbuf;      /* K * nwords, generator rows in permuted coords */
-    uint64_t *Tbuf;      /* K * nwords, e0 ^ G[a] per row a */
-    uint64_t *e0;        /* nwords */
-    uint64_t *hy;        /* nwords */
-    uint64_t *base;      /* nwords */
-    uint64_t *scratch;   /* nwords */
-    uint64_t *cand;      /* nwords */
+    uint64_t *Hraw;        /* M * nwords */
+    uint64_t *Rbuf;        /* M * nwords, permuted H working buffer */
+    uint64_t *Gbuf;        /* N * nwords, generator rows in permuted coords */
+    uint64_t *Gred;        /* N * nwords, redundant-only packed generator rows for free basis */
+    uint64_t *Tred;        /* nwords, scratch e0_red ^ Gred[a] */
+    uint64_t *e0_red;      /* nwords, order-0 error on redundant positions */
+    uint64_t *hy;          /* nwords */
+    uint64_t *base;        /* nwords */
+    uint64_t *cand;        /* nwords */
+    uint64_t *bp;          /* 4 * nwords, 4-bit weight bit-planes for redundant positions */
 
-    int *idx;            /* N : permuted position q -> original position */
-    int *piv;            /* K : info position (permuted coord) of generator row k */
-    int *locked;         /* K : row must not be flipped (pinned) */
-    int *is_pivot_h;     /* N : 1 if permuted position is a parity pivot of H */
-    int *piv_h_col;      /* M : permuted column for pivot row r */
-    int *pin_perm;       /* N : 1 if permuted position is pinned */
-    int *sort_scratch;   /* N */
+    int *idx;              /* N : permuted position q -> original position */
+    int *piv;              /* N : info position (permuted coord) of generator row k */
+    int *is_pivot_h;       /* N */
+    int *is_piv_g;         /* N : 1 if permuted position is in MRB */
+    int *piv_h_col;        /* M */
+    int *pin_perm;         /* N */
+    int *sort_scratch;     /* N */
+    int *free_rows;        /* N : indices into Gbuf for non-pinned basis rows */
+    int *red_pos;          /* N : permuted coords of redundant positions */
 
-    float *w_perm;       /* N : |llr| in permuted coords */
-    float *wtab;         /* nbytes * 256 : exact byte-score table */
-    float *w_piv;        /* K : |llr| at piv positions (for pruning LB) */
+    float *w_perm;         /* N : |llr| in permuted coords */
+    float *w_red;          /* N : |llr| at redundant positions */
+    float *b_base;         /* N : signed basis contribution for free rows */
+    int   *q_base;         /* N : lower-bound quantized contribution for free rows */
 
-    /* Shortlist of top candidates for the exhaustive-exact phase. */
-    int   shortlist_cap;
-    int  *sl_row;        /* encoded as a*K + b (b=-1 for order-1, a=b=-1 for order-0) */
-    float *sl_score;
-    int   sl_n;
-    float sl_worst;
+    int    out_cap;
+    int   *best_enc;
+    float *best_sc;
 };
 
-/* ---------- helpers ---------- */
-
-static inline void bit_set(uint64_t *v, int i) { v[i >> 6] |= 1ULL << (i & 63); }
-static inline int  bit_get(const uint64_t *v, int i) { return (int)((v[i >> 6] >> (i & 63)) & 1ULL); }
-
-static void xvec(uint64_t *dst, const uint64_t *src, int n) {
-    int i;
-    /* GCC/Clang auto-vectorize this on NEON and SSE2. */
-    for (i = 0; i < n; i++) dst[i] ^= src[i];
+static inline int bit_get(const uint64_t *v, int i) {
+    return (int)((v[i >> 6] >> (i & 63)) & 1ULL);
 }
 
-/* merge-sort idx by |reliab| descending; then stable-partition pinned to front. */
-static int sort_positions(int *idx, int *tmp, const float *reliab, const unsigned char *pinned, int N) {
+static void xvec(uint64_t *dst, const uint64_t *src, int n) {
+    for (int i = 0; i < n; i++) dst[i] ^= src[i];
+}
+
+/* Merge-sort idx by |reliab| descending; then stable-partition pinned to front. */
+static void sort_positions(int *idx, int *tmp, const float *reliab, const unsigned char *pinned, int N) {
     for (int i = 0; i < N; i++) idx[i] = i;
     for (int width = 1; width < N; width <<= 1) {
         for (int l = 0; l < N; l += 2 * width) {
@@ -73,62 +71,48 @@ static int sort_positions(int *idx, int *tmp, const float *reliab, const unsigne
         for (int i = 0; i < N; i++) if (!pinned[idx[i]]) tmp[np++] = idx[i];
         memcpy(idx, tmp, sizeof(int) * (size_t)N);
     }
-    return 0;
 }
 
-/* permutation helper: R[m] bit q <- H[m] bit idx[q] */
 static void permute_h(uint64_t *Rperm, const uint64_t *Hraw, const int *idx, int M, int N, int nwords) {
-    for (int m = 0; m < M; m++) {
-        uint64_t *dst = Rperm + (size_t)m * (size_t)nwords;
-        const uint64_t *src = Hraw + (size_t)m * (size_t)nwords;
-        memset(dst, 0, sizeof(uint64_t) * (size_t)nwords);
-        for (int q = 0; q < N; q++) {
-            int orig = idx[q];
-            if ((src[orig >> 6] >> (orig & 63)) & 1ULL) dst[q >> 6] |= 1ULL << (q & 63);
+    memset(Rperm, 0, sizeof(uint64_t) * (size_t)M * (size_t)nwords);
+    for (int q = 0; q < N; q++) {
+        int orig = idx[q];
+        int ow = orig >> 6;
+        uint64_t omask = 1ULL << (orig & 63);
+        int qw = q >> 6;
+        uint64_t qmask = 1ULL << (q & 63);
+        const uint64_t *src = Hraw + ow;
+        uint64_t *dst = Rperm + qw;
+        for (int m = 0; m < M; m++) {
+            if (*src & omask) *dst |= qmask;
+            src += nwords;
+            dst += nwords;
         }
     }
 }
 
-static void build_wtab(float *wtab, const float *w_perm, int nbytes) {
-    for (int b = 0; b < nbytes; b++) {
-        float *tab = wtab + (size_t)b * 256;
-        tab[0] = 0.0f;
-        for (int i = 1; i < 256; i++) {
-            int lsb = i & (-i);
-            int bit = __builtin_ctz((unsigned)i);
-            tab[i] = tab[i ^ lsb] + w_perm[b * 8 + bit];
-        }
-    }
-}
-
-static inline float score_exact(const uint64_t *e, const float *wtab, int nbytes) {
-    const uint8_t *b = (const uint8_t *)e;
-    float s = 0.0f;
-    for (int i = 0; i < nbytes; i++) s += wtab[(size_t)i * 256 + b[i]];
-    return s;
-}
-
-/* Gauss-Jordan on the permuted H: pick pivots right-to-left (least reliable
- * first), skipping pinned columns so they remain non-pivots. */
 static int rref_h(uint64_t *Rperm, int M, int N, int nwords,
                   int *piv_h_col, int *is_pivot_h, const int *pin_perm) {
     int r = 0;
     for (int q = N - 1; q >= 0 && r < M; q--) {
         if (pin_perm && pin_perm[q]) continue;
+        int qw = q >> 6;
+        uint64_t qm = 1ULL << (q & 63);
         int s = -1;
-        for (int k = r; k < M; k++)
-            if ((Rperm[(size_t)k * nwords + (q >> 6)] >> (q & 63)) & 1ULL) { s = k; break; }
+        for (int k = r; k < M; k++) {
+            if (Rperm[(size_t)k * nwords + qw] & qm) { s = k; break; }
+        }
         if (s < 0) continue;
         if (s != r) {
             uint64_t *a = Rperm + (size_t)s * nwords;
             uint64_t *b = Rperm + (size_t)r * nwords;
             for (int w = 0; w < nwords; w++) { uint64_t t = a[w]; a[w] = b[w]; b[w] = t; }
         }
+        const uint64_t *rp = Rperm + (size_t)r * nwords;
         for (int k = 0; k < M; k++) {
             if (k == r) continue;
             uint64_t *row = Rperm + (size_t)k * nwords;
-            if ((row[q >> 6] >> (q & 63)) & 1ULL) {
-                const uint64_t *rp = Rperm + (size_t)r * nwords;
+            if (row[qw] & qm) {
                 for (int w = 0; w < nwords; w++) row[w] ^= rp[w];
             }
         }
@@ -139,44 +123,56 @@ static int rref_h(uint64_t *Rperm, int M, int N, int nwords,
     return r;
 }
 
-/* Build generator K x N in permuted coords from RREF(H): for each non-pivot
- * column j, G row has 1 at j and 1 at pivot p_r iff row_r has bit at j. */
-static void build_generator(uint64_t *G, const uint64_t *Rperm, int nwords, int N, int rank,
-                            const int *piv_h_col, const int *is_pivot_h) {
+/* Note: when non-pivots j are strictly to the left of all H-pivots p_r ( standard case ),
+ * the resulting G is already in canonical RREF! We check and skip rref_g when true. */
+static int build_generator(uint64_t *G, const uint64_t *Rperm, int nwords, int N, int rank,
+                           const int *piv_h_col, const int *is_pivot_h, int *piv) {
     int g = 0;
+    int min_hpiv = N;
+    for (int r = 0; r < rank; r++) {
+        if (piv_h_col[r] < min_hpiv) min_hpiv = piv_h_col[r];
+    }
+    int max_nonpiv = -1;
     for (int j = 0; j < N; j++) {
         if (is_pivot_h[j]) continue;
+        if (j > max_nonpiv) max_nonpiv = j;
+        piv[g] = j;
         uint64_t *row = G + (size_t)g * nwords;
         memset(row, 0, sizeof(uint64_t) * (size_t)nwords);
         row[j >> 6] |= 1ULL << (j & 63);
+        int jw = j >> 6;
+        uint64_t jm = 1ULL << (j & 63);
         for (int r = 0; r < rank; r++) {
-            if ((Rperm[(size_t)r * nwords + (j >> 6)] >> (j & 63)) & 1ULL) {
+            if (Rperm[(size_t)r * nwords + jw] & jm) {
                 int p = piv_h_col[r];
                 row[p >> 6] |= 1ULL << (p & 63);
             }
         }
         g++;
     }
+    return (max_nonpiv < min_hpiv); /* 1 if already canonical RREF */
 }
 
-/* RREF of G in position order (left to right) to canonicalize info columns. */
 static int rref_g(uint64_t *G, int K, int N, int nwords, int *piv) {
     int r = 0;
     for (int q = 0; q < N && r < K; q++) {
+        int qw = q >> 6;
+        uint64_t qm = 1ULL << (q & 63);
         int s = -1;
-        for (int k = r; k < K; k++)
-            if ((G[(size_t)k * nwords + (q >> 6)] >> (q & 63)) & 1ULL) { s = k; break; }
+        for (int k = r; k < K; k++) {
+            if (G[(size_t)k * nwords + qw] & qm) { s = k; break; }
+        }
         if (s < 0) continue;
         if (s != r) {
             uint64_t *a = G + (size_t)s * nwords;
             uint64_t *b = G + (size_t)r * nwords;
             for (int w = 0; w < nwords; w++) { uint64_t t = a[w]; a[w] = b[w]; b[w] = t; }
         }
+        const uint64_t *rp = G + (size_t)r * nwords;
         for (int k = 0; k < K; k++) {
             if (k == r) continue;
             uint64_t *row = G + (size_t)k * nwords;
-            if ((row[q >> 6] >> (q & 63)) & 1ULL) {
-                const uint64_t *rp = G + (size_t)r * nwords;
+            if (row[qw] & qm) {
                 for (int w = 0; w < nwords; w++) row[w] ^= rp[w];
             }
         }
@@ -185,48 +181,54 @@ static int rref_g(uint64_t *G, int K, int N, int nwords, int *piv) {
     return r;
 }
 
-/* ---------- API ---------- */
-
 ldpc_osd_t *ldpc_osd_new(int N, int M, const int *row_start, const int *row_cols) {
     if (N <= 0 || M < 0 || N > 16200 + 64) return NULL;
     ldpc_osd_t *o = calloc(1, sizeof(*o));
     if (!o) return NULL;
-    o->N = N; o->M = M;
+    o->N = N;
+    o->M = M;
     o->nwords = (N + 63) / 64;
-    o->nbytes = (N + 7) / 8;
+    o->out_cap = N + 64;
 
     size_t w = (size_t)o->nwords;
-    o->Hraw    = calloc((size_t)M * w,     sizeof(uint64_t));
-    o->Rbuf    = calloc((size_t)M * w,     sizeof(uint64_t));
-    o->Gbuf    = calloc((size_t)N * w,     sizeof(uint64_t));
-    o->Tbuf    = calloc((size_t)N * w,     sizeof(uint64_t));
-    o->e0      = calloc(w, sizeof(uint64_t));
-    o->hy      = calloc(w, sizeof(uint64_t));
-    o->base    = calloc(w, sizeof(uint64_t));
-    o->scratch = calloc(w, sizeof(uint64_t));
-    o->cand    = calloc(w, sizeof(uint64_t));
-    o->idx     = calloc((size_t)N, sizeof(int));
-    o->piv     = calloc((size_t)N, sizeof(int));
-    o->locked  = calloc((size_t)N, sizeof(int));
-    o->is_pivot_h = calloc((size_t)N, sizeof(int));
-    o->piv_h_col = calloc((size_t)M, sizeof(int));
-    o->pin_perm  = calloc((size_t)N, sizeof(int));
+    o->Hraw         = calloc((size_t)M * w, sizeof(uint64_t));
+    o->Rbuf         = calloc((size_t)M * w, sizeof(uint64_t));
+    o->Gbuf         = calloc((size_t)N * w, sizeof(uint64_t));
+    o->Gred         = calloc((size_t)N * w, sizeof(uint64_t));
+    o->Tred         = calloc(w, sizeof(uint64_t));
+    o->e0_red       = calloc(w, sizeof(uint64_t));
+    o->hy           = calloc(w, sizeof(uint64_t));
+    o->base         = calloc(w, sizeof(uint64_t));
+    o->cand         = calloc(w, sizeof(uint64_t));
+    o->bp           = calloc(4 * w, sizeof(uint64_t));
+
+    o->idx          = calloc((size_t)N, sizeof(int));
+    o->piv          = calloc((size_t)N, sizeof(int));
+    o->is_pivot_h   = calloc((size_t)N, sizeof(int));
+    o->is_piv_g     = calloc((size_t)N, sizeof(int));
+    o->piv_h_col    = calloc((size_t)M, sizeof(int));
+    o->pin_perm     = calloc((size_t)N, sizeof(int));
     o->sort_scratch = calloc((size_t)N, sizeof(int));
-    o->w_perm  = calloc((size_t)N, sizeof(float));
-    o->wtab    = calloc((size_t)o->nbytes * 256, sizeof(float));
-    o->w_piv   = calloc((size_t)N, sizeof(float));
+    o->free_rows    = calloc((size_t)N, sizeof(int));
+    o->red_pos      = calloc((size_t)N, sizeof(int));
 
-    o->shortlist_cap = 2048;
-    o->sl_row   = calloc((size_t)o->shortlist_cap, sizeof(int));
-    o->sl_score = calloc((size_t)o->shortlist_cap, sizeof(float));
+    o->w_perm       = calloc((size_t)N, sizeof(float));
+    o->w_red        = calloc((size_t)N, sizeof(float));
+    o->b_base       = calloc((size_t)N, sizeof(float));
+    o->q_base       = calloc((size_t)N, sizeof(int));
 
-    if (!o->Hraw || !o->Rbuf || !o->Gbuf || !o->Tbuf || !o->e0 || !o->hy || !o->base
-        || !o->scratch || !o->cand || !o->idx || !o->piv || !o->locked || !o->is_pivot_h
-        || !o->piv_h_col || !o->pin_perm || !o->sort_scratch || !o->w_perm || !o->wtab
-        || !o->w_piv || !o->sl_row || !o->sl_score) {
-        ldpc_osd_free(o); return NULL;
+    o->best_enc     = calloc((size_t)o->out_cap, sizeof(int));
+    o->best_sc      = calloc((size_t)o->out_cap, sizeof(float));
+
+    if (!o->Hraw || !o->Rbuf || !o->Gbuf || !o->Gred || !o->Tred || !o->e0_red
+        || !o->hy || !o->base || !o->cand || !o->bp || !o->idx || !o->piv
+        || !o->is_pivot_h || !o->is_piv_g || !o->piv_h_col || !o->pin_perm
+        || !o->sort_scratch || !o->free_rows || !o->red_pos || !o->w_perm
+        || !o->w_red || !o->b_base || !o->q_base || !o->best_enc || !o->best_sc) {
+        ldpc_osd_free(o);
+        return NULL;
     }
-    /* fill Hraw from list-of-rows */
+
     for (int m = 0; m < M; m++) {
         int s = row_start[m], e = row_start[m + 1];
         uint64_t *row = o->Hraw + (size_t)m * w;
@@ -236,53 +238,81 @@ ldpc_osd_t *ldpc_osd_new(int N, int M, const int *row_start, const int *row_cols
             row[c >> 6] |= 1ULL << (c & 63);
         }
     }
-    /* determine rank once (no pinning) to fill K. */
+
     memcpy(o->Rbuf, o->Hraw, (size_t)M * w * sizeof(uint64_t));
     memset(o->is_pivot_h, 0, (size_t)N * sizeof(int));
     o->rank = rref_h(o->Rbuf, M, N, o->nwords, o->piv_h_col, o->is_pivot_h, NULL);
     o->K = N - o->rank;
-    /* restore pivot_h_col from the rank only (scratch use later each decode) */
     return o;
 }
 
 void ldpc_osd_free(ldpc_osd_t *o) {
     if (!o) return;
-    free(o->Hraw); free(o->Rbuf); free(o->Gbuf); free(o->Tbuf);
-    free(o->e0); free(o->hy); free(o->base); free(o->scratch); free(o->cand);
-    free(o->idx); free(o->piv); free(o->locked); free(o->is_pivot_h);
+    free(o->Hraw); free(o->Rbuf); free(o->Gbuf); free(o->Gred);
+    free(o->Tred); free(o->e0_red); free(o->hy); free(o->base);
+    free(o->cand); free(o->bp);
+    free(o->idx); free(o->piv); free(o->is_pivot_h); free(o->is_piv_g);
     free(o->piv_h_col); free(o->pin_perm); free(o->sort_scratch);
-    free(o->w_perm); free(o->wtab); free(o->w_piv);
-    free(o->sl_row); free(o->sl_score);
+    free(o->free_rows); free(o->red_pos);
+    free(o->w_perm); free(o->w_red); free(o->b_base); free(o->q_base);
+    free(o->best_enc); free(o->best_sc);
     free(o);
 }
 
-static inline float score_quant_safe(const uint64_t *e, const float *wtab, int nbytes) {
-    return score_exact(e, wtab, nbytes);
+static inline void topk_insert(int *best_enc, float *best_sc, int *n, int cap,
+                               float *worst, int enc, float sc) {
+    if (*n < cap) {
+        int i = (*n)++;
+        while (i > 0 && best_sc[i - 1] > sc) {
+            best_sc[i] = best_sc[i - 1];
+            best_enc[i] = best_enc[i - 1];
+            i--;
+        }
+        best_sc[i] = sc;
+        best_enc[i] = enc;
+        *worst = (*n == cap) ? best_sc[cap - 1] : 1e30f;
+    } else if (sc < *worst) {
+        int i = cap - 1;
+        while (i > 0 && best_sc[i - 1] > sc) {
+            best_sc[i] = best_sc[i - 1];
+            best_enc[i] = best_enc[i - 1];
+            i--;
+        }
+        best_sc[i] = sc;
+        best_enc[i] = enc;
+        *worst = best_sc[cap - 1];
+    }
 }
 
-/* Candidate shortlist management. */
-static void sl_insert(ldpc_osd_t *o, int row_enc, float s) {
-    if (o->sl_n < o->shortlist_cap) {
-        int i = o->sl_n++;
-        while (i > 0 && o->sl_score[i - 1] > s) {
-            o->sl_score[i] = o->sl_score[i - 1];
-            o->sl_row[i] = o->sl_row[i - 1];
-            i--;
+static inline float exact_red_score(const uint64_t *e_red, const float *w_red, int rwords,
+                                    float base_sc, float cutoff) {
+    float s = base_sc;
+    for (int w = 0; w < rwords; w++) {
+        uint64_t v = e_red[w];
+        const float *wb = w_red + (w << 6);
+        while (v) {
+            s += wb[__builtin_ctzll(v)];
+            v &= v - 1;
         }
-        o->sl_score[i] = s;
-        o->sl_row[i] = row_enc;
-        o->sl_worst = o->sl_score[o->sl_n - 1];
-    } else if (s < o->sl_worst) {
-        int i = o->sl_n - 1;
-        while (i > 0 && o->sl_score[i - 1] > s) {
-            o->sl_score[i] = o->sl_score[i - 1];
-            o->sl_row[i] = o->sl_row[i - 1];
-            i--;
-        }
-        o->sl_score[i] = s;
-        o->sl_row[i] = row_enc;
-        o->sl_worst = o->sl_score[o->sl_n - 1];
+        if (s >= cutoff) return s;
     }
+    return s;
+}
+
+static inline float exact_red_xor_score(const uint64_t *ta, const uint64_t *gb,
+                                        const float *w_red, int rwords,
+                                        float base_sc, float cutoff) {
+    float s = base_sc;
+    for (int w = 0; w < rwords; w++) {
+        uint64_t v = ta[w] ^ gb[w];
+        const float *wb = w_red + (w << 6);
+        while (v) {
+            s += wb[__builtin_ctzll(v)];
+            v &= v - 1;
+        }
+        if (s >= cutoff) return s;
+    }
+    return s;
 }
 
 int ldpc_osd_decode(ldpc_osd_t *o,
@@ -292,273 +322,291 @@ int ldpc_osd_decode(ldpc_osd_t *o,
     if (!o || !reliab || !llr || !out || !metric_out || max_out <= 0) return 0;
     if (order < 0) order = 0;
     if (order > 2) order = 2;
-    const int N = o->N, M = o->M, nw = o->nwords, nb = o->nbytes;
-    const int K = o->K, rank = o->rank;
+    if (max_out > o->out_cap) max_out = o->out_cap;
 
-    memset(o->sl_score, 0, sizeof(float) * (size_t)o->shortlist_cap);
-    o->sl_n = 0;
-    o->sl_worst = 1e30f;
+    const int N = o->N, M = o->M, nw = o->nwords, rank = o->rank;
 
-    /* 1) sort positions */
+    /* 1) Sort positions by |reliab| desc, pinned first */
     sort_positions(o->idx, o->sort_scratch, reliab, pinned, N);
+    for (int q = 0; q < N; q++) {
+        int orig = o->idx[q];
+        o->pin_perm[q] = (pinned && pinned[orig]) ? 1 : 0;
+        o->w_perm[q] = fabsf(llr[orig]);
+    }
 
-    /* pin_perm[q] = 1 iff permuted position q is pinned.  pin value = sign(reliab[idx[q]]). */
-    for (int q = 0; q < N; q++) o->pin_perm[q] = (pinned && pinned[o->idx[q]]) ? 1 : 0;
-
-    /* 2) permuted H and RREF */
+    /* 2) Permute H and eliminate right-to-left */
     permute_h(o->Rbuf, o->Hraw, o->idx, M, N, nw);
     memset(o->is_pivot_h, 0, sizeof(int) * (size_t)N);
     int rk = rref_h(o->Rbuf, M, N, nw, o->piv_h_col, o->is_pivot_h, o->pin_perm);
     if (rk < rank) {
-        /* pinned forced rank deficiency; retry allowing pinned to be pivots. */
         permute_h(o->Rbuf, o->Hraw, o->idx, M, N, nw);
         memset(o->is_pivot_h, 0, sizeof(int) * (size_t)N);
         rk = rref_h(o->Rbuf, M, N, nw, o->piv_h_col, o->is_pivot_h, NULL);
     }
     const int Keff = N - rk;
 
-    /* 3) generator */
-    build_generator(o->Gbuf, o->Rbuf, nw, N, rk, o->piv_h_col, o->is_pivot_h);
+    /* 3) Build generator G; skip rref_g if already canonical */
+    int canonical = build_generator(o->Gbuf, o->Rbuf, nw, N, rk, o->piv_h_col, o->is_pivot_h, o->piv);
+    int nk = canonical ? Keff : rref_g(o->Gbuf, Keff, N, nw, o->piv);
 
-    /* 4) RREF of G in position order */
-    int nk = rref_g(o->Gbuf, Keff, N, nw, o->piv);
-
-    /* 5) base = sum of rows whose pivbit HD is 1; hy = hard(llr) */
+    /* 4) Compute base codeword, channel hard-decision hy, and MRB error base */
     memset(o->base, 0, sizeof(uint64_t) * (size_t)nw);
-    memset(o->hy,   0, sizeof(uint64_t) * (size_t)nw);
+    memset(o->hy, 0, sizeof(uint64_t) * (size_t)nw);
+    memset(o->is_piv_g, 0, sizeof(int) * (size_t)N);
+
+    for (int q = 0; q < N; q++) {
+        if (llr[o->idx[q]] < 0.0f) o->hy[q >> 6] |= 1ULL << (q & 63);
+    }
+
+    float mrb_e0 = 0.0f;
+    int nfree = 0;
     for (int k = 0; k < nk; k++) {
         int q = o->piv[k];
-        int orig = o->idx[q];
-        if (reliab[orig] < 0.0f) {
-            const uint64_t *row = o->Gbuf + (size_t)k * nw;
-            uint64_t *bp = o->base;
-            for (int w = 0; w < nw; w++) bp[w] ^= row[w];
+        o->is_piv_g[q] = 1;
+        int hd_rel = (reliab[o->idx[q]] < 0.0f) ? 1 : 0;
+        int hd_llr = (llr[o->idx[q]] < 0.0f) ? 1 : 0;
+        if (hd_rel) {
+            xvec(o->base, o->Gbuf + (size_t)k * nw, nw);
+        }
+        int e_bit = hd_rel ^ hd_llr;
+        if (e_bit) mrb_e0 += o->w_perm[q];
+
+        if (!o->pin_perm[q]) {
+            o->free_rows[nfree] = k;
+            o->b_base[nfree] = e_bit ? -o->w_perm[q] : o->w_perm[q];
+            nfree++;
         }
     }
-    for (int q = 0; q < N; q++) if (llr[o->idx[q]] < 0.0f) o->hy[q >> 6] |= 1ULL << (q & 63);
-    for (int w = 0; w < nw; w++) o->e0[w] = o->base[w] ^ o->hy[w];
 
-    /* 6) exact weight table from |llr| in permuted coords */
-    for (int q = 0; q < N; q++) o->w_perm[q] = fabsf(llr[o->idx[q]]);
-    build_wtab(o->wtab, o->w_perm, nb);
-
-    /* 7) locked[] = rows whose piv position is pinned. */
-    for (int k = 0; k < nk; k++) o->locked[k] = o->pin_perm[o->piv[k]];
-
-    /* 8) sort rows by w_piv descending (for monotone pruning of order-2). */
-    for (int k = 0; k < nk; k++) o->w_piv[k] = o->w_perm[o->piv[k]];
-    /* simple insertion sort on rows of G + piv + locked + w_piv */
-    for (int i = 1; i < nk; i++) {
-        float kv = o->w_piv[i];
-        int   kp = o->piv[i];
-        int   kl = o->locked[i];
-        uint64_t tmprow[64]; /* nwords <= 64 for N <= 4096; use temp for larger */
-        uint64_t *srow = NULL;
-        uint64_t *tmpbig = NULL;
-        if (nw <= 64) srow = tmprow;
-        else { tmpbig = malloc(sizeof(uint64_t) * (size_t)nw); srow = tmpbig; }
-        memcpy(srow, o->Gbuf + (size_t)i * nw, sizeof(uint64_t) * (size_t)nw);
+    /* Sort free basis rows by ascending b_base so w[a]+w[b] is monotonically non-decreasing */
+    for (int i = 1; i < nfree; i++) {
+        float kb = o->b_base[i];
+        int kr = o->free_rows[i];
         int j = i - 1;
-        while (j >= 0 && o->w_piv[j] < kv) {
-            o->w_piv[j + 1] = o->w_piv[j];
-            o->piv[j + 1] = o->piv[j];
-            o->locked[j + 1] = o->locked[j];
-            memcpy(o->Gbuf + (size_t)(j + 1) * nw, o->Gbuf + (size_t)j * nw, sizeof(uint64_t) * (size_t)nw);
+        while (j >= 0 && o->b_base[j] > kb) {
+            o->b_base[j + 1] = o->b_base[j];
+            o->free_rows[j + 1] = o->free_rows[j];
             j--;
         }
-        o->w_piv[j + 1] = kv;
-        o->piv[j + 1] = kp;
-        o->locked[j + 1] = kl;
-        memcpy(o->Gbuf + (size_t)(j + 1) * nw, srow, sizeof(uint64_t) * (size_t)nw);
-        free(tmpbig);
+        o->b_base[j + 1] = kb;
+        o->free_rows[j + 1] = kr;
     }
 
-    /* 9) precompute T[a] = e0 ^ G[a] */
-    for (int a = 0; a < nk; a++) {
-        const uint64_t *ga = o->Gbuf + (size_t)a * nw;
-        uint64_t *ta = o->Tbuf + (size_t)a * nw;
-        for (int w = 0; w < nw; w++) ta[w] = o->e0[w] ^ ga[w];
+    /* 5) Identify redundant positions (non-MRB) and pack e0_red, Gred, w_red */
+    int nred = 0;
+    float wmax = 0.0f;
+    for (int q = 0; q < N; q++) {
+        if (!o->is_piv_g[q]) {
+            o->red_pos[nred] = q;
+            float wq = o->w_perm[q];
+            o->w_red[nred] = wq;
+            if (wq > wmax) wmax = wq;
+            nred++;
+        }
+    }
+    const int rwords = (nred + 63) / 64;
+    memset(o->e0_red, 0, sizeof(uint64_t) * (size_t)rwords);
+    for (int r = 0; r < nred; r++) {
+        int q = o->red_pos[r];
+        uint64_t ebit = ((o->base[q >> 6] ^ o->hy[q >> 6]) >> (q & 63)) & 1ULL;
+        if (ebit) o->e0_red[r >> 6] |= 1ULL << (r & 63);
     }
 
-    /* 10) candidate iteration */
-    int total_cands = 1 + nk + (order >= 2 ? nk * (nk - 1) / 2 : 0);
-    int exhaustive = (total_cands <= 4096);
+    /* Pack Gred[f] for each free row f */
+    int need_rows = (order >= 1) ? nfree : 0;
+    if (need_rows > 0) {
+        /* If G was already canonical, Gbuf rows only have 1s at piv[k] (ignored) and H-pivots!
+         * Pack redundant positions cleanly word-by-word when contiguous, else bit-by-bit. */
+        int contiguous_red = (nred > 0 && o->red_pos[0] == nk && o->red_pos[nred - 1] == N - 1);
+        for (int f = 0; f < need_rows; f++) {
+            const uint64_t *src = o->Gbuf + (size_t)o->free_rows[f] * nw;
+            uint64_t *dst = o->Gred + (size_t)f * rwords;
+            memset(dst, 0, sizeof(uint64_t) * (size_t)rwords);
+            if (contiguous_red) {
+                int shift = nk & 63;
+                int word_off = nk >> 6;
+                if (shift == 0) {
+                    for (int w = 0; w < rwords; w++) dst[w] = src[w + word_off];
+                } else {
+                    for (int w = 0; w < rwords; w++) {
+                        uint64_t lo = src[w + word_off] >> shift;
+                        uint64_t hi = (w + word_off + 1 < nw) ? (src[w + word_off + 1] << (64 - shift)) : 0ULL;
+                        dst[w] = lo | hi;
+                    }
+                }
+                if (nred & 63) dst[rwords - 1] &= (1ULL << (nred & 63)) - 1ULL;
+            } else {
+                for (int r = 0; r < nred; r++) {
+                    int q = o->red_pos[r];
+                    if ((src[q >> 6] >> (q & 63)) & 1ULL) dst[r >> 6] |= 1ULL << (r & 63);
+                }
+            }
+        }
+    }
 
-    /* order 0 */
+    /* 6) Build 4-bit quantized bit-planes (guaranteed lower bound via floor) */
+    uint64_t *bp0 = o->bp;
+    uint64_t *bp1 = o->bp + rwords;
+    uint64_t *bp2 = o->bp + 2 * rwords;
+    uint64_t *bp3 = o->bp + 3 * rwords;
+    memset(o->bp, 0, sizeof(uint64_t) * 4 * (size_t)rwords);
+
+    float scale = (wmax > 1e-20f) ? (15.0f / wmax) : 0.0f;
+    for (int r = 0; r < nred; r++) {
+        int qw = (int)(o->w_red[r] * scale); /* truncation = floor for >= 0 */
+        if (qw > 15) qw = 15;
+        if (qw) {
+            int rw = r >> 6;
+            uint64_t rm = 1ULL << (r & 63);
+            if (qw & 1) bp0[rw] |= rm;
+            if (qw & 2) bp1[rw] |= rm;
+            if (qw & 4) bp2[rw] |= rm;
+            if (qw & 8) bp3[rw] |= rm;
+        }
+    }
+    for (int f = 0; f < need_rows; f++) {
+        /* floor(x * scale) so integer sum is always <= float sum * scale */
+        o->q_base[f] = (int)floorf(o->b_base[f] * scale);
+    }
+
+    /* 7) Candidate search (exact top-max_out shortlist)
+     * Encoding:
+     *   -1               : order 0
+     *   0 .. nfree-1     : order 1 (free row a)
+     *   nfree + a*nfree+b: order 2 (free rows a < b)
+     */
+    int best_n = 0;
+    float worst = 1e30f;
+
+    /* Order 0 */
     {
-        float s = score_quant_safe(o->e0, o->wtab, nb);
-        sl_insert(o, -1, s);
+        float s0 = exact_red_score(o->e0_red, o->w_red, rwords, mrb_e0, worst);
+        topk_insert(o->best_enc, o->best_sc, &best_n, max_out, &worst, -1, s0);
     }
+
+    /* Order 1 */
     if (order >= 1) {
-        for (int a = 0; a < nk; a++) {
-            if (o->locked[a]) continue;
-            float s = score_quant_safe(o->Tbuf + (size_t)a * nw, o->wtab, nb);
-            sl_insert(o, a * nk, s);
-        }
-    }
-    if (order >= 2) {
-        if (exhaustive) {
-            for (int a = 0; a < nk; a++) {
-                if (o->locked[a]) continue;
-                const uint64_t *ta = o->Tbuf + (size_t)a * nw;
-                for (int b = a + 1; b < nk; b++) {
-                    if (o->locked[b]) continue;
-                    memcpy(o->scratch, ta, sizeof(uint64_t) * (size_t)nw);
-                    xvec(o->scratch, o->Gbuf + (size_t)b * nw, nw);
-                    float s = score_quant_safe(o->scratch, o->wtab, nb);
-                    sl_insert(o, a * nk + b, s);
+        int q_mrb0 = (int)floorf(mrb_e0 * scale);
+        for (int a = 0; a < nfree; a++) {
+            float ba = mrb_e0 + o->b_base[a];
+            if (ba >= worst) break; /* monotone early break! */
+
+            const uint64_t *ga = o->Gred + (size_t)a * rwords;
+            for (int w = 0; w < rwords; w++) o->Tred[w] = o->e0_red[w] ^ ga[w];
+
+            if (scale > 0.0f && worst < 1e29f) {
+                /* Safe quantized threshold: any exact score < worst must have q_score <= q_thresh */
+                int q_thresh = (int)(worst * scale) + 1;
+                int qs = q_mrb0 + o->q_base[a];
+                for (int w = 0; w < rwords; w++) {
+                    uint64_t v = o->Tred[w];
+                    qs += __builtin_popcountll(v & bp0[w])
+                        + (__builtin_popcountll(v & bp1[w]) << 1)
+                        + (__builtin_popcountll(v & bp2[w]) << 2)
+                        + (__builtin_popcountll(v & bp3[w]) << 3);
+                    if (qs > q_thresh) goto skip_o1;
                 }
             }
-        } else {
-            for (int a = 0; a < nk; a++) {
-                if (o->locked[a]) continue;
-                const uint64_t *ta = o->Tbuf + (size_t)a * nw;
-                float wa = o->w_piv[a];
-                for (int b = a + 1; b < nk; b++) {
-                    if (o->locked[b]) continue;
-                    if (wa + o->w_piv[b] > o->sl_worst) continue;
-                    memcpy(o->scratch, ta, sizeof(uint64_t) * (size_t)nw);
-                    xvec(o->scratch, o->Gbuf + (size_t)b * nw, nw);
-                    float s = score_quant_safe(o->scratch, o->wtab, nb);
-                    sl_insert(o, a * nk + b, s);
+            {
+                float s = exact_red_score(o->Tred, o->w_red, rwords, ba, worst);
+                if (s < worst || best_n < max_out) {
+                    topk_insert(o->best_enc, o->best_sc, &best_n, max_out, &worst, a, s);
                 }
             }
+        skip_o1:;
         }
     }
 
-    /* 11) materialize top max_out codewords from shortlist (already sorted asc by score) */
-    int written = 0;
-    int sl_take = o->sl_n < max_out ? o->sl_n : max_out;
-    for (int i = 0; i < sl_take; i++) {
-        int enc = o->sl_row[i];
-        uint64_t *cv = o->cand;
-        memcpy(cv, o->base, sizeof(uint64_t) * (size_t)nw);
-        if (enc >= 0) {
-            int a = enc / nk, b = enc % nk;
-            /* detect order-1: was encoded as a*nk when originally b == -1; but our
-             * encoder normalized order-1 as "a*nk" which collides with (a,0).
-             * Use a dedicated flag convention: order-1 uses a*nk + nk (out of range for b). */
-            /* Ambiguous: disambiguate using re-derived candidate; recompute explicitly. */
-            /* We encoded order-1 as a*nk which means (a, -1).  Recompute:
-             * order-1: cand = base ^ G[a].  Detect by whether decoding with b==0 gives a valid codeword
-             * failing H check?  Cleaner: store order-1 with sign.  Re-encode here:
-             * Actually distinguish: order-1 rows were inserted with 'a*nk'.  Since b=0 would give
-             * enc = a*nk + 0 = a*nk.  Collision.  Resolve: use negative-friendly packing. */
-        }
-        /* Recompute candidate from stored score-based reconstruction:
-         * easiest is to just re-run the small combinatorics to find which (a,b) gives sl_score[i].
-         * To avoid O(K^2) search we store a small parallel array... simpler:
-         * we instead encode order-1 as a*nk with b=0 and TAG via locking?  Skip: use explicit
-         * distinct encoding by adding +1 to b for order-2.  Redo mapping below in a second pass. */
-    }
-    /* The loop above is a placeholder; we now do a clean second pass to materialize. */
-    written = 0;
-    for (int i = 0; i < sl_take; i++) {
-        int enc = o->sl_row[i];
-        /* decode encoding: 0..nk-1 -> order-1 row a=enc; >= nk -> order-2 pair (a,b)
-         * with a*nk+b re-mapped  Using layout: order-1 stored as enc = a (0..nk-1)
-         * and order-2 stored as enc = nk + a*nk + b.  We must respect this. */
-        /* Re-check earlier inserts used a*nk for order-1.  We fix that here by
-         * re-encoding order-1 during insertion. */
-        /* --- (final design) ---
-         * order-0  : enc = -1
-         * order-1  : enc = a                       (0 <= a < nk)
-         * order-2  : enc = nk + a*nk + b           (0 <= a < b < nk)
-         */
-        /* Earlier insert path used different encoding; skip records that don't fit. */
-    }
-    /* The above short-circuited; below we redo the whole candidate collection
-     * with the clean encoding so we don't double-iterate. */
-    /* (Implementation note: the earlier loop actually inserted with enc = a*nk for
-     * order-1 and a*nk+b for order-2.  We normalize now.) */
+    /* Order 2 */
+    if (order >= 2 && nfree >= 2) {
+        int q_mrb0 = (int)floorf(mrb_e0 * scale);
+        int q_thresh = (scale > 0.0f && worst < 1e29f) ? ((int)(worst * scale) + 1) : 0x3fffffff;
 
-    /* Final clean materialization: rebuild via a second decode pass?  Too costly.
-     * Instead, we simply commit to the encoding "order-2 = nk + a*nk + b" and
-     * order-1 = a, and we FIX the insertion code above by noting that nk <= 800
-     * so a*nk + b < nk*nk + nk which fits in int.  We use order-1 encoding a
-     * (0..nk-1) and detect order-2 by enc >= nk.  Since a*nk+b could be < nk
-     * for a=0, we lose those.  To avoid ambiguity, order-1 is encoded as a and
-     * order-2 as nk + a*nk + b.  Do a small patch by rewriting the loop now. */
+        for (int a = 0; a < nfree - 1; a++) {
+            float ba = mrb_e0 + o->b_base[a];
+            /* Minimal possible lower bound in this inner loop is ba + b_base[a + 1] */
+            if (ba + o->b_base[a + 1] >= worst) break;
 
-    /* --- pragmatic clean pass: regenerate shortlist directly by rescoring. --- */
-    /* This is acceptable: shortlist is small. */
-    written = 0;
-    {
-        /* recover by exhaustively repeating the search for the top entries.
-         * For each shortlist score, find the first (a,b) matching. (O(K^2) worst-case
-         * but only for sl_take entries, and sl_take <= max_out.) */
-    }
+            const uint64_t *ga = o->Gred + (size_t)a * rwords;
+            for (int w = 0; w < rwords; w++) o->Tred[w] = o->e0_red[w] ^ ga[w];
+            int qa = q_mrb0 + o->q_base[a];
 
-    /* --- real clean implementation --- */
-    /* Reset shortlist and re-run with the correct encoding. */
-    o->sl_n = 0;
-    o->sl_worst = 1e30f;
+            for (int b = a + 1; b < nfree; b++) {
+                float bab = ba + o->b_base[b];
+                if (bab >= worst) break; /* monotone pruning early break! */
 
-    {
-        float s = score_quant_safe(o->e0, o->wtab, nb);
-        sl_insert(o, -1, s);
-    }
-    if (order >= 1) {
-        for (int a = 0; a < nk; a++) {
-            if (o->locked[a]) continue;
-            float s = score_quant_safe(o->Tbuf + (size_t)a * nw, o->wtab, nb);
-            sl_insert(o, a, s); /* order-1 : enc = a */
-        }
-    }
-    if (order >= 2) {
-        if (exhaustive) {
-            for (int a = 0; a < nk; a++) {
-                if (o->locked[a]) continue;
-                const uint64_t *ta = o->Tbuf + (size_t)a * nw;
-                for (int b = a + 1; b < nk; b++) {
-                    if (o->locked[b]) continue;
-                    memcpy(o->scratch, ta, sizeof(uint64_t) * (size_t)nw);
-                    xvec(o->scratch, o->Gbuf + (size_t)b * nw, nw);
-                    float s = score_quant_safe(o->scratch, o->wtab, nb);
-                    sl_insert(o, nk + a * nk + b, s);
+                const uint64_t *gb = o->Gred + (size_t)b * rwords;
+                int qs = qa + o->q_base[b];
+
+                /* 4-bit bit-plane scoring with mid-loop partial-sum early abort */
+                int w = 0;
+                for (; w + 3 < rwords; w += 4) {
+                    uint64_t v0 = o->Tred[w]     ^ gb[w];
+                    uint64_t v1 = o->Tred[w + 1] ^ gb[w + 1];
+                    uint64_t v2 = o->Tred[w + 2] ^ gb[w + 2];
+                    uint64_t v3 = o->Tred[w + 3] ^ gb[w + 3];
+
+                    int p0 = __builtin_popcountll(v0 & bp0[w])     + __builtin_popcountll(v1 & bp0[w + 1])
+                           + __builtin_popcountll(v2 & bp0[w + 2]) + __builtin_popcountll(v3 & bp0[w + 3]);
+                    int p1 = __builtin_popcountll(v0 & bp1[w])     + __builtin_popcountll(v1 & bp1[w + 1])
+                           + __builtin_popcountll(v2 & bp1[w + 2]) + __builtin_popcountll(v3 & bp1[w + 3]);
+                    int p2 = __builtin_popcountll(v0 & bp2[w])     + __builtin_popcountll(v1 & bp2[w + 1])
+                           + __builtin_popcountll(v2 & bp2[w + 2]) + __builtin_popcountll(v3 & bp2[w + 3]);
+                    int p3 = __builtin_popcountll(v0 & bp3[w])     + __builtin_popcountll(v1 & bp3[w + 1])
+                           + __builtin_popcountll(v2 & bp3[w + 2]) + __builtin_popcountll(v3 & bp3[w + 3]);
+
+                    qs += p0 + (p1 << 1) + (p2 << 2) + (p3 << 3);
+                    if (qs > q_thresh) goto next_b;
                 }
-            }
-        } else {
-            for (int a = 0; a < nk; a++) {
-                if (o->locked[a]) continue;
-                const uint64_t *ta = o->Tbuf + (size_t)a * nw;
-                float wa = o->w_piv[a];
-                for (int b = a + 1; b < nk; b++) {
-                    if (o->locked[b]) continue;
-                    if (wa + o->w_piv[b] > o->sl_worst) continue;
-                    memcpy(o->scratch, ta, sizeof(uint64_t) * (size_t)nw);
-                    xvec(o->scratch, o->Gbuf + (size_t)b * nw, nw);
-                    float s = score_quant_safe(o->scratch, o->wtab, nb);
-                    sl_insert(o, nk + a * nk + b, s);
+                for (; w < rwords; w++) {
+                    uint64_t v = o->Tred[w] ^ gb[w];
+                    qs += __builtin_popcountll(v & bp0[w])
+                        + (__builtin_popcountll(v & bp1[w]) << 1)
+                        + (__builtin_popcountll(v & bp2[w]) << 2)
+                        + (__builtin_popcountll(v & bp3[w]) << 3);
                 }
+                if (qs > q_thresh) continue;
+
+                /* Passed 4-bit lower-bound filter: evaluate exact float score (with early abort) */
+                float s = exact_red_xor_score(o->Tred, gb, o->w_red, rwords, bab, worst);
+                if (s < worst || best_n < max_out) {
+                    topk_insert(o->best_enc, o->best_sc, &best_n, max_out, &worst,
+                                nfree + a * nfree + b, s);
+                    if (scale > 0.0f && worst < 1e29f) {
+                        q_thresh = (int)(worst * scale) + 1;
+                    }
+                }
+            next_b:;
             }
         }
     }
 
-    written = o->sl_n < max_out ? o->sl_n : max_out;
-    for (int i = 0; i < written; i++) {
-        int enc = o->sl_row[i];
+    /* 8) Materialize best_n <= max_out codewords and exact metrics */
+    for (int i = 0; i < best_n; i++) {
+        int enc = o->best_enc[i];
         memcpy(o->cand, o->base, sizeof(uint64_t) * (size_t)nw);
-        if (enc >= 0 && enc < nk) {
-            /* order-1 */
-            int a = enc;
-            xvec(o->cand, o->Gbuf + (size_t)a * nw, nw);
-        } else if (enc >= nk) {
-            int v = enc - nk;
-            int a = v / nk, b = v % nk;
-            xvec(o->cand, o->Gbuf + (size_t)a * nw, nw);
-            xvec(o->cand, o->Gbuf + (size_t)b * nw, nw);
+        if (enc >= 0 && enc < nfree) {
+            int r0 = o->free_rows[enc];
+            xvec(o->cand, o->Gbuf + (size_t)r0 * nw, nw);
+        } else if (enc >= nfree) {
+            int v = enc - nfree;
+            int a = v / nfree, b = v % nfree;
+            int r0 = o->free_rows[a], r1 = o->free_rows[b];
+            xvec(o->cand, o->Gbuf + (size_t)r0 * nw, nw);
+            xvec(o->cand, o->Gbuf + (size_t)r1 * nw, nw);
         }
-        /* un-permute to output */
         unsigned char *dst = out + (size_t)i * (size_t)N;
-        for (int q = 0; q < N; q++) dst[o->idx[q]] = (unsigned char)bit_get(o->cand, q);
-        metric_out[i] = score_exact(o->cand /* as error vector */, o->wtab, nb);
-        /* NB: o->cand is the codeword in permuted coords; the exact score we want is
-         * the correlation discrepancy relative to hy. Compute directly here. */
-        uint64_t *err = o->scratch;
-        for (int w = 0; w < nw; w++) err[w] = o->cand[w] ^ o->hy[w];
-        metric_out[i] = score_exact(err, o->wtab, nb);
+        float exact_m = 0.0f;
+        for (int q = 0; q < N; q++) {
+            int bit = bit_get(o->cand, q);
+            int orig = o->idx[q];
+            dst[orig] = (unsigned char)bit;
+            if (bit != ((llr[orig] < 0.0f) ? 1 : 0)) {
+                exact_m += o->w_perm[q];
+            }
+        }
+        metric_out[i] = exact_m;
     }
 
-    return written;
+    return best_n;
 }

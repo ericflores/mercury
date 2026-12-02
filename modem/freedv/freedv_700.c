@@ -22,6 +22,7 @@
 #include "codec2_ofdm.h"
 #include "comp_prim.h"
 #include "debug_alloc.h"
+#include "decode_chain.h"
 #include "filter.h"
 #include "fmfsk.h"
 #include "freedv_api.h"
@@ -826,7 +827,7 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
   float EsNo = pow(10.0, ofdm->EsNodB / 10);
   f->sync = 0;
   /* What freedv_failed_available() reports is this call's packet only */
-  if (f->kb_enable) f->kb_valid = 0;
+  if (f->kb_enable || f->osd_enable) f->kb_valid = 0;
 
   /* looking for OFDM modem sync */
   if (ofdm->sync_state == search) {
@@ -1191,7 +1192,7 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
         f->rx_last_ok = crc_ok;
         /* Known bits: keep the stock path's channel soft bits of a packet
          * every attempt failed, for freedv_redecode_known(). */
-        if (f->kb_enable && !crc_ok && f->kb_llr != NULL &&
+        if ((f->kb_enable || f->osd_enable) && !crc_ok && f->kb_llr != NULL &&
             Npayloadbitsperpacket <= f->ofdm_bitsperpacket) {
           memcpy(f->kb_llr, llr_raw, sizeof(float) * Npayloadbitsperpacket);
           f->kb_nbits = Npayloadbitsperpacket;
@@ -1335,13 +1336,18 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
   return rx_status;
 }
 
+/* The buffer a failed packet's soft bits are kept in, for known bits and
+ * for the decode chain; 1 if it is there. */
+static int kb_buffer(struct freedv *f) {
+  if (f->kb_llr == NULL)
+    f->kb_llr = (float *)CALLOC((size_t)f->ofdm_bitsperpacket, sizeof(float));
+  return f->kb_llr != NULL;
+}
+
 /* Known bits (docs/improvements/05 and 38). */
 void freedv_set_known_bits(struct freedv *f, int on) {
   if (f == NULL || f->ofdm == NULL || f->ldpc == NULL) return;
-  if (on && f->kb_llr == NULL) {
-    f->kb_llr = (float *)CALLOC((size_t)f->ofdm_bitsperpacket, sizeof(float));
-    if (f->kb_llr == NULL) on = 0;
-  }
+  if (on && !kb_buffer(f)) on = 0;
   f->kb_enable = on ? 1 : 0;
   f->kb_valid = 0;
 }
@@ -1351,7 +1357,7 @@ int freedv_get_known_bits(struct freedv *f) {
 }
 
 int freedv_failed_available(struct freedv *f) {
-  return f != NULL && f->kb_enable && f->kb_valid;
+  return f != NULL && (f->kb_enable || f->osd_enable) && f->kb_valid;
 }
 
 int freedv_get_failed_llrs(struct freedv *f, float *llr, int max) {
@@ -1376,6 +1382,12 @@ static int kb_crc_is(struct freedv *f, unsigned char *bits, int nbits, int cls) 
   if (cls == 2) return f->crc_seed && (uint16_t)(calc ^ f->crc_seed) == sent;
   if (cls == 1) return (!f->crc_seed || f->crc_accept_plain) && calc == sent;
   return 0;
+}
+
+/* The decode chain's CRC function: the instance's own acceptance rule. */
+static int kb_chain_crc(void *user, const uint8_t *cw, int cls) {
+  struct freedv *f = (struct freedv *)user;
+  return kb_crc_is(f, (unsigned char *)cw, f->ldpc->data_bits_per_frame, cls);
 }
 
 int freedv_redecode_known(struct freedv *f, const uint8_t *known,
@@ -1406,6 +1418,16 @@ int freedv_redecode_known(struct freedv *f, const uint8_t *known,
 
   int cwlen = ldpc->CodeLength > f->kb_nbits ? ldpc->CodeLength : f->kb_nbits;
   uint8_t cw[cwlen];
+  if (f->osd_chain != NULL) {
+    /* the decode chain: the pins, a capped sum-product, OSD; the CRC of the
+     * class asked for the only judge */
+    int cls = crc_class;
+    if (!decode_chain_run(f->osd_chain, f->kb_llr, known, mask, nbytes, &cls, 1,
+                          kb_chain_crc, f, cw, NULL))
+      return 0;
+    freedv_pack(out, cw, ndata);
+    return crc_class;
+  }
   int pcc = 0, iter = 0;
   ldpc_decode_frame(ldpc, &pcc, &iter, cw, llr);
   /* Converged: the hard decisions are a codeword.  A decode that has not
@@ -1419,4 +1441,61 @@ int freedv_redecode_known(struct freedv *f, const uint8_t *known,
   if (!kb_crc_is(f, cw, ndata, crc_class)) return 0;
   freedv_pack(out, cw, ndata);
   return crc_class;
+}
+
+/* The decode chain (docs/OSD-CHAIN-FINDINGS.md). */
+void freedv_set_osd(struct freedv *f, int on) {
+  if (f == NULL || f->ofdm == NULL || f->ldpc == NULL) return;
+  /* a control-frame feature: the OSD's tables grow with the code (about
+   * 0.4 MB for DATAC16's 768 bits, 1.5 GB for the 16200-bit codes) */
+  if (on && f->ldpc->CodeLength > 1024) on = 0;
+  if (on) {
+    if (f->osd_chain == NULL) {
+      f->osd_chain = decode_chain_new(f->ldpc, NULL);
+      if (f->osd_chain == NULL || !kb_buffer(f)) {
+        decode_chain_free(f->osd_chain);
+        f->osd_chain = NULL;
+        on = 0;
+      }
+    }
+  }
+  f->osd_enable = on ? 1 : 0;
+  f->kb_valid = 0;
+}
+
+int freedv_get_osd(struct freedv *f) {
+  return f != NULL ? f->osd_enable : 0;
+}
+
+int freedv_redecode_osd(struct freedv *f, uint8_t *out) {
+  if (!f || !f->osd_enable || !f->osd_chain || !freedv_failed_available(f) || out == NULL)
+    return 0;
+  struct LDPC *ldpc = f->ldpc;
+  int ndata = ldpc->data_bits_per_frame;
+  if (f->kb_nbits != ldpc->coded_bits_per_frame || (ndata % 8) != 0) return 0;
+  /* the classes this instance accepts, as kb_crc_is() reads them: seeded
+   * when it has a seed, plain when it has none or accepts plain too */
+  int classes[2], ncls = 0;
+  if (f->crc_seed) classes[ncls++] = 2;
+  if (!f->crc_seed || f->crc_accept_plain) classes[ncls++] = 1;
+  uint8_t cw[ldpc->CodeLength];
+  int cls = decode_chain_run(f->osd_chain, f->kb_llr, NULL, NULL, 0, classes, ncls,
+                             kb_chain_crc, f, cw, NULL);
+  if (!cls) return 0;
+  freedv_pack(out, cw, ndata);
+  return cls;
+}
+
+void freedv_get_osd_counts(struct freedv *f, long *calls, long *bp_iters,
+                           long *osd_runs, long *crc_checks, long *hit_bp,
+                           long *hit_osd) {
+  decode_chain_stats_t t;
+  memset(&t, 0, sizeof(t));
+  if (f != NULL && f->osd_chain != NULL) decode_chain_totals(f->osd_chain, &t);
+  if (calls) *calls = t.calls;
+  if (bp_iters) *bp_iters = t.bp_iters;
+  if (osd_runs) *osd_runs = t.osd_runs;
+  if (crc_checks) *crc_checks = t.crc_checks;
+  if (hit_bp) *hit_bp = t.hit_bp;
+  if (hit_osd) *hit_osd = t.hit_osd;
 }

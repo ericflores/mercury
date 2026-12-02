@@ -123,6 +123,14 @@ struct modem_backend {
     int   (*kb_failed)(void *ctx);
     int   (*kb_redecode)(void *ctx, const uint8_t *known, const uint8_t *mask, int nbytes,
                          int crc_class, uint8_t *bytes_out);
+    /* The decode chain (optional; null-checked; docs/OSD-CHAIN-FINDINGS.md).
+     * With it on, kb_failed also reports a frame the instance kept for it,
+     * kb_redecode runs the chain (pins, capped sum-product, OSD) instead of
+     * a plain decode, and kb_osd is the case where nothing is known but the
+     * code's own unused bits: the frame bytes go to bytes_out, the CRC class
+     * that passed (1 plain, 2 seeded) to *crc_class, and their count is
+     * returned, else 0.  Same calling rules as kb_redecode. */
+    int   (*kb_osd)(void *ctx, uint8_t *bytes_out, int *crc_class);
     /* Known bits where the backend reads inside rawdata_rx() (optional;
      * null-checked).  kb_set: from the next read on, a read whose decode
      * fails its CRC is decoded again under each of these n hypotheses (at

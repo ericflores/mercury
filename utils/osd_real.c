@@ -8,6 +8,9 @@
 #include "mpdecode_core.h"
 #include "ldpc_codes.h"
 #include "ldpc_osd.h"
+#ifndef ORD
+#define ORD 2   /* OSD order */
+#endif
 struct c_sub_node { uint16_t index, socket; float message; };
 struct c_node { int degree; struct c_sub_node *subs; };
 struct v_sub_node { uint16_t index, socket; float message; uint8_t sign; };

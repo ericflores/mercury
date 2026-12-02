@@ -46,6 +46,7 @@
 #include "codec2_ofdm.h"
 #include "comp_prim.h"
 #include "debug_alloc.h"
+#include "decode_chain.h"
 #include "fdmdv_internal.h"
 #include "fmfsk.h"
 #include "freedv_api_internal.h"
@@ -218,6 +219,7 @@ void freedv_close(struct freedv *freedv) {
   FREE(freedv->rx_payload_bits);
   FREE(freedv->harq_llr);
   FREE(freedv->kb_llr);
+  decode_chain_free(freedv->osd_chain);
   FREE(freedv->rx_syms_alt);
   FREE(freedv->rx_amps_alt);
   FREE(freedv->rx_syms_cp);

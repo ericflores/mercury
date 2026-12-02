@@ -34,7 +34,7 @@ endif
 # for profiling the RX path, so there is nothing to gain from porting them to
 # the Windows build -- just exclude them and keep the cross-compile green.
 ifneq ($(OS),Windows_NT)
-OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe kb_bench ldpc_speed
+OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe kb_bench ldpc_speed osd_real
 
 # bcast_file_tool talks to Mercury's broadcast port with BSD sockets
 # (<arpa/inet.h>, <netinet/tcp.h>, unistd read/write), which mingw-w64 does not
@@ -174,6 +174,10 @@ gen_phi0_lut: gen_phi0_lut.c ../modem/freedv/phi0.c
 
 ldpc_speed: ldpc_speed.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# OSD on DATAC16's code after a failed BP (modem/freedv/ldpc_osd.c)
+osd_real: osd_real.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # Idle-listen CPU per acquisition threshold (PR #455 merge condition): noise
 # in, CPU seconds / false syncs / decode attempts out, per audio second so a

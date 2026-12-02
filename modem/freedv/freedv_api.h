@@ -421,6 +421,27 @@ int freedv_get_failed_llrs(struct freedv *freedv, float *llr, int max);
 int freedv_redecode_known(struct freedv *freedv, const uint8_t *known,
                           const uint8_t *mask, int nbytes, int crc_class,
                           uint8_t *out);
+/* The decode chain (docs/OSD-CHAIN-FINDINGS.md, proposal 38): with it on,
+ * the instance keeps a failed packet's soft bits as for known bits (without
+ * the known-bits switch having to be on), and the decode again is the chain
+ * of decode_chain.h instead of a plain re-decode: the pins (if any), a
+ * sum-product capped at 25 iterations, then OSD order 2 on the posteriors
+ * summed over the iterations, the CRC of a class the instance accepts the
+ * only judge.  freedv_redecode_known() uses it when it is on;
+ * freedv_redecode_osd() is the case where nothing but the code's own unused
+ * bits is known: both CRC classes the instance accepts are asked for.
+ * freedv_redecode_osd returns the class (1 plain, 2 seeded) and the packed
+ * frame in out, or 0.  freedv_get_osd_counts: the sums since the switch was
+ * set, for the benches (calls of the chain, sum-product iterations, OSD
+ * runs, calls of the CRC function, frames delivered from the BP decisions
+ * and from the OSD list).  Only the OFDM data modes whose code the chain
+ * takes (the 2020 and equal protection); the switch stays off for others. */
+void freedv_set_osd(struct freedv *freedv, int on);
+int freedv_get_osd(struct freedv *freedv);
+int freedv_redecode_osd(struct freedv *freedv, uint8_t *out);
+void freedv_get_osd_counts(struct freedv *freedv, long *calls, long *bp_iters,
+                           long *osd_runs, long *crc_checks, long *hit_bp,
+                           long *hit_osd);
 void freedv_set_timing_mx_thresh(struct freedv *freedv, float val);
 void freedv_set_bad_uw_errors(struct freedv *freedv, int val);
 float freedv_get_timing_mx_thresh(struct freedv *freedv);

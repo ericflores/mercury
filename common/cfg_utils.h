@@ -84,6 +84,7 @@
 #define CFG_KEY_RX_LDPC_FAST        "audio:rx_ldpc_fast"
 #define CFG_KEY_RX_DECISION_DIRECTED "audio:rx_decision_directed"
 #define CFG_KEY_RX_KNOWN_BITS       "audio:rx_known_bits"
+#define CFG_KEY_RX_OSD              "audio:rx_osd"
 #define CFG_KEY_RX_MFSK_ITERATIVE   "audio:rx_mfsk_iterative"
 #define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
@@ -204,6 +205,12 @@ typedef struct {
                                     * with the bits the ARQ knows of it pinned
                                     * (issue #38, first stage), on DATAC16 and
                                     * on the MFSK floor.  false (default) off. */
+    bool     rx_osd;                /* A control frame (DATAC16) that failed
+                                    * decoded again by a capped sum-product
+                                    * and OSD order 2 behind the CRC, under
+                                    * the known-bits hypotheses when that is
+                                    * on and with nothing known (issue #38).
+                                    * false (default) off. */
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (issue #23).  false (default)
                                     * runs every decode to its limit. */

@@ -277,6 +277,15 @@ struct freedv {
   int kb_nbits;
   float *kb_llr;
 
+  /* The decode chain (docs/OSD-CHAIN-FINDINGS.md): with osd_enable on, a
+   * packet that failed every attempt is also kept as for known bits, and
+   * freedv_redecode_known() / freedv_redecode_osd() decode it again with a
+   * capped sum-product and OSD (decode_chain.h) behind the CRC.  The chain
+   * is built when the switch is set, never in the decode path.  Off (the
+   * default): none of it exists. */
+  int osd_enable;
+  struct decode_chain *osd_chain;
+
   /* Data-frame CRC16 seed (Mercury): a sender XORs its CRC with the seed, so
    * frames of another session -- or of none -- fail the check.  0 = plain CRC.
    * With a seed, crc_accept_plain also admits plain frames (the control

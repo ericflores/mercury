@@ -85,7 +85,7 @@ kb_bench: kb_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/m
           ../common/hermes_log.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c \
           ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_ldpc_1_16.c \
           ../modem/mfsk/mfsk_ldpc_2_16.c ../modem/mfsk/mfsk_ldpc_3_16.c ../modem/mfsk/mfsk_ldpc_5_16.c \
-          ../modem/mfsk/mfsk_ldpc_8_16.c ../modem/freedv/libfreedvdata.a
+          ../modem/mfsk/mfsk_ldpc_8_16.c ../modem/mfsk/mfsk_known_bits.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -Wno-sign-compare -I../datalink_arq -I../data_interfaces -I../audioio/ffaudio -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
 rx_bench: rx_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/rx_blanker.c ../modem/rx_notch.c ../modem/rx_bandstop.c ../modem/freedv/libfreedvdata.a
@@ -196,16 +196,16 @@ hail_suffix_sweep: hail_suffix_sweep.c ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_o
 	$(CC) $(CFLAGS) -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The pattern detector's curves, false alarms and CPU (the NAV header's basis).
-pattern_probe: pattern_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+pattern_probe: pattern_probe.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The MFSK receiver as a listening station runs it: decodes against SNR, and
 # idle CPU on noise.  A cheaper receiver must keep the first.
-mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # One MFSK burst through a channel tool by file (utils/mfsk_channel_sweep.sh).
-mfsk_burst_file: mfsk_burst_file.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+mfsk_burst_file: mfsk_burst_file.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 mfsk_puncture_sweep: mfsk_puncture_sweep.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_ldpc_8_16.c

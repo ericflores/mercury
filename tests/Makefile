@@ -492,7 +492,7 @@ test_ui_devices: gui_interface/test_ui_devices.c $(UNITY_SRC) \
 
 MFSK_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c \
            ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c ../modem/mfsk/mfsk_ldpc_3_16.c \
-           ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c
+           ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c ../modem/mfsk/mfsk_known_bits.c
 
 # Chase combining across separated MFSK bursts: does summing LLRs from copies
 # that individually fail actually decode?

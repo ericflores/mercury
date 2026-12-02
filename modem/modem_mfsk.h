@@ -16,6 +16,7 @@
 #define MERCURY_MODEM_MFSK_H
 
 #include "modem_backend.h"
+#include "mfsk/mfsk_known_bits.h"   /* the known-bits types of the test API below */
 
 /* Mode integer for the MFSK fringe mode.  Chosen well clear of the FreeDV
  * mode enum (which currently tops out at QAM16C2=25) so it can never collide
@@ -181,10 +182,9 @@ void mfsk_pattern_window_free(mfsk_pattern_window_t *w);
  * the decode converged (its hard decisions are a codeword), every pinned
  * bit came out as pinned, and the CRC16 is of h's class.  r, if not NULL,
  * gets each of the three apart, for the bench's alternative rules. */
-typedef void (*modem_mfsk_read_tap_fn)(void *arg, const float *llr, int n, int pass,
-                                       const double *bins, int nsym, int ncar);
+typedef mfsk_kb_read_tap_fn modem_mfsk_read_tap_fn;
 void modem_mfsk_set_read_tap(void *ctx, modem_mfsk_read_tap_fn fn, void *arg);
-typedef struct { int converged, pins_held, crc_ok; } modem_mfsk_kb_result_t;
+typedef mfsk_kb_result_t modem_mfsk_kb_result_t;
 int  modem_mfsk_kb_decode(void *ctx, const float *llr, const modem_kb_hyp_t *h, uint8_t *bytes_out,
                           modem_mfsk_kb_result_t *r);
 

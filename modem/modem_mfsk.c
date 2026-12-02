@@ -252,18 +252,10 @@ typedef struct {
     int      crc_accept_plain;  /* also accept an unseeded CRC */
     int      rx_seeded;         /* the last frame matched the seed */
 
-    /* Known bits (mfsk_kb_read): the hypotheses a read that fails its CRC
-     * is decoded again under (kb_set; kb_n 0 -- always, with the switch off
-     * -- leaves the receive path the stock one), the bits each pins, the
-     * decoder input for those decodes, and which hypothesis recovered the
-     * last frame.  The read tap is the tests' and the bench's. */
-    int             kb_n;
-    modem_kb_hyp_t  kb_h[MODEM_KB_MAX_HYP];
-    int             kb_bits[MODEM_KB_MAX_HYP];
-    float           kb_llr[MFSK_LDPC_MAXN];
-    int             kb_hit_tag, kb_hit_bits;
-    modem_mfsk_read_tap_fn read_tap;
-    void           *read_tap_arg;
+    /* Known bits (mfsk/mfsk_known_bits.c): the hypotheses a read that fails
+     * its CRC is decoded again under; none (always, with the switch off)
+     * and no read tap leave the receive path the stock one. */
+    mfsk_kb_t kb;
 } mfsk_modem_t;
 
 /* Windowed-sinc low-pass (matches the harness). */
@@ -937,103 +929,8 @@ static int mfsk_frame_crc_ok(mfsk_modem_t *h, const int *bits, uint8_t *bytes_ou
     return 1;
 }
 
-/* ---- known bits (docs/KNOWN-BITS-FLOOR-FINDINGS.md) ---------------------
- *
- * A control frame on the floor is 14 bytes in a 98-byte frame, the rest
- * zeros, so a receiver that assumes its type knows 695 to 776 of the 784
- * payload bits (arq_kb_floor_layout).  Pinned in the decoder's input, every
- * such frame that reached the decoder decoded on the bench where today's
- * decode takes 0-16 % of them (docs/MFSK-BICM-ID-FINDINGS.md, "Known
- * bits").  So a read whose decode fails its CRC is decoded again under each
- * hypothesis the instance holds (kb_set: the ARQ's, laid out as the floor
- * sends that type), in order, and a frame is taken only when
- *   - the decode converged.  mfsk_ldpc_decode_ws stops on the hard
- *     decisions of its posteriors, every bit's, satisfying every parity
- *     check; with this code's accumulator parity that means they are the
- *     codeword their information bits encode -- a codeword test, unlike the
- *     OFDM decoder's count from extrinsic signs (handbook, pitfall 21).
- *     test_known_bits_floor pins this down;
- *   - every pinned bit came out as pinned;
- *   - the CRC16 is of the hypothesis's class, under the seed and with the
- *     plain CRC accepted only where the stock path accepts it
- *     (mfsk_frame_crc_ok).
- * Each hypothesis tried is one more 2^-16 chance for a wrong frame at the
- * CRC: there are at most MODEM_KB_MAX_HYP a read.
- *
- * The pins go in the decoder only, not the demapper (the findings,
- * "Demapper", measure what removing the tones that disagree with them would
- * add).  Their magnitude is DATAC16's (freedv_redecode_known), far past
- * mfsk_demod's clamp of 5. */
-#define MFSK_KB_PIN_LLR 100.0f
-/* the read tap hands the bins over as (re, im) pairs */
+/* The read tap (mfsk_known_bits.h) hands the bins over as (re, im) pairs. */
 _Static_assert(sizeof(mfsk_cplx) == 2 * sizeof(double), "mfsk_cplx is two doubles");
-
-static int mfsk_kb_decode(mfsk_modem_t *h, const float *llr, const modem_kb_hyp_t *hy,
-                          uint8_t *bytes_out, modem_mfsk_kb_result_t *r)
-{
-    modem_mfsk_kb_result_t res = { 0, 0, 0 };
-    int nb = hy->nbytes;
-    if (r) *r = res;
-    if ((hy->crc_class != 1 && hy->crc_class != 2) || nb <= 0 || nb > MODEM_KB_MAX_BYTES ||
-        (size_t)nb > h->frame_bytes - 2)
-        return 0;
-    memcpy(h->kb_llr, llr, (size_t)h->code->N * sizeof(float));
-    int npin = 0;
-    for (int i = 0; i < nb * 8; i++)
-    {
-        int sh = 7 - (i & 7);
-        if (!((hy->mask[i >> 3] >> sh) & 1)) continue;
-        /* positive means 0 (mfsk_ldpc.h; test_known_bits_floor) */
-        h->kb_llr[i] = ((hy->known[i >> 3] >> sh) & 1) ? -MFSK_KB_PIN_LLR : MFSK_KB_PIN_LLR;
-        npin++;
-    }
-    if (!npin)
-        return 0;                   /* that is the decode that failed */
-    int out_bits[MFSK_LDPC_MAXK];   /* not static: decoders run side by side */
-    res.converged = mfsk_ldpc_decode_ws(h->ldpc, h->code, h->kb_llr, out_bits, 50);
-    res.pins_held = 1;
-    for (int i = 0; i < nb * 8 && res.pins_held; i++)
-    {
-        int sh = 7 - (i & 7);
-        if (((hy->mask[i >> 3] >> sh) & 1) && out_bits[i] != ((hy->known[i >> 3] >> sh) & 1))
-            res.pins_held = 0;
-    }
-    size_t nbytes = h->frame_bytes;
-    for (size_t by = 0; by < nbytes; by++)
-    {
-        uint8_t v = 0;
-        for (int bit = 0; bit < 8; bit++)
-            v = (uint8_t)((v << 1) | (out_bits[by * 8 + bit] & 1));
-        bytes_out[by] = v;
-    }
-    uint16_t crc = freedv_gen_crc16(bytes_out, (int)(nbytes - 2));
-    uint16_t got = (uint16_t)((bytes_out[nbytes - 2] << 8) | bytes_out[nbytes - 1]);
-    if (hy->crc_class == 2)
-        res.crc_ok = h->crc_seed && (uint16_t)(crc ^ h->crc_seed) == got;
-    else
-        res.crc_ok = (!h->crc_seed || h->crc_accept_plain) && crc == got;
-    if (r) *r = res;
-    return res.converged && res.pins_held && res.crc_ok;
-}
-
-/* After a read's stock decode (mfsk_decode_at): the read tap, then, if the
- * read failed, each hypothesis in turn.  Returns the read's verdict. */
-static int mfsk_kb_read(mfsk_modem_t *h, int pass, uint8_t *bytes_out)
-{
-    h->kb_hit_tag = 0;
-    if (h->read_tap)
-        h->read_tap(h->read_tap_arg, h->llr_di, h->code->N, pass, (const double *)h->rb, h->NPAY, MFSK_NCAR);
-    for (int i = 0; i < h->kb_n && !pass; i++)
-    {
-        if (!mfsk_kb_decode(h, h->llr_di, &h->kb_h[i], bytes_out, NULL))
-            continue;
-        pass = 1;
-        h->rx_seeded = h->kb_h[i].crc_class == 2;
-        h->kb_hit_tag = h->kb_h[i].tag;
-        h->kb_hit_bits = h->kb_bits[i];
-    }
-    return pass;
-}
 
 /* Demod and decode the payload as rd reads it, the dial offset refined about
  * acquisition's.  Leaves the LLRs in llr_di and what it did in dm_*; returns
@@ -1092,9 +989,11 @@ static int mfsk_decode_at(mfsk_modem_t *h, long key, const mfsk_read_t *rd, uint
     int out_bits[MFSK_LDPC_MAXK];   /* not static: decoders run side by side */
     (void)mfsk_ldpc_decode_ws(h->ldpc, h->code, h->llr_di, out_bits, 50);
     int pass = mfsk_frame_crc_ok(h, out_bits, bytes_out);
-    /* Known bits: with no hypothesis held and no tap, nothing more. */
-    if (h->kb_n > 0 || h->read_tap)
-        pass = mfsk_kb_read(h, pass, bytes_out);
+    /* Known bits (mfsk_known_bits.c): with no hypothesis held and no tap,
+     * nothing more. */
+    if (h->kb.n > 0 || h->kb.tap)
+        pass = mfsk_kb_after_read(&h->kb, h->code, h->ldpc, h->llr_di, (const double *)h->rb, h->NPAY,
+                                  MFSK_NCAR, pass, h->crc_seed, h->crc_accept_plain, bytes_out, &h->rx_seeded);
     return pass;
 }
 
@@ -1994,39 +1893,21 @@ static void mfsk_be_set_harq(void *ctx, int enabled)
 static int mfsk_be_kb_set(void *ctx, const modem_kb_hyp_t *hy, int n)
 {
     mfsk_modem_t *h = (mfsk_modem_t *)ctx;
-    if (!h) return 0;
-    h->kb_n = 0;
-    h->kb_hit_tag = 0;
-    for (int i = 0; hy && i < n && h->kb_n < MODEM_KB_MAX_HYP; i++)
-    {
-        if ((hy[i].crc_class != 1 && hy[i].crc_class != 2) || hy[i].nbytes <= 0 ||
-            hy[i].nbytes > MODEM_KB_MAX_BYTES || (size_t)hy[i].nbytes > h->frame_bytes - 2)
-            continue;
-        int bits = 0;
-        for (int b = 0; b < hy[i].nbytes; b++) bits += __builtin_popcount(hy[i].mask[b]);
-        if (!bits) continue;
-        h->kb_h[h->kb_n] = hy[i];
-        h->kb_bits[h->kb_n++] = bits;
-    }
-    return h->kb_n;
+    return h ? mfsk_kb_set(&h->kb, hy, n, h->frame_bytes - 2) : 0;
 }
 
 static int mfsk_be_kb_hit(void *ctx, int *npinned)
 {
     mfsk_modem_t *h = (mfsk_modem_t *)ctx;
-    if (!h) return 0;
-    int tag = h->kb_hit_tag;
-    if (npinned) *npinned = tag ? h->kb_hit_bits : 0;
-    h->kb_hit_tag = 0;
-    return tag;
+    return h ? mfsk_kb_hit(&h->kb, npinned) : 0;
 }
 
 void modem_mfsk_set_read_tap(void *ctx, modem_mfsk_read_tap_fn fn, void *arg)
 {
     mfsk_modem_t *h = (mfsk_modem_t *)ctx;
     if (!h) return;
-    h->read_tap = fn;
-    h->read_tap_arg = arg;
+    h->kb.tap = fn;
+    h->kb.tap_arg = arg;
 }
 
 int modem_mfsk_kb_decode(void *ctx, const float *llr, const modem_kb_hyp_t *hy, uint8_t *bytes_out,
@@ -2035,7 +1916,7 @@ int modem_mfsk_kb_decode(void *ctx, const float *llr, const modem_kb_hyp_t *hy, 
     mfsk_modem_t *h = (mfsk_modem_t *)ctx;
     if (r) memset(r, 0, sizeof(*r));
     if (!h || !llr || !hy || !bytes_out) return 0;
-    return mfsk_kb_decode(h, llr, hy, bytes_out, r);
+    return mfsk_kb_decode(&h->kb, h->code, h->ldpc, llr, hy, h->crc_seed, h->crc_accept_plain, bytes_out, r);
 }
 
 const modem_backend_t modem_backend_mfsk = {

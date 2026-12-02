@@ -167,6 +167,11 @@ rxcost_bench: rxcost_bench.c
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
 # LDPC decoder CPU per code, failing and converging (proposal 39's baseline)
+# Regenerates modem/freedv/ldpc_phi0_lut.c from phi0.c (not part of the build):
+#   make -C utils gen_phi0_lut && utils/gen_phi0_lut > modem/freedv/ldpc_phi0_lut.c
+gen_phi0_lut: gen_phi0_lut.c ../modem/freedv/phi0.c
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ $^
+
 ldpc_speed: ldpc_speed.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 

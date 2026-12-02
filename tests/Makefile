@@ -304,8 +304,8 @@ test_channel_busy: modem/test_channel_busy.c $(UNITY_SRC) ../modem/channel_busy.
 
 # HARQ combined-decode acceptance gate (drives the real DATAC15 LDPC decoder)
 test_freedv_harq: modem/test_freedv_harq.c $(UNITY_SRC) \
-                  ../modem/freedv/mpdecode_core.c ../modem/freedv/phi0.c ../modem/freedv/ldpc_flat.c \
-                  ../modem/freedv/H_256_768_22.c
+                  ../modem/freedv/mpdecode_core.c ../modem/freedv/phi0.c \
+                  ../modem/freedv/H_256_768_22.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 # -x sock wire codec: byte-exact pin of the lockstep frame layout
 test_sock_wire: audioio/test_sock_wire.c $(UNITY_SRC)

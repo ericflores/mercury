@@ -17,7 +17,11 @@
 #include <string.h>
 
 #include "debug_alloc.h"
+#include "ldpc_simd.h"
 #include "phi0.h"
+#if defined(__linux__) && defined(__arm__) && !defined(__aarch64__)
+#include <sys/auxv.h>
+#endif
 
 /* The node structures of mpdecode_core.c, which keeps them private; they
  * must match it field for field, because ldpc_flat_new() hands them to the
@@ -63,10 +67,13 @@ struct ldpc_flat {
   float *vmsg;  /* E: variable-to-check message (phi domain) */
   uint8_t *vsign;
   float *cmsg;  /* E: check-to-variable message */
+  const struct ldpc_simd_ops *ops; /* NULL: the scalar loop below */
+  struct ldpc_simd *simd;
 };
 
 void ldpc_flat_free(struct ldpc_flat *f) {
   if (!f) return;
+  ldpc_simd_destroy(f->simd);
   FREE(f->cstart);
   FREE(f->vstart);
   FREE(f->vedge);
@@ -76,7 +83,90 @@ void ldpc_flat_free(struct ldpc_flat *f) {
   FREE(f);
 }
 
-struct ldpc_flat *ldpc_flat_new(struct LDPC *ldpc) {
+static struct ldpc_flat *ldpc_flat_build(struct LDPC *ldpc);
+
+/* The SIMD variants this build has and this CPU can run, best first. */
+static const struct ldpc_simd_ops *simd_variant(const char *name) {
+  const struct ldpc_simd_ops *o = NULL;
+  if (!strcmp(name, "avx512")) {
+    o = ldpc_simd_get_avx512();
+#if defined(__x86_64__) || defined(__i386__)
+    if (o && !__builtin_cpu_supports("avx512f")) o = NULL;
+#endif
+  } else if (!strcmp(name, "avx2")) {
+    o = ldpc_simd_get_avx2();
+#if defined(__x86_64__) || defined(__i386__)
+    if (o && !__builtin_cpu_supports("avx2")) o = NULL;
+#endif
+  } else if (!strcmp(name, "sse2")) {
+    o = ldpc_simd_get_sse2();
+#if defined(__x86_64__) || defined(__i386__)
+    if (o && !__builtin_cpu_supports("sse2")) o = NULL;
+#endif
+  } else if (!strcmp(name, "neon")) {
+    o = ldpc_simd_get_neon();
+#if defined(__linux__) && defined(__arm__) && !defined(__aarch64__)
+    if (o && !(getauxval(AT_HWCAP) & HWCAP_NEON)) o = NULL;
+#endif
+  }
+  return o;
+}
+
+/* Preference order of "auto": set from the same-run timings in
+ * docs/LDPC-SIMD-FINDINGS.md. */
+static const char *const AUTO_ORDER[] = {"avx512", "avx2", "sse2", "neon"};
+
+int ldpc_flat_variants(const char *names[], int max) {
+  static const char *const all[] = {"scalar", "sse2", "avx2", "avx512", "neon"};
+  int n = 0;
+  for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]) && n < max; i++)
+    if (i == 0 || simd_variant(all[i])) names[n++] = all[i];
+  return n;
+}
+
+int ldpc_flat_phi0_batch(const char *name, const float *in, float *out, int n) {
+  if (!strcmp(name, "scalar")) {
+    for (int i = 0; i < n; i++) out[i] = phi0(in[i]);
+    return 1;
+  }
+  const struct ldpc_simd_ops *o = simd_variant(name);
+  if (!o) return 0;
+  o->phi0_batch(in, out, n);
+  return 1;
+}
+
+const char *ldpc_flat_variant(const struct ldpc_flat *f) { return f && f->ops ? f->ops->name : "scalar"; }
+
+struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
+  const struct ldpc_simd_ops *ops = NULL;
+  if (name && strcmp(name, "auto") && strcmp(name, "scalar")) {
+    ops = simd_variant(name);
+    if (!ops) return NULL; /* asked for by name and not here */
+  } else if (!name || !strcmp(name, "auto")) {
+    const char *e = getenv("MERCURY_LDPC_SIMD");
+    if (e && *e) {
+      if (!strcmp(e, "scalar")) {
+        name = "scalar";
+      } else {
+        ops = simd_variant(e); /* unknown or unavailable: auto */
+      }
+    }
+    if (!ops && !(name && !strcmp(name, "scalar")))
+      for (unsigned i = 0; i < sizeof(AUTO_ORDER) / sizeof(AUTO_ORDER[0]) && !ops; i++)
+        ops = simd_variant(AUTO_ORDER[i]);
+  }
+  struct ldpc_flat *f = ldpc_flat_build(ldpc);
+  if (f && ops) {
+    struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
+    f->simd = ldpc_simd_create(&g, ops->lanes);
+    if (f->simd) f->ops = ops; /* else the scalar loop */
+  }
+  return f;
+}
+
+struct ldpc_flat *ldpc_flat_new(struct LDPC *ldpc) { return ldpc_flat_new_variant(ldpc, NULL); }
+
+static struct ldpc_flat *ldpc_flat_build(struct LDPC *ldpc) {
   int N = ldpc->CodeLength, M = ldpc->NumberParityBits;
   int NumberRowsHcols = ldpc->NumberRowsHcols;
   int shift = (M + NumberRowsHcols) - N;
@@ -165,6 +255,7 @@ fail:
 
 int ldpc_flat_decode(struct ldpc_flat *f, struct LDPC *ldpc, uint8_t out_char[],
                      float input[], int *parityCheckCount, float *posterior) {
+  if (f->simd) return f->ops->decode(f->simd, ldpc, out_char, input, parityCheckCount, posterior);
   const int N = f->N, M = f->M, K = N - M;
   const int max_iter = ldpc->max_iter, dec_type = ldpc->dec_type;
   const int early_stop = ldpc->early_stop;

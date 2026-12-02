@@ -108,6 +108,21 @@ static const struct ldpc_simd_ops *simd_variant(const char *name) {
 #if defined(__x86_64__) || defined(__i386__)
     if (o && !__builtin_cpu_supports("sse2")) o = NULL;
 #endif
+  } else if (!strcmp(name, "avx512ng")) {
+    o = ldpc_simd_get_avx512ng();
+#if defined(__x86_64__) || defined(__i386__)
+    if (o && !__builtin_cpu_supports("avx512f")) o = NULL;
+#endif
+  } else if (!strcmp(name, "sse2ng")) {
+    o = ldpc_simd_get_sse2ng();
+#if defined(__x86_64__) || defined(__i386__)
+    if (o && !__builtin_cpu_supports("sse2")) o = NULL;
+#endif
+  } else if (!strcmp(name, "neon2")) {
+    o = ldpc_simd_get_neon2();
+#if defined(__linux__) && defined(__arm__) && !defined(__aarch64__)
+    if (o && !(getauxval(AT_HWCAP) & HWCAP_NEON)) o = NULL;
+#endif
   } else if (!strcmp(name, "neon")) {
     o = ldpc_simd_get_neon();
 #if defined(__linux__) && defined(__arm__) && !defined(__aarch64__)
@@ -122,7 +137,7 @@ static const struct ldpc_simd_ops *simd_variant(const char *name) {
 static const char *const AUTO_ORDER[] = {"avx512", "avx2", "sse2", "neon"};
 
 int ldpc_flat_variants(const char *names[], int max) {
-  static const char *const all[] = {"scalar", "sse2", "avx2", "avx2ng", "avx512", "neon"};
+  static const char *const all[] = {"scalar", "sse2", "sse2ng", "avx2", "avx2ng", "avx512", "avx512ng", "neon", "neon2"};
   int n = 0;
   for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]) && n < max; i++)
     if (i == 0 || simd_variant(all[i])) names[n++] = all[i];

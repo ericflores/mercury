@@ -12,9 +12,9 @@ OUT=$HOME/mercury-x86-simd.txt; DIR=$HOME/mercury-x86
   rm -rf $DIR && git clone -q --depth 1 -b claude/mercury-adaptive-modem-o5hsi7 https://github.com/ericflores/mercury.git $DIR && git -C $DIR log --oneline -1
   cd $DIR && make -C modem/freedv libfreedvdata.a -j4 >/dev/null && make -C utils ldpc_speed >/dev/null && make -C tests test_ldpc_flat >/dev/null || { echo BUILD FAILED; exit 1; }
   (cd tests && ./test_ldpc_flat | tail -3)
-  K=stock,flat,sse2
+  K=stock,flat,sse2,sse2ng
   grep -q -w avx2 /proc/cpuinfo && K=$K,avx2,avx2ng
-  grep -q -w avx512f /proc/cpuinfo && K=$K,avx512
+  grep -q -w avx512f /proc/cpuinfo && K=$K,avx512,avx512ng
   for i in 1 2; do (cd utils && ./ldpc_speed 2.5 1 $K); done
   echo "ALL DONE $(date -u)"
 } > "$OUT" 2>&1

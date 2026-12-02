@@ -108,5 +108,8 @@ const struct ldpc_simd_ops *ldpc_simd_get_avx2(void);
 const struct ldpc_simd_ops *ldpc_simd_get_avx2ng(void); /* AVX2 without gathers (slow on AMD Zen 1-3) */
 const struct ldpc_simd_ops *ldpc_simd_get_avx512(void);
 const struct ldpc_simd_ops *ldpc_simd_get_neon(void);
+const struct ldpc_simd_ops *ldpc_simd_get_neon2(void);    /* NEON, row loads for the in-order A53 */
+const struct ldpc_simd_ops *ldpc_simd_get_avx512ng(void); /* AVX-512 without gathers */
+const struct ldpc_simd_ops *ldpc_simd_get_sse2ng(void);   /* SSE2, row loads */
 
 #endif

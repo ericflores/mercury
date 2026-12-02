@@ -166,6 +166,29 @@ static int early_stop_setting(void)
     return e[0] == '1';
 }
 
+/* The flat-array LDPC decoder (docs/improvements/39-ldpc-speed.md): bit
+ * for bit the stock decoder's results (tests/modem/test_ldpc_flat.c), 1.3-1.8x
+ * faster on x86 and 2.6-2.8x on a Pi 3 for the long codes.  Nothing decoded
+ * changes, only CPU, so it is part of MERCURY_RX_ALL like the other receiver
+ * switches.  OFF unless asked for: audio:rx_ldpc_fast in the ini
+ * (modem_freedv_set_ldpc_fast(), before the instances are opened) or
+ * MERCURY_LDPC_FAST=1, which wins when set (any other value switches it
+ * off). */
+static int g_ldpc_fast = 0;
+
+void modem_freedv_set_ldpc_fast(int on)
+{
+    g_ldpc_fast = on ? 1 : 0;
+}
+
+static int ldpc_fast_setting(void)
+{
+    const char *e = getenv("MERCURY_LDPC_FAST");
+    if (!e || !*e)
+        return g_ldpc_fast || modem_freedv_rx_all();
+    return e[0] == '1';
+}
+
 /* Decision-directed channel estimation (docs/improvements/20): the last
  * decode attempt, from a channel estimate that uses the decoder's own belief
  * about the data symbols as well as the pilots.  Receiver only.  OFF unless
@@ -271,6 +294,7 @@ static void *fdv_open(int mode)
         freedv_set_profile_track(f, profile_track_setting());
         freedv_set_noise_weight(f, noise_weight_setting());
         freedv_set_ldpc_early_stop(f, early_stop_setting());
+        freedv_set_ldpc_fast(f, ldpc_fast_setting());
         freedv_set_decision_directed(f, decision_directed_setting());
         if (mode == ARQ_CONTROL_MODE && modem_freedv_known_bits())
             freedv_set_known_bits(f, 1);

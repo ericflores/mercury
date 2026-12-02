@@ -208,6 +208,7 @@ int mercury_engine_init(const mercury_config *cfg,
     modem_set_rx_notch(cfg->rx_notch);
     modem_set_rx_bandstop(cfg->rx_bandstop);
     modem_freedv_set_early_stop(cfg->rx_early_stop ? 1 : 0);
+    modem_freedv_set_ldpc_fast(cfg->rx_ldpc_fast ? 1 : 0);
     modem_freedv_set_decision_directed(cfg->rx_decision_directed ? 1 : 0);
     modem_freedv_set_known_bits(cfg->rx_known_bits ? 1 : 0);
     modem_freedv_set_chanstats(cfg->chanstats ? 1 : 0);

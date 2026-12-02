@@ -81,6 +81,7 @@
 #define CFG_KEY_RX_IMPROVEMENTS     "audio:rx_improvements"
 #define CFG_KEY_CHANSTATS           "main:chanstats"
 #define CFG_KEY_RX_EARLY_STOP       "audio:rx_early_stop"
+#define CFG_KEY_RX_LDPC_FAST        "audio:rx_ldpc_fast"
 #define CFG_KEY_RX_DECISION_DIRECTED "audio:rx_decision_directed"
 #define CFG_KEY_RX_KNOWN_BITS       "audio:rx_known_bits"
 #define CFG_KEY_RX_MFSK_ITERATIVE   "audio:rx_mfsk_iterative"
@@ -206,6 +207,9 @@ typedef struct {
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (issue #23).  false (default)
                                     * runs every decode to its limit. */
+    bool     rx_ldpc_fast;          /* Decode LDPC with the flat-array decoder:
+                                    * the same results bit for bit, less CPU
+                                    * (issue #39).  false (default) stock. */
     bool     rx_mfsk_iterative;     /* A demodulator-decoder loop on an MFSK
                                     * read whose decode failed (issue #38).
                                     * false (default) off. */

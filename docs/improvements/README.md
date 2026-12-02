@@ -223,6 +223,7 @@ is in `[audio]`. "Token" is the name in `utils/rx_bench` and
 | 30 | `MERCURY_BANDSTOP=1` | `rx_bandstop = true` | finds a narrow keyed foreign signal (RTTY, FT8) from the spectrum and cuts its stretch out of the audio of DATAC1, DATAC17 and QAM16C2's payload decoder only | `bd` (`bs` is the probe with the place given by hand) |
 | 08 | `MERCURY_BLANKER=8` | `rx_blanker = 8` | impulse blanker on the captured audio, every decoder | `bK` |
 | 23 | `MERCURY_RX_EARLY_STOP=1` | `rx_early_stop = true` | abandon LDPC decodes that are going nowhere (cheaper, not better) | `es` |
+| 39 | `MERCURY_LDPC_FAST=1` | `rx_ldpc_fast = true` | flat-array LDPC decoder, bit-identical results, less CPU (in `MERCURY_RX_ALL`) | none (changes nothing decoded) |
 | 38 | `MERCURY_KNOWN_BITS=1` | `rx_known_bits = true` | a control frame that failed, on DATAC16 or on the MFSK floor, decoded again with the bits the ARQ knows of the frames it expects pinned; not part of `MERCURY_RX_ALL` | - (`utils/kb_bench`, `floor` mode for the MFSK floor) |
 | 38 | `MERCURY_MFSK_ITERATIVE=1` | `rx_mfsk_iterative = true` | MFSK modes: a read whose decode failed goes round a demodulator-decoder loop (log-MAP Rayleigh demapper with the decoder's extrinsic as priors, sum-product, 3 rounds of 25 iterations, the CRC after each; path 7) | `it25` in `utils/mfsk_iter_bench` |
 

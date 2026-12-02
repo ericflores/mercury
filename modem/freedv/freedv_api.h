@@ -379,6 +379,10 @@ int freedv_get_decision_directed(struct freedv *freedv);
  * docs/improvements/23-rx-effort.md. */
 void freedv_set_ldpc_early_stop(struct freedv *freedv, int on);
 int freedv_get_ldpc_early_stop(struct freedv *freedv);
+/* Flat-array LDPC decoder, bit-identical to the stock one (proposal 39). */
+void freedv_set_ldpc_fast(struct freedv *freedv, int on);
+int freedv_get_ldpc_fast(struct freedv *freedv);
+int freedv_ldpc_flat_built(struct freedv *freedv);
 /* Noise-aware soft bits for the OFDM data modes: a per-carrier noise profile
  * is kept from the pilots of each burst; when a packet fails and the profile
  * singles out carriers (a CW carrier, an FSK signal on part of the band), it

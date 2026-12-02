@@ -211,6 +211,9 @@ struct freedv *freedv_open_advanced(int mode, struct freedv_advanced *adv) {
 void freedv_close(struct freedv *freedv) {
   assert(freedv != NULL);
 
+  /* the flat LDPC decoder, if this instance built one (proposal 39) */
+  if (freedv->ldpc != NULL) ldpc_flat_release(freedv->ldpc);
+
   FREE(freedv->tx_payload_bits);
   FREE(freedv->rx_payload_bits);
   FREE(freedv->harq_llr);
@@ -1959,6 +1962,22 @@ void freedv_set_ldpc_early_stop(struct freedv *f, int on) {
 
 int freedv_get_ldpc_early_stop(struct freedv *f) {
   return (f != NULL && f->ldpc != NULL) ? f->ldpc->early_stop : 0;
+}
+
+/* The flat-array LDPC decoder (docs/improvements/39-ldpc-speed.md): the same
+ * results bit for bit, faster.  The decoder is built on the first decode
+ * with this on and freed with the instance. */
+void freedv_set_ldpc_fast(struct freedv *f, int on) {
+  if (f != NULL && f->ldpc != NULL) f->ldpc->fast = on ? 1 : 0;
+}
+
+int freedv_get_ldpc_fast(struct freedv *f) {
+  return (f != NULL && f->ldpc != NULL) ? f->ldpc->fast : 0;
+}
+
+/* 1 once this instance has built its flat decoder (test hook). */
+int freedv_ldpc_flat_built(struct freedv *f) {
+  return (f != NULL && f->ldpc != NULL && f->ldpc->flat != NULL) ? 1 : 0;
 }
 
 /* Noise-aware soft bits (docs/improvements/07-noise-aware-llr.md): keep a

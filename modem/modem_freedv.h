@@ -38,6 +38,11 @@ void modem_freedv_set_cp_recycle(int guard_samples);
  * that is set. */
 void modem_freedv_set_early_stop(int on);
 
+/* Flat-array LDPC decoder (docs/improvements/39-ldpc-speed.md): the same
+ * decoded bits and iteration counts, less CPU.  on: 0 = off (default).
+ * Overridden by MERCURY_LDPC_FAST when set. */
+void modem_freedv_set_ldpc_fast(int on);
+
 /* Per-frame telemetry line in the timing log for instances opened from now
  * on: 0 = off (default), 1 = on.  Overridden by MERCURY_CHANSTATS when that
  * is set. */

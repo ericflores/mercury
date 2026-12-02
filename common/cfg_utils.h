@@ -83,6 +83,7 @@
 #define CFG_KEY_RX_EARLY_STOP       "audio:rx_early_stop"
 #define CFG_KEY_RX_DECISION_DIRECTED "audio:rx_decision_directed"
 #define CFG_KEY_RX_KNOWN_BITS       "audio:rx_known_bits"
+#define CFG_KEY_RX_MFSK_ITERATIVE   "audio:rx_mfsk_iterative"
 #define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
 #define CFG_KEY_TNC_BUFFER_REPORT_MS "tnc:buffer_report_ms"
@@ -205,6 +206,9 @@ typedef struct {
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (issue #23).  false (default)
                                     * runs every decode to its limit. */
+    bool     rx_mfsk_iterative;     /* A demodulator-decoder loop on an MFSK
+                                    * read whose decode failed (issue #38).
+                                    * false (default) off. */
     float    tx_gain_db;            /* Linear-equivalent gain on the modulator
                                     * TX samples, in dB. 0.0 = no change.
                                     * Range -20.0 .. +20.0 (clamped). */

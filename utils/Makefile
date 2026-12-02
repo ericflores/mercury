@@ -179,7 +179,8 @@ modem_cpu_probe: modem_cpu_probe.c bench_common.c ../modem/freedv/libfreedvdata.
 
 # MFSK waveform sweeps (pure DSP; no modem vtable, no ARQ)
 MFSK_DSP_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c \
-               ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c \
+               ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c ../modem/mfsk/mfsk_logmap.c ../modem/mfsk/mfsk_ldpc_sp.c \
+               ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c \
                ../modem/mfsk/mfsk_ldpc_3_16.c ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c
 
 # Both link libfreedvdata.a: they exercise the MFSK waveform against the
@@ -203,6 +204,14 @@ pattern_probe: pattern_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/fr
 # The MFSK receiver as a listening station runs it: decodes against SNR, and
 # idle CPU on noise.  A cheaper receiver must keep the first.
 mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# The MFSK demodulator-decoder loop (MERCURY_MFSK_ITERATIVE) against the bench
+# measurement it implements, end to end, and on noise
+# (docs/MFSK-ITERATIVE-FINDINGS.md).  Built on demand:
+# `make -C utils mfsk_iter_bench`.
+mfsk_iter_bench: mfsk_iter_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
+                 ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # One MFSK burst through a channel tool by file (utils/mfsk_channel_sweep.sh).

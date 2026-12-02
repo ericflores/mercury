@@ -24,6 +24,7 @@
 #include "arq_protocol.h"
 #include "modem.h"
 #include "modem_freedv.h"
+#include "modem_mfsk.h"
 #include "broadcast.h"
 #include "defines_modem.h"
 #include "audioio/audioio.h"
@@ -211,6 +212,10 @@ int mercury_engine_init(const mercury_config *cfg,
     modem_freedv_set_known_bits(cfg->rx_known_bits ? 1 : 0);
     modem_freedv_set_chanstats(cfg->chanstats ? 1 : 0);
     modem_freedv_set_rx_all(cfg->rx_improvements ? 1 : 0);
+    /* The MFSK loop is one of the trial switch's features too.  modem_mfsk.c
+     * does not link the OFDM backend, where the trial switch is resolved, so
+     * the two are combined here, once, before the instances are opened. */
+    modem_mfsk_set_iterative((cfg->rx_mfsk_iterative || modem_freedv_rx_all()) ? 1 : 0);
     modem_set_busy_cfg((float)cfg->busy_threshold_db,
                        (float)cfg->busy_hysteresis_db,
                        (uint32_t)cfg->busy_on_debounce_ms,

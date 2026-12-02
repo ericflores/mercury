@@ -3048,6 +3048,13 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
         if (nbytes_out == 0 && g_kb_on && !monitor && state->mode == ARQ_CONTROL_MODE &&
             be->kb_failed && be->kb_redecode && be->kb_failed(ctx))
             nbytes_out = known_bits_try(be, ctx, state->bytes_out, state->bytes_cap, &kb_hit);
+        /* A frame the MFSK loop delivered says so, as the OFDM receiver's
+         * optional attempts do (modem_freedv.c): the stock decode stays
+         * silent, so with the loop off the log is what it was. */
+        if (nbytes_out > 0 && be == &modem_backend_mfsk &&
+            mfsk_be_rx_decode_path(ctx) == MFSK_DECODE_PATH_ITERATIVE)
+            HLOGT("modem-rx", "rx decode path %d (mode %d, %zu bytes)", MFSK_DECODE_PATH_ITERATIVE,
+                  state->mode, nbytes_out);
         if (nbytes_out > 0 && !monitor)
         {
             publish_link_bitrate(&state->codec, state->mode);

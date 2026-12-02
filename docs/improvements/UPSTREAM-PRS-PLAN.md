@@ -4,6 +4,28 @@ Written 2026-12-01 for whoever continues this work (a person or another
 coding agent). It is the working plan, not a specification. Keep it up to
 date: tick what is done, and correct what turns out wrong.
 
+## Strategy: two tracks (owner's decision, 2026-12-02)
+
+1. **The fork develops what the owner and this programme judge necessary**,
+   at its own pace, every feature behind its switch: the decode chain (38),
+   the faster decoder (39), the rest of the handbook. Other people use it
+   directly: Shaun (armysarge, a weak-signal fork that tracks mercuryv2 and
+   benches against VARA HF) said in upstream issue 699 that he will merge
+   `claude/mercury-upstream-proposal` with the switches off and turn them on
+   one at a time. Keep that branch the one for other people: upstream's
+   latest `mercuryv2` (the owner presses "Sync fork" for it) plus the
+   features that are measured and done, with the corrections the upstream
+   reviews brought (early termination as in upstream PR 702: DATAC1 only,
+   70 %). Experimental work stays on the development branch until measured.
+2. **Upstream gets the simple improvements as small PRs, roughly in
+   Pedro's order** (the seven branches below), so as not to overload the
+   two reviewers (Pedro, Rafael) while the owner builds a reputation with
+   them. Working rule: **at most two upstream PRs open at once**; the next
+   one is prepared when one of them is merged or closed. The bigger work
+   (known bits, OSD, the MFSK loop, the faster decoder) goes upstream later,
+   one small PR per job, once sessions (and if possible the air) show it
+   pays.
+
 ## Where things stand
 
 - Upstream answered the proposal (Rhizomatica/mercury issue 699, Pedro

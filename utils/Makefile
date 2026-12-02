@@ -34,7 +34,7 @@ endif
 # for profiling the RX path, so there is nothing to gain from porting them to
 # the Windows build -- just exclude them and keep the cross-compile green.
 ifneq ($(OS),Windows_NT)
-OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe
+OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe kb_bench
 
 # bcast_file_tool talks to Mercury's broadcast port with BSD sockets
 # (<arpa/inet.h>, <netinet/tcp.h>, unistd read/write), which mingw-w64 does not
@@ -78,6 +78,13 @@ acquire_vs_decode: acquire_vs_decode.c bench_common.c chanutil.c ../common/watte
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
 # Several receiver variants on the same samples (docs/improvements/00-bench.md).
+# Known bits on DATAC16 control frames (docs/improvements/38, docs/KNOWN-BITS-FINDINGS.md)
+kb_bench: kb_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
+          ../datalink_arq/arq_known_bits.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c \
+          ../datalink_arq/arq_protocol.c ../datalink_arq/arith.c ../modem/framer.c ../common/virtual_clock.c \
+          ../common/hermes_log.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -Wno-sign-compare -I../datalink_arq -I../data_interfaces -I../audioio/ffaudio -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+
 rx_bench: rx_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/rx_blanker.c ../modem/rx_notch.c ../modem/rx_bandstop.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 

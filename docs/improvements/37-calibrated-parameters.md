@@ -51,23 +51,23 @@ An idea of the fork's owner.
 3. **Generated table.** `modem/freedv/calibrated.h`, written by the tool,
    compiled in. The decoder looks up its code and switch set; anything not
    in the table gets the conservative default (no early termination).
-4. **Freshness test.** A unit test regenerates the choice from the stored
-   data and fails if it differs from the compiled table: a table nobody
-   regenerated after new data, or edited by hand, is caught.
-5. **When.** Before each release, by hand: run the tool for the
+4. **When.** Before each release, by hand: run the tool for the
    combinations in use, append the data, regenerate, review the diff. Never
    in every CI run (minutes a point, and noise would move the table).
-6. **Only the combinations in use.** The stock receiver, and each switch
+5. **Only the combinations in use.** The stock receiver, and each switch
    set a release recommends; others fall back to the default.
-7. **Telemetry, later and opt-in only.** A user who agrees shares
+6. **Telemetry, later and opt-in only.** A user who agrees shares
    anonymous counts (mode, switch set, iteration at convergence or
    abandonment, the receiver's SNR estimate); no callsigns, no payload. A
    first step needs no network: the `chanstats` log line, sent by hand.
    Privacy and licence review before any code.
 
+Keep it simple (the owner's call): the table is ordinary source. Anyone who
+prefers other criteria edits it, or regenerates it with other settings,
+and builds their own; nothing checks or prevents that.
+
 ## Tests
 
-- The freshness test above.
 - The decoder with the table and without it gives identical bits for every
   frame that converges in the stored data.
 

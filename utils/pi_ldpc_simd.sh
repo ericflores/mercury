@@ -1,0 +1,28 @@
+#!/bin/bash
+# pi_ldpc_simd.sh -- proposal 39 stage 2 on a Raspberry Pi: the NEON LDPC
+# kernel against the scalar flat decoder and the stock one (all bit-identical),
+# same inputs, one core.  First the identity test (tests/test_ldpc_flat checks
+# every kernel the CPU has, NEON included, against the stock decoder, and the
+# phi0 table against phi0() over every input), then the timings, two runs.
+# Runs in the background; result in ~/mercury-pi-simd.txt, ends with ALL DONE.
+set -u
+OUT=$HOME/mercury-pi-simd.txt; DIR=$HOME/mercury-pi
+if [ "${PI_SIMD_CHILD:-}" != 1 ]; then
+  PI_SIMD_CHILD=1 nohup bash "$0" > "$OUT.log" 2>&1 &
+  echo "Started. Result: $OUT (wait for ALL DONE)"; exit 0
+fi
+{
+  date -u; uname -m; vcgencmd measure_temp 2>/dev/null; vcgencmd get_throttled 2>/dev/null
+  rm -rf $DIR && git clone -q --depth 1 -b claude/mercury-adaptive-modem-o5hsi7 https://github.com/ericflores/mercury.git $DIR && git -C $DIR log --oneline -1
+  cd $DIR || exit 1
+  make -C modem/freedv libfreedvdata.a -j4 >/dev/null || { echo "BUILD FAILED"; echo "ALL DONE $(date -u)"; exit 1; }
+  make -C tests test_ldpc_flat >/dev/null && echo "--- test_ldpc_flat (identity of every kernel, stock vs flat vs NEON)" \
+    && ./tests/test_ldpc_flat; echo "test_ldpc_flat exit $?"
+  make -C utils ldpc_speed >/dev/null && cd utils || exit 1
+  # the kernels this CPU has: scalar, and neon on an aarch64 (or NEON armhf) build
+  for i in 1 2; do ./ldpc_speed 2.5 1 all; done
+  echo "--- what ldpc_flat_new() picks (simd) against flat and stock"
+  ./ldpc_speed 2.5 1 stock,flat,simd
+  vcgencmd measure_temp 2>/dev/null; vcgencmd get_throttled 2>/dev/null; vcgencmd measure_clock arm 2>/dev/null
+  echo "ALL DONE $(date -u)"
+} > "$OUT" 2>&1

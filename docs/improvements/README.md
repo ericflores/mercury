@@ -303,6 +303,17 @@ far is bench only.
 | Icom IC-7300 | HF and 50 MHz transceiver with a USB audio codec and CAT on one cable (Hamlib model 3073) | the station for every on-air test of the HF proposals. For 24: Hamlib can tune it, and its band-scope over CAT is the one case Hamlib's spectrum code was tested on (Hamlib's own notes), so a coarse occupancy map needs no extra hardware. For 02: clipping and ALC measured on a real transmitter | one transceiver: a two-way session needs a second Mercury station somewhere |
 | SDRplay RSP1B | receive-only SDR, 1 kHz to 2 GHz, up to 10 MHz of spectrum at once | a second, independent receiver. Recordings of local noise (inverters, power lines) and of the IC-7300's own signal for 00-bench, 07, 08 and 22; the second receiver 11 needs; a wideband view of the neighbouring channels for 24 | cannot transmit. Mercury has no backend for it: feed Mercury from an SDR program's audio output, or record and replay |
 | Alinco DJ-MD5FXT | VHF/UHF handheld (DMR and analog FM) | nothing for now | the owner judges it a poor platform to test with; proposal 25 is on hold for that reason |
+| Raspberry Pi 3 | 4 × Cortex-A53 (ARMv8, NEON), 1 GB | timing on the smallest target class (below) | stated 2026-12-02; not yet used |
+
+**Smallest target (owner's decision, 2026-12-02): the Raspberry Pi Zero 2 W
+and later.** The original Pi Zero (ARMv6, no NEON) is out of scope. The
+Zero 2 W is 4 × Cortex-A53 at 1 GHz with 512 MB; the owner's Pi 3 is the
+same core at 1.2-1.4 GHz, so its timings stand in for the Zero 2 W scaled
+by clock (memory is half on the Zero 2 W: keep workspaces small). NEON can
+be assumed on every target, 32-bit (armhf) or 64-bit, but guard it with
+`__ARM_NEON` and keep a portable C path: x86, armhf without NEON flags and
+the other CI builds use it, and it is the reference the NEON path must
+match. Speed work is measured on the Pi 3 first.
 
 What one operator can test alone with this:
 

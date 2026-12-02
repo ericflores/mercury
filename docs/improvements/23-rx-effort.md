@@ -41,7 +41,9 @@ hopeless decodes stopped early, and a per-frame time budget.
 Extend `rxcost_bench` (or add `utils/decode_cost.c`): per mode, on seeded
 bursts at three SNRs (well above, at, and below the cliff), the CPU time of
 the first decode and of each fallback attempt, mean and worst case. Run it
-on a Pi 4, a Pi 5 and an x86 desktop and record the table in the findings.
+on a Pi 4, a Pi 5 and an x86 desktop and record the table in the findings,
+and first on the owner's Pi 3, which stands in for the smallest target, the
+Pi Zero 2 W (same Cortex-A53 core; handbook, "Test equipment on hand").
 
 ### 2. Stop hopeless decodes early
 

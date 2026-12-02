@@ -12,9 +12,12 @@
 #include "ldpc_flat.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "debug_alloc.h"
 #include "ldpc_simd.h"
@@ -118,11 +121,6 @@ static const struct ldpc_simd_ops *simd_variant(const char *name) {
 #if defined(__x86_64__) || defined(__i386__)
     if (o && !__builtin_cpu_supports("sse2")) o = NULL;
 #endif
-  } else if (!strcmp(name, "neon2")) {
-    o = ldpc_simd_get_neon2();
-#if defined(__linux__) && defined(__arm__) && !defined(__aarch64__)
-    if (o && !(getauxval(AT_HWCAP) & HWCAP_NEON)) o = NULL;
-#endif
   } else if (!strcmp(name, "neon")) {
     o = ldpc_simd_get_neon();
 #if defined(__linux__) && defined(__arm__) && !defined(__aarch64__)
@@ -132,12 +130,202 @@ static const struct ldpc_simd_ops *simd_variant(const char *name) {
   return o;
 }
 
-/* Preference order of "auto": set from the same-run timings in
- * docs/LDPC-SIMD-FINDINGS.md. */
+/* Fallback static order (and MERCURY_LDPC_SIMD=fixed): set from the same-run
+ * timings in docs/LDPC-SIMD-FINDINGS.md. */
 static const char *const AUTO_ORDER[] = {"avx512", "avx2", "sse2", "neon"};
 
+static const struct ldpc_simd_ops *fixed_variant(void) {
+  const struct ldpc_simd_ops *ops = NULL;
+  for (unsigned i = 0; i < sizeof(AUTO_ORDER) / sizeof(AUTO_ORDER[0]) && !ops; i++)
+    ops = simd_variant(AUTO_ORDER[i]);
+  return ops;
+}
+
+#define CAL_CACHE_MAX 64
+struct cal_entry {
+  char name[64];
+  int N, M;
+  const struct ldpc_simd_ops *ops;
+};
+static struct cal_entry cal_cache[CAL_CACHE_MAX];
+static int cal_cache_len;
+static pthread_mutex_t cal_mu = PTHREAD_MUTEX_INITIALIZER;
+
+/* Time every SIMD variant this CPU runs on a deterministic low-SNR noise frame
+ * of g and pick the minimum-time winner.  Narrower ISAs run before AVX-512 so
+ * frequency-license hangover does not skew SSE2/AVX2.  Layouts of equal lane
+ * width share one ldpc_simd, and the winning layout is returned in *out_simd. */
+static int calibrate_code(const struct LDPC *ldpc, const struct ldpc_graph *g,
+                          const struct ldpc_simd_ops **out_ops,
+                          struct ldpc_simd **out_simd) {
+  static const char *const CAL_NAMES[] = {
+      "sse2", "sse2ng", "avx2", "avx2ng", "avx512", "avx512ng", "neon"
+  };
+  const struct ldpc_simd_ops *cands[sizeof(CAL_NAMES) / sizeof(CAL_NAMES[0])];
+  int ncand = 0;
+  for (unsigned i = 0; i < sizeof(CAL_NAMES) / sizeof(CAL_NAMES[0]); i++) {
+    const struct ldpc_simd_ops *o = simd_variant(CAL_NAMES[i]);
+    if (o) cands[ncand++] = o;
+  }
+  if (ncand == 0) {
+    *out_ops = NULL;
+    *out_simd = NULL;
+    return 1;
+  }
+  if (ncand == 1) {
+    *out_ops = cands[0];
+    *out_simd = NULL;
+    return 1;
+  }
+  if (g->N <= 0 || g->M <= 0 || g->E <= 0) return 0;
+
+  float *input = CALLOC((size_t)g->N, sizeof(float));
+  uint8_t *out_char = CALLOC((size_t)g->N, sizeof(uint8_t));
+  if (!input || !out_char) {
+    FREE(input);
+    FREE(out_char);
+    return 0;
+  }
+
+  uint32_t rng = 0x9e3779b9u;
+  for (int i = 0; i < g->N; i++) {
+    rng ^= rng << 13;
+    rng ^= rng >> 17;
+    rng ^= rng << 5;
+    float u = (float)(int32_t)rng * (1.5f / 2147483648.0f);
+    input[i] = (fabsf(u) < 0.05f) ? (u < 0.0f ? -0.25f : 0.25f) : u;
+  }
+  if (g->N > g->M) input[0] = -6.0f;
+
+  const int E = g->E;
+  const int iters = (E >= 131072) ? 1 : (E >= 32768) ? 2 : (E >= 8192) ? 3 : 5;
+  int batch = 1;
+  while (batch < 16 && (int64_t)batch * iters * E < 24576) batch++;
+  const int reps = (E >= 32768) ? 3 : (E >= 8192) ? 4 : 5;
+
+  struct LDPC cal_ldpc = *ldpc;
+  cal_ldpc.max_iter = iters;
+  cal_ldpc.early_stop = 0;
+
+  struct {
+    int lanes;
+    struct ldpc_simd *s;
+  } slots[8];
+  memset(slots, 0, sizeof(slots));
+  int nslots = 0;
+
+  const struct ldpc_simd_ops *best_ops = NULL;
+  int best_slot = -1;
+  uint64_t best_ns = UINT64_MAX;
+  volatile int sink = 0;
+  int ok = 1;
+
+  for (int c = 0; c < ncand; c++) {
+    const struct ldpc_simd_ops *o = cands[c];
+    int sl = -1;
+    for (int k = 0; k < nslots; k++) {
+      if (slots[k].lanes == o->lanes) {
+        sl = k;
+        break;
+      }
+    }
+    if (sl < 0) {
+      struct ldpc_simd *s = ldpc_simd_create(g, o->lanes);
+      if (!s) {
+        ok = 0;
+        break;
+      }
+      sl = nslots;
+      slots[nslots].lanes = o->lanes;
+      slots[nslots].s = s;
+      nslots++;
+    }
+
+    uint64_t min_ns = UINT64_MAX;
+    for (int r = 0; r < reps; r++) {
+      struct timespec t0, t1;
+      if (clock_gettime(CLOCK_MONOTONIC, &t0) != 0) {
+        ok = 0;
+        break;
+      }
+      int acc = 0;
+      for (int b = 0; b < batch; b++) {
+        int pcc = 0;
+        acc += o->decode(slots[sl].s, &cal_ldpc, out_char, input, &pcc, NULL) + pcc;
+      }
+      if (clock_gettime(CLOCK_MONOTONIC, &t1) != 0) {
+        ok = 0;
+        break;
+      }
+      sink = acc;
+      int64_t dt = ((int64_t)t1.tv_sec - (int64_t)t0.tv_sec) * 1000000000LL +
+                   ((int64_t)t1.tv_nsec - (int64_t)t0.tv_nsec);
+      if (dt <= 0) {
+        ok = 0;
+        break;
+      }
+      if ((uint64_t)dt < min_ns) min_ns = (uint64_t)dt;
+    }
+    if (!ok) break;
+
+    if (min_ns < best_ns) {
+      best_ns = min_ns;
+      best_ops = o;
+      best_slot = sl;
+    }
+  }
+  (void)sink;
+
+  FREE(input);
+  FREE(out_char);
+  if (ok && best_ops && best_slot >= 0) {
+    *out_ops = best_ops;
+    *out_simd = slots[best_slot].s;
+    slots[best_slot].s = NULL;
+  } else {
+    ok = 0;
+  }
+  for (int k = 0; k < nslots; k++)
+    if (slots[k].s) ldpc_simd_destroy(slots[k].s);
+  return ok;
+}
+
+static const struct ldpc_simd_ops *auto_variant(const struct LDPC *ldpc,
+                                                const struct ldpc_graph *g,
+                                                struct ldpc_simd **out_simd) {
+  const char *cname = ldpc->name;
+  if (!cname) cname = "";
+  char key[64];
+  snprintf(key, sizeof(key), "%s", cname);
+
+  pthread_mutex_lock(&cal_mu);
+  for (int i = 0; i < cal_cache_len; i++) {
+    if (!strcmp(cal_cache[i].name, key) && cal_cache[i].N == g->N &&
+        cal_cache[i].M == g->M) {
+      const struct ldpc_simd_ops *ops = cal_cache[i].ops;
+      pthread_mutex_unlock(&cal_mu);
+      return ops;
+    }
+  }
+
+  const struct ldpc_simd_ops *ops = NULL;
+  if (calibrate_code(ldpc, g, &ops, out_simd)) {
+    if (cal_cache_len < CAL_CACHE_MAX) {
+      struct cal_entry *e = &cal_cache[cal_cache_len++];
+      memcpy(e->name, key, sizeof(e->name));
+      e->N = g->N;
+      e->M = g->M;
+      e->ops = ops;
+    }
+  } else {
+    ops = fixed_variant();
+  }
+  pthread_mutex_unlock(&cal_mu);
+  return ops;
+}
+
 int ldpc_flat_variants(const char *names[], int max) {
-  static const char *const all[] = {"scalar", "sse2", "sse2ng", "avx2", "avx2ng", "avx512", "avx512ng", "neon", "neon2"};
+  static const char *const all[] = {"scalar", "sse2", "sse2ng", "avx2", "avx2ng", "avx512", "avx512ng", "neon"};
   int n = 0;
   for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]) && n < max; i++)
     if (i == 0 || simd_variant(all[i])) names[n++] = all[i];
@@ -157,29 +345,48 @@ int ldpc_flat_phi0_batch(const char *name, const float *in, float *out, int n) {
 
 const char *ldpc_flat_variant(const struct ldpc_flat *f) { return f && f->ops ? f->ops->name : "scalar"; }
 
+const char *ldpc_flat_kernel_name(const struct ldpc_flat *f) { return ldpc_flat_variant(f); }
+
 struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
   const struct ldpc_simd_ops *ops = NULL;
-  if (name && strcmp(name, "auto") && strcmp(name, "scalar")) {
+  struct ldpc_simd *cal_simd = NULL;
+  int want_auto = !name || !strcmp(name, "auto");
+  int want_scalar = name && !strcmp(name, "scalar");
+
+  if (!want_auto && !want_scalar) {
     ops = simd_variant(name);
     if (!ops) return NULL; /* asked for by name and not here */
-  } else if (!name || !strcmp(name, "auto")) {
-    const char *e = getenv("MERCURY_LDPC_SIMD");
-    if (e && *e) {
-      if (!strcmp(e, "scalar")) {
-        name = "scalar";
-      } else {
-        ops = simd_variant(e); /* unknown or unavailable: auto */
-      }
-    }
-    if (!ops && !(name && !strcmp(name, "scalar")))
-      for (unsigned i = 0; i < sizeof(AUTO_ORDER) / sizeof(AUTO_ORDER[0]) && !ops; i++)
-        ops = simd_variant(AUTO_ORDER[i]);
   }
+
   struct ldpc_flat *f = ldpc_flat_build(ldpc);
-  if (f && ops) {
-    struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
-    f->simd = ldpc_simd_create(&g, ops->lanes);
-    if (f->simd) f->ops = ops; /* else the scalar loop */
+  if (!f) return NULL;
+
+  if (want_auto) {
+    const char *e = getenv("MERCURY_LDPC_SIMD");
+    if (e && *e && strcmp(e, "auto")) {
+      if (!strcmp(e, "scalar")) {
+        want_scalar = 1;
+      } else if (!strcmp(e, "fixed")) {
+        ops = fixed_variant();
+      } else {
+        ops = simd_variant(e);
+        if (!ops) ops = fixed_variant(); /* unknown or unavailable: static order */
+      }
+    } else {
+      struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
+      ops = auto_variant(ldpc, &g, &cal_simd);
+    }
+  }
+
+  if (ops && !want_scalar) {
+    if (cal_simd) {
+      f->simd = cal_simd;
+      f->ops = ops;
+    } else {
+      struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
+      f->simd = ldpc_simd_create(&g, ops->lanes);
+      if (f->simd) f->ops = ops; /* else the scalar loop */
+    }
   }
   return f;
 }

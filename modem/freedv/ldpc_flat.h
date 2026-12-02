@@ -27,16 +27,18 @@ struct ldpc_flat;
  * (or on allocation failure); the caller then keeps the stock decoder. */
 struct ldpc_flat *ldpc_flat_new(struct LDPC *ldpc);
 
-/* The same, with the kernel named: "scalar", "sse2", "avx2", "avx512",
- * "neon" or "auto" (NULL = auto).  Auto takes MERCURY_LDPC_SIMD=<name> when
- * it names a kernel this build has and this CPU runs, else the best one
- * (docs/improvements/39-simd-research.md).  Every kernel gives the same
- * results bit for bit.  A kernel asked for by name that is not available
- * gives NULL. */
+/* The same, with the kernel named: "scalar", "sse2", "sse2ng", "avx2",
+ * "avx2ng", "avx512", "avx512ng", "neon", or "auto" (NULL = auto).
+ * Auto takes MERCURY_LDPC_SIMD=<name> when set ("fixed" forces the static
+ * preference order), else times the kernels this CPU runs on a short
+ * synthetic frame once per code per process and caches the fastest.  Every
+ * kernel gives the same results bit for bit.  A kernel asked for by name that
+ * is not available gives NULL. */
 struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name);
 /* The kernels available here, "scalar" first; returns how many (<= max). */
 int ldpc_flat_variants(const char *names[], int max);
 const char *ldpc_flat_variant(const struct ldpc_flat *f);
+const char *ldpc_flat_kernel_name(const struct ldpc_flat *f);
 /* A kernel's phi0 over n floats (n a multiple of 16, arrays 64-byte aligned);
  * 0 if there is no such kernel here.  "scalar" runs phi0() itself.  Test hook. */
 int ldpc_flat_phi0_batch(const char *name, const float *in, float *out, int n);

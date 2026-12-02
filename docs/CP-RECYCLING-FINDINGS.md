@@ -165,6 +165,51 @@ effort levels, `normal` could skip the 09 attempt and go straight to this
 one, which the tables above favour (the cp column is never behind the t4
 column).
 
+## DATAC16, and receiver CPU per frame (2026-12-02)
+
+Measured on the development branch for a question from another fork
+(weak-signal bench against VARA HF: do 09 + 19 help DATAC16, DATAC3 and
+DATAC1, and what do they cost?). `RX_BENCH_TIME=1`, one seed, one 2.1 GHz
+Xeon core of a shared 4-vCPU VM (load about 4): compare within a row.
+
+DATAC16, per 150 (3 carriers, so `t4`):
+
+| channel, SNR3k | acquired | stock | t4 | t4+cp4 | CPU s/trial (stock, t4, t4+cp4) |
+|---|---|---|---|---|---|
+| AWGN −13 | 38 | 5 | 17 | 20 | 0.155, 0.157, 0.156 |
+| AWGN −12 | 88 | 59 | 71 | 73 | 0.140, 0.142, 0.142 |
+| AWGN −11 | 123 | 109 | 110 | 111 | 0.126, 0.126, 0.130 |
+| AWGN −10 | 147 | 138 | 138 | 138 | 0.115, 0.116, 0.116 |
+| CCIR Poor −9.5 (measured) | 125 | 59 | 63 | 65 | 0.136, 0.138, 0.141 |
+| CCIR Poor −7.5 | 138 | 94 | 96 | 96 | 0.121, 0.122, 0.124 |
+| CCIR Poor −5.5 to −1.5 | 146-150 | 120-138 | same | same | 0.10-0.11 |
+
+DATAC1 and DATAC3, AWGN, per 60:
+
+| mode, SNR3k | acquired | stock | t4f3 | t4f3+cp4 | CPU s/trial (stock, t4f3, t4f3+cp4) |
+|---|---|---|---|---|---|
+| DATAC1 −1 | 60 | 0 | 0 | 50 | 0.237, 0.360, 0.441 |
+| DATAC1 0 | 60 | 0 | 59 | 59 | 0.247, 0.298, 0.304 |
+| DATAC1 +1 | 60 | 53 | 60 | 60 | 0.208, 0.209, 0.209 |
+| DATAC3 −5 | 24 | 0 | 21 | 21 | 0.157, 0.160, 0.163 |
+| DATAC3 −4 | 59 | 48 | 59 | 59 | 0.117, 0.121, 0.125 |
+| DATAC3 −3 | 60 | 58 | 58 | 59 | 0.111, 0.111, 0.109 |
+
+On DATAC16 the gain under fading is small (3 carriers to estimate from,
+acquisition the limit) and the cost is within 2 %. The cost shows where
+frames fail: DATAC1 at −1 dB, where every stock decode fails, the receiver
+spends 0.44 s instead of 0.24 s on a 4.4 s burst (two more full LDPC
+decodes); where frames decode first time nothing changes. Not timed on a
+Raspberry Pi.
+
+```sh
+cd utils
+RX_BENCH_TIME=1 ./rx_bench DATAC16 150 -13 -10 1 awgn      stock,t4,t4+cp4
+RX_BENCH_TIME=1 ./rx_bench DATAC16 150 -28 -20 2 ccir-poor stock,t4,t4+cp4
+RX_BENCH_TIME=1 ./rx_bench DATAC1   60  -1   1 1 awgn      stock,t4f3,t4f3+cp4
+RX_BENCH_TIME=1 ./rx_bench DATAC3   60  -5  -3 1 awgn      stock,t4f3,t4f3+cp4
+```
+
 ## Caveats
 
 - Bench only, one seed, 60-150 trials a point.

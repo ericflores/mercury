@@ -105,6 +105,7 @@ void ldpc_simd_stall_params(int *min_iters, int *stall_iters, float *frac);
 /* Each returns its kernel set, or NULL when this build lacks that ISA. */
 const struct ldpc_simd_ops *ldpc_simd_get_sse2(void);
 const struct ldpc_simd_ops *ldpc_simd_get_avx2(void);
+const struct ldpc_simd_ops *ldpc_simd_get_avx2ng(void); /* AVX2 without gathers (slow on AMD Zen 1-3) */
 const struct ldpc_simd_ops *ldpc_simd_get_avx512(void);
 const struct ldpc_simd_ops *ldpc_simd_get_neon(void);
 

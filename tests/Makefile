@@ -68,7 +68,7 @@ TEST_BINS = test_ring_buffer test_arq_protocol test_arq_timing test_arq_fsm test
             test_mercury_prng test_bcast_file test_car_short_msg \
             test_ofdm_acq test_ofdm_chanest test_ofdm_cprecycle test_ofdm_profile test_noise_weight test_chanstats test_rx_blanker test_rx_notch test_rx_bandstop test_rx_filters_ladder test_ldpc_early_stop test_decision_directed test_tx_bpf test_crc_seed test_ui_status test_ui_devices test_ui_ptt_persist test_tx_pacing test_radio_port test_net_probe \
             test_radio_io_frequency test_mfsk test_rs_erasure test_carousel test_carousel_sim test_car_explore test_car_poll_size test_car_pattern_late test_car_probe_up \
-            test_mfsk_harq test_mfsk_modem test_psk_modem test_rx_inflight test_pattern_ack_detection \
+            test_mfsk_harq test_mfsk_modem test_mfsk_iterative test_psk_modem test_rx_inflight test_pattern_ack_detection \
             test_message_store test_ui_history test_ws_protocol \
             test_monitor_frame test_hermes_log test_host test_api_host test_bcast_carousel test_bcast_rx_host
 
@@ -476,7 +476,7 @@ test_ui_devices: gui_interface/test_ui_devices.c $(UNITY_SRC) \
 	$(CC) $(CFLAGS) -I../gui_interface -I../datalink_arq -I../modem -I../modem/mfsk -I../common -o $@ \
 	    gui_interface/test_ui_devices.c $(UNITY_SRC) ../gui_interface/ui_devices.c $(LDFLAGS)
 
-MFSK_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c \
+MFSK_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c \
            ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c ../modem/mfsk/mfsk_ldpc_3_16.c \
            ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c
 
@@ -491,6 +491,12 @@ test_rx_inflight: modem/test_rx_inflight.c $(UNITY_SRC)
 
 # MFSK modem backend (burst TX/RX through the vtable); links libfreedvdata for CRC16
 test_mfsk_modem: modem/test_mfsk_modem.c $(UNITY_SRC) ../modem/modem_mfsk.c $(MFSK_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# The MFSK demodulator-decoder loop (MERCURY_MFSK_ITERATIVE): its demapper and
+# decoder against direct computations, the loop on reads, and the receiver
+# with it off (the stock one) and on (only adds).
+test_mfsk_iterative: modem/test_mfsk_iterative.c $(UNITY_SRC) ../modem/modem_mfsk.c $(MFSK_SRC) $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The band-stop's tests build Mercury's own signals (the OFDM modes, the MFSK

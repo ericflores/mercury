@@ -42,6 +42,42 @@ static inline int mercury_mode_is_mfsk(int mode)
 
 extern const modem_backend_t modem_backend_mfsk;
 
+/* ---- The demodulator-decoder loop (BICM-ID) on a failed read ----
+ * When a payload read fails its CRC, the same read goes round a loop: an
+ * exact log-MAP demapper on the Rayleigh likelihood, a sum-product decoder,
+ * the decoder's extrinsic output back to the demapper as priors, the CRC after
+ * every round (modem/mfsk/mfsk_iter.h; docs/MFSK-ITERATIVE-FINDINGS.md).
+ * Receiver only, no wire change.  Off by default; with it off nothing of it
+ * runs or is allocated. */
+
+/* The ini value (audio:rx_mfsk_iterative), set at start-up before the
+ * instances are opened.  MERCURY_MFSK_ITERATIVE, when set, wins: 1 on,
+ * anything else off.  An instance reads the setting once, when it is opened. */
+void modem_mfsk_set_iterative(int on);
+
+/* One instance's loop on or off, whatever the setting (tests and bench
+ * tools; not while the instance decodes).  Switching it on allocates its
+ * workspace.  Returns whether it is on. */
+int mfsk_be_set_iterative(void *ctx, int on);
+int mfsk_be_get_iterative(void *ctx);
+
+/* How the last frame the instance delivered was decoded: 0 its stock decode,
+ * 1 the HARQ combination, MFSK_DECODE_PATH_ITERATIVE the loop.  The number
+ * follows the OFDM receiver's decode paths (2-6), so a timing log's
+ * "rx decode path" lines name it the same way. */
+#define MFSK_DECODE_PATH_ITERATIVE 7
+int mfsk_be_rx_decode_path(void *ctx);
+
+/* For tests and bench tools: called after the stock decode of every payload
+ * read with its bins (nsym x nc mfsk_cplx, as mfsk_demod takes them), its N
+ * de-interleaved LLRs and the stock verdict, before the loop.  Non-zero
+ * reports the read as failed (no loop, nothing delivered), so a tool can
+ * have the receiver make every read a failing frame gets.  NULL (the
+ * default) for none. */
+typedef int (*mfsk_read_hook_fn)(void *user, const void *rb, int nsym, int nc,
+                                 const float *llr, int n, int stock_pass);
+void mfsk_be_set_read_hook(void *ctx, mfsk_read_hook_fn fn, void *user);
+
 /* ---- Pattern ACK (Welch-Costas tone burst) helpers ----
  * A pattern ACK is a short tone burst — no preamble, no LDPC.  The datalink
  * layer (ARQ) emits one via send_pattern_ack() and detects incoming ones in

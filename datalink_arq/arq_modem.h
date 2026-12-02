@@ -14,6 +14,7 @@
 
 #include "arq.h"      /* arq_action_t, arq_action_type_t */
 #include "arq_fsm.h"  /* arq_session_t                   */
+#include "arq_known_bits.h"  /* arq_kb_set_t              */
 
 /* ======================================================================
  * Action queue (replaces arq_action_queue in old arq.c)
@@ -87,6 +88,15 @@ bool arq_modem_channel_busy(void);
  */
 void arq_modem_set_crc_seed_fn(void (*fn)(uint16_t seed));
 void arq_modem_crc_seed(uint16_t seed);
+/* Known bits (docs/improvements/38): the modem registers this, at start and
+ * only with its switch on (audio:rx_known_bits, MERCURY_KNOWN_BITS=1), to
+ * hear the hypotheses its control decoder may try on a frame that failed.
+ * The ARQ event loop publishes them whenever they change (arq.c); with no
+ * function registered it computes and publishes nothing.  Register before
+ * arq_init() starts the event loop. */
+void arq_modem_set_known_bits_fn(void (*fn)(const arq_kb_set_t *set));
+bool arq_modem_known_bits_wanted(void);
+void arq_modem_known_bits(const arq_kb_set_t *set);
 /* The session's MFSK floor (arq_floor_mode), for the modem's patterns. */
 void arq_modem_set_floor_mode_fn(void (*fn)(int mode));
 void arq_modem_floor_mode(int mode);

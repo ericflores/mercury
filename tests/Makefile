@@ -287,6 +287,7 @@ test_hermes_log: common/test_hermes_log.c $(UNITY_SRC) ../common/hermes_log.c
 # loop holds it, blocked on a full RX ring.  Includes arq.c for its statics.
 test_arq_reactor_lock: datalink_arq/test_arq_reactor_lock.c $(UNITY_SRC) ../datalink_arq/arq.c \
                        ../datalink_arq/arq_fsm.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c \
+                       ../datalink_arq/arq_known_bits.c \
                        ../datalink_arq/arq_protocol.c ../datalink_arq/arq_timing.c ../datalink_arq/arith.c \
                        ../datalink_arq/arq_channels.c ../datalink_arq/arq_trace.c ../datalink_arq/arq_tnc.c \
                        ../common/ring_buffer_posix.c ../common/os_interop.c ../common/shm_posix.c \
@@ -409,8 +410,9 @@ test_decision_directed: modem/test_decision_directed.c $(UNITY_SRC) $(FREEDV_LIB
 	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_decision_directed.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
 
 # Known bits: a failed packet decoded again with the bits the receiver knows pinned
-test_known_bits: modem/test_known_bits.c $(UNITY_SRC) $(FREEDV_LIB)
-	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_known_bits.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+test_known_bits: modem/test_known_bits.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c \
+                 $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 
 test_rx_blanker: modem/test_rx_blanker.c ../modem/rx_blanker.c $(UNITY_SRC) $(FREEDV_LIB)

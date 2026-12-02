@@ -29,6 +29,7 @@
 
 #include "unity.h"
 #include "freedv_api.h"
+#include "modem_freedv.h"
 #include "interldpc.h"
 #include "ldpc_codes.h"
 #include "mpdecode_core.h"
@@ -316,10 +317,45 @@ static void test_strong_signal_untouched(void)
     TEST_ASSERT_EQUAL_INT(0, t.status_mismatch);
 }
 
+/* The switch, through the FreeDV backend as the modem opens its instances:
+ * off unless asked for (ini or MERCURY_KNOWN_BITS, which wins), and then
+ * only on the control mode's instances, whose frames the ARQ predicts.  A
+ * failed packet reaches kb_redecode only from an instance that kept it. */
+static void test_backend_switch(void)
+{
+    const modem_backend_t *be = &modem_backend_freedv;
+    TEST_ASSERT_NOT_NULL(be->kb_failed);
+    TEST_ASSERT_NOT_NULL(be->kb_redecode);
+    unsetenv("MERCURY_KNOWN_BITS");
+    TEST_ASSERT_EQUAL_INT(0, modem_freedv_known_bits());
+    void *c = be->open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_EQUAL_INT(0, freedv_get_known_bits((struct freedv *)c));
+    TEST_ASSERT_EQUAL_INT(0, be->kb_failed(c));
+    be->close(c);
+
+    modem_freedv_set_known_bits(1);
+    TEST_ASSERT_EQUAL_INT(1, modem_freedv_known_bits());
+    c = be->open(FREEDV_MODE_DATAC16);
+    void *p = be->open(FREEDV_MODE_DATAC1);
+    TEST_ASSERT_EQUAL_INT(1, freedv_get_known_bits((struct freedv *)c));
+    TEST_ASSERT_EQUAL_INT(0, freedv_get_known_bits((struct freedv *)p));
+    be->close(c);
+    be->close(p);
+
+    setenv("MERCURY_KNOWN_BITS", "0", 1);           /* the environment wins */
+    TEST_ASSERT_EQUAL_INT(0, modem_freedv_known_bits());
+    modem_freedv_set_known_bits(0);
+    setenv("MERCURY_KNOWN_BITS", "1", 1);
+    TEST_ASSERT_EQUAL_INT(1, modem_freedv_known_bits());
+    unsetenv("MERCURY_KNOWN_BITS");
+    TEST_ASSERT_EQUAL_INT(0, modem_freedv_known_bits());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_off_by_default);
+    RUN_TEST(test_backend_switch);
     RUN_TEST(test_sign_and_bit_order);
     RUN_TEST(test_recovers_at_the_cliff);
     RUN_TEST(test_strong_signal_untouched);

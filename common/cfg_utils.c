@@ -78,6 +78,7 @@ void cfg_set_defaults(mercury_config *cfg)
     cfg->rx_bandstop           = false;
     cfg->rx_early_stop         = false;
     cfg->rx_decision_directed  = false;
+    cfg->rx_known_bits         = false;
     cfg->chanstats             = false;
     cfg->rx_improvements       = false;
     cfg->tx_delay_ms           = 10;
@@ -519,6 +520,8 @@ bool cfg_read(mercury_config *cfg, const char *ini_path)
     cfg->chanstats = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_DECISION_DIRECTED, cfg->rx_decision_directed ? 1 : 0);
     cfg->rx_decision_directed = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_KNOWN_BITS, cfg->rx_known_bits ? 1 : 0);
+    cfg->rx_known_bits = (bool) b;
 
     i = iniparser_getint(ini, CFG_KEY_TX_DELAY_MS, cfg->tx_delay_ms);
     if (i >= 0 && i <= 2000) cfg->tx_delay_ms = i;
@@ -687,6 +690,7 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "rx_bandstop = %s\n", cfg->rx_bandstop ? "true" : "false");
     fprintf(f, "rx_early_stop = %s\n", cfg->rx_early_stop ? "true" : "false");
     fprintf(f, "rx_decision_directed = %s\n", cfg->rx_decision_directed ? "true" : "false");
+    fprintf(f, "rx_known_bits = %s\n", cfg->rx_known_bits ? "true" : "false");
     fprintf(f, "rx_improvements = %s\n", cfg->rx_improvements ? "true" : "false");
     fprintf(f, "pulse_keepalive = %s\n", cfg->pulse_keepalive ? "true" : "false");
 

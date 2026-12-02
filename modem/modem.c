@@ -720,6 +720,53 @@ static void note_rx_freq_offset(const modem_codec_t *codec)
  * off: consecutive carousel frames are different codewords, never copies. */
 static _Atomic bool g_crc_seed_active = false;
 
+/* Known bits (docs/improvements/38, first stage).  g_kb_on is the switch
+ * (audio:rx_known_bits, MERCURY_KNOWN_BITS=1), read once in init_modem
+ * before any decoder thread starts and never written after.  g_kb_set is
+ * what the ARQ last published from its event loop (modem_kb_publish): the
+ * frame types its state expects on the control mode and the bits each fixes.
+ * The control decoder's worker reads it when a packet fails.  g_kb_lock is a
+ * leaf: taken with a codec instance's lock held, never the other way round,
+ * and nothing else is taken under it. */
+static bool            g_kb_on = false;
+static pthread_mutex_t g_kb_lock = PTHREAD_MUTEX_INITIALIZER;
+static arq_kb_set_t    g_kb_set;
+
+static void modem_kb_publish(const arq_kb_set_t *set)
+{
+    pthread_mutex_lock(&g_kb_lock);
+    g_kb_set = *set;
+    pthread_mutex_unlock(&g_kb_lock);
+}
+
+/* The control packet the decoder just failed, decoded again under each
+ * hypothesis the ARQ published, most likely first, until one converges with
+ * its CRC.  Each one tried is one more 2^-16 chance at the CRC for a wrong
+ * frame: there are at most ARQ_KB_MAX_HYP.  Returns the frame's byte count
+ * (0: none recovered) and, through hit, the hypothesis that recovered it.
+ * Caller holds the instance's lock. */
+static size_t known_bits_try(const modem_backend_t *be, void *ctx, uint8_t *out, size_t cap,
+                             arq_kb_hyp_t *hit)
+{
+    arq_kb_set_t set;
+    pthread_mutex_lock(&g_kb_lock);
+    set = g_kb_set;
+    pthread_mutex_unlock(&g_kb_lock);
+    if (cap < ARQ_KB_BYTES + 2)
+        return 0;
+    for (int i = 0; i < set.n && i < ARQ_KB_MAX_HYP; i++)
+    {
+        int n = be->kb_redecode(ctx, set.h[i].value, set.h[i].mask, ARQ_KB_BYTES,
+                                set.h[i].crc_class, out);
+        if (n > 0 && (size_t)n <= cap)
+        {
+            *hit = set.h[i];
+            return (size_t)n;
+        }
+    }
+    return 0;
+}
+
 /* The peer's offset, for the pattern detectors (mfsk_pattern_set_rx_offset):
  * from its own MFSK frames only, those that carry the session's seed -- not a
  * CALL from another station, nor an OFDM frame, which decodes only within the
@@ -1306,6 +1353,14 @@ try_shm_connect2:
     arq_modem_set_floor_mode_fn(mfsk_pattern_set_geometry);
     /* ABORT stops the keydown on the air. */
     arq_modem_set_cut_tx_fn(modem_cut_tx);
+    /* Known bits: the switch, once, before any decoder runs; with it off the
+     * ARQ is never asked for its predictions and computes none. */
+    g_kb_on = modem_freedv_known_bits() != 0;
+    if (g_kb_on)
+    {
+        arq_modem_set_known_bits_fn(modem_kb_publish);
+        HLOGI("modem", "known bits on: a control frame that fails is decoded again with the bits the ARQ knows");
+    }
     
     int modem_sample_rate = g_modem->codec.be->sample_rate(g_modem->codec.ctx);
     {
@@ -2985,6 +3040,14 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
                           (uint8_t)(nin & 0xff), (uint16_t)c);
         }
         nbytes_out = (size_t)be->rawdata_rx(ctx, state->bytes_out, state->demod_in);
+        /* Known bits (docs/improvements/38): a control packet that failed
+         * every attempt is decoded again with what the ARQ knows of the
+         * frames it expects; a frame recovered so goes on exactly as one
+         * decoded the first time. */
+        arq_kb_hyp_t kb_hit = {0};
+        if (nbytes_out == 0 && g_kb_on && !monitor && state->mode == ARQ_CONTROL_MODE &&
+            be->kb_failed && be->kb_redecode && be->kb_failed(ctx))
+            nbytes_out = known_bits_try(be, ctx, state->bytes_out, state->bytes_cap, &kb_hit);
         if (nbytes_out > 0 && !monitor)
         {
             publish_link_bitrate(&state->codec, state->mode);
@@ -3004,9 +3067,18 @@ static void rx_decoder_consume_chunk(rx_decoder_state_t *state,
         rx_status = be->get_rx_status(ctx);
         be->get_stats(ctx, &sync, &snr_est);
         bool seeded = nbytes_out > 0 && be->rx_crc_seeded && be->rx_crc_seeded(ctx);
+        if (kb_hit.type != ARQ_KB_NONE)
+        {
+            /* the decoder's own status is the failed decode's */
+            seeded = kb_hit.crc_class == ARQ_KB_CRC_SEEDED;
+            rx_status = (rx_status & ~FREEDV_RX_BIT_ERRORS) | FREEDV_RX_BITS;
+        }
         if (nbytes_out > 0 && !monitor)
             note_peer_pattern_offset(&state->codec, state->mode, seeded);
         pthread_mutex_unlock(ilock);
+        if (kb_hit.type != ARQ_KB_NONE)
+            HLOGT("modem-rx", "rx known-bits recovered %s (mode %d, %zu bytes, %d bits pinned)",
+                  arq_kb_type_name(kb_hit.type), state->mode, nbytes_out, arq_kb_bits(&kb_hit));
 
         /* Diagnosis: what the decoder actually saw.  sync, the status bits and
          * the SNR estimate together say whether a burst was heard at all, was

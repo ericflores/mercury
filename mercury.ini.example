@@ -290,6 +290,20 @@ rx_early_stop = false
 ; MERCURY_DD=1 overrides it.
 rx_decision_directed = false
 
+; Decode a control frame (DATAC16) that failed again, with the bits this
+; station already knows of it pinned (issue #38, first stage).  From its own
+; state the ARQ knows most of the frame it expects: of an ACCEPT, as the
+; caller, 81 of 112 bits (its session id and callsign, the CRC of the station
+; it called, the zero bytes), of a STATUS 92, of a DISCONNECT 56, of a CALL
+; for its own callsign 23.  At most two such guesses per failed frame, and a
+; frame is taken only if the decode converged and its CRC passes; a wrong
+; guess fails the CRC.  Receiver only: it works with any peer.  true or false
+; (default false).  Bench-measured (docs/KNOWN-BITS-FINDINGS.md); not yet
+; tried on the air.  Costs one or two more LDPC decodes (about 5-9 ms each)
+; on a control frame that failed.  Not part of rx_improvements.
+; MERCURY_KNOWN_BITS=1 overrides it.
+rx_known_bits = false
+
 ; For a trial: every receiver-only improvement above on at once, at its
 ; recommended setting (rx_chanest auto, rx_cp_recycle 4, rx_profile_track,
 ; rx_noise_weight, rx_decision_directed, rx_notch, rx_bandstop, rx_blanker 8,

@@ -56,4 +56,11 @@ void modem_freedv_set_noise_weight(int on);
  * when that is set. */
 void modem_freedv_set_profile_track(int on);
 
+/* Known bits on the control mode's instances opened from now on: 0 = off
+ * (default), 1 = on.  Overridden by MERCURY_KNOWN_BITS when that is set;
+ * modem_freedv_known_bits() is the resolved value, which the modem reads
+ * once at start (init_modem). */
+void modem_freedv_set_known_bits(int on);
+int  modem_freedv_known_bits(void);
+
 #endif /* MERCURY_MODEM_FREEDV_H */

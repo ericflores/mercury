@@ -14,6 +14,7 @@
 #include "arq_timing.h"
 #include "arq_modem.h"
 #include "arq_channels.h"
+#include "arq_known_bits.h"
 #include "carousel.h"
 #include "../modem/modem_mfsk.h"   /* MERCURY_MODE_MFSK, _N32 */
 #include "../modem/modem_psk.h"    /* MERCURY_MODE_PSK3 */
@@ -1377,6 +1378,38 @@ static void arrival_hold(uint64_t now)
     }
 }
 
+/* Known bits (docs/improvements/38): what the modem's control decoder may
+ * pin of the next frame, from the state the events just left.  Published
+ * when it changes, and only when the modem asked for it (its switch,
+ * arq_modem_known_bits_wanted): off, nothing is computed.  Caller holds
+ * g_sess_lock. */
+static arq_kb_set_t g_kb_published;
+
+static void known_bits_publish(void)
+{
+    if (!arq_modem_known_bits_wanted())
+        return;
+    char my_call[CALLSIGN_MAX_SIZE], sec[CALLSIGN_MAX_SIZE] = "";
+    pthread_mutex_lock(&g_conn_lock);
+    snprintf(my_call, sizeof(my_call), "%s", arq_conn.my_call_sign);
+    if (arq_conn.secondary_call_count > 0)
+        snprintf(sec, sizeof(sec), "%s", arq_conn.secondary_calls[0]);
+    pthread_mutex_unlock(&g_conn_lock);
+    arq_kb_in_t in = {
+        .state        = (int)g_sess.conn_state,
+        .session_id   = g_sess.session_id,
+        .seeded       = g_sess.crc_seed != 0,
+        .car_active   = g_sess.car_active,
+        .master       = g_sess.car && car_is_master(g_sess.car),
+        .opened_block = g_sess.car && car_opened_block(g_sess.car),
+        .my_call      = my_call,
+        .remote_call  = g_sess.remote_call,
+        .dialed_call  = g_sess.local_call,
+        .secondary    = sec[0] ? sec : NULL,
+    };
+    arq_kb_publish(&in, &g_kb_published, arq_modem_known_bits);
+}
+
 static void *arq_event_loop_worker(void *arg)
 {
     (void)arg;
@@ -1429,6 +1462,7 @@ static void *arq_event_loop_worker(void *arg)
         linger_hold(now);
         rx_abort_tick();
         arrival_hold(now);
+        known_bits_publish();
         pthread_mutex_unlock(&g_sess_lock);
     }
 

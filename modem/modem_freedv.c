@@ -187,6 +187,30 @@ static int decision_directed_setting(void)
     return e[0] == '1';
 }
 
+/* Known bits (docs/improvements/38, first stage): the control decoder keeps
+ * the soft bits of a frame that failed every attempt, so that it can decode
+ * it again with the bits the ARQ says it knows pinned (modem.c,
+ * rx_decoder_consume_chunk).  Only the control mode's instances keep them:
+ * the ARQ predicts control frames only.  Receiver only.  OFF unless asked
+ * for: audio:rx_known_bits in the ini (modem_freedv_set_known_bits(), before
+ * the instances are opened) or MERCURY_KNOWN_BITS=1, which wins when set
+ * (any other value switches it off).  Not part of MERCURY_RX_ALL: its
+ * measurements are its own (docs/KNOWN-BITS-FINDINGS.md). */
+static int g_known_bits = 0;
+
+void modem_freedv_set_known_bits(int on)
+{
+    g_known_bits = on ? 1 : 0;
+}
+
+int modem_freedv_known_bits(void)
+{
+    const char *e = getenv("MERCURY_KNOWN_BITS");
+    if (e && *e)
+        return e[0] == '1';
+    return g_known_bits;
+}
+
 /* Channel telemetry (docs/improvements/10, first part): one "chanstats:"
  * line in the timing log for every OFDM packet the receiver finishes,
  * decoded or not.  It changes nothing in what is decoded.  OFF unless asked
@@ -245,6 +269,8 @@ static void *fdv_open(int mode)
         freedv_set_noise_weight(f, noise_weight_setting());
         freedv_set_ldpc_early_stop(f, early_stop_setting());
         freedv_set_decision_directed(f, decision_directed_setting());
+        if (mode == ARQ_CONTROL_MODE && modem_freedv_known_bits())
+            freedv_set_known_bits(f, 1);
         g_chanstats_on = chanstats_setting();
         freedv_set_noise_stats(f, g_chanstats_on);
     }
@@ -365,6 +391,14 @@ static void fdv_set_crc_seed(void *ctx, uint16_t seed, int accept_plain)
 static int  fdv_rx_crc_seeded(void *ctx)      { return freedv_get_rx_crc_seeded(FDV(ctx)); }
 static void fdv_unsync(void *ctx)             { freedv_set_sync(FDV(ctx), FREEDV_SYNC_UNSYNC); }
 static int  fdv_get_freq_offset(void *ctx, float *hz) { return freedv_get_freq_offset(FDV(ctx), hz); }
+static int  fdv_kb_failed(void *ctx)          { return freedv_failed_available(FDV(ctx)); }
+static int  fdv_kb_redecode(void *ctx, const uint8_t *known, const uint8_t *mask, int nbytes,
+                            int crc_class, uint8_t *bytes_out)
+{
+    if (!freedv_redecode_known(FDV(ctx), known, mask, nbytes, crc_class, bytes_out))
+        return 0;
+    return freedv_get_bits_per_modem_frame(FDV(ctx)) / 8;
+}
 
 const modem_backend_t modem_backend_freedv = {
     .name             = "freedv",
@@ -392,4 +426,6 @@ const modem_backend_t modem_backend_freedv = {
     .set_crc_seed     = fdv_set_crc_seed,
     .rx_crc_seeded    = fdv_rx_crc_seeded,
     .get_freq_offset  = fdv_get_freq_offset,
+    .kb_failed        = fdv_kb_failed,
+    .kb_redecode      = fdv_kb_redecode,
 };

@@ -50,4 +50,15 @@ void ldpc_flat_free(struct ldpc_flat *f);
 int ldpc_flat_decode(struct ldpc_flat *f, struct LDPC *ldpc, uint8_t out_char[],
                      float input[], int *parityCheckCount, float *posterior);
 
+/* Graph metadata and resumable step primitive (used by ldpc_flat_bp). */
+int ldpc_flat_n(const struct ldpc_flat *f);
+int ldpc_flat_m(const struct ldpc_flat *f);
+int ldpc_flat_edges(const struct ldpc_flat *f);
+void ldpc_flat_rows(const struct ldpc_flat *f, int *start, int *cols);
+int ldpc_flat_simd_p(const struct ldpc_flat *f);
+int ldpc_flat_step(struct ldpc_flat *f, const struct LDPC *ldpc, uint8_t out_char[],
+                   const float input[], int *parityCheckCount, float *posterior,
+                   float *acc_perm, float *acc_out, int max_iter, int init,
+                   int *converged);
+
 #endif

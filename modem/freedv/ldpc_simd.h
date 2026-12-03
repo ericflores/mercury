@@ -91,7 +91,9 @@ struct ldpc_simd_ops {
    * test hook for the exhaustive check of the table against phi0() */
   void (*phi0_batch)(const float *in, float *out, int n);
   int (*decode)(struct ldpc_simd *s, const struct LDPC *ldpc, uint8_t out_char[],
-                float input[], int *parityCheckCount, float *posterior);
+                const float input[], int *parityCheckCount, float *posterior,
+                float *acc_perm, float *acc_out, int max_iter, int init,
+                int *converged);
 };
 
 /* Build / free the layout and workspace for W lanes; NULL on failure. */

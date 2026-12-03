@@ -1065,6 +1065,12 @@ static int floor_noise(int trials, unsigned long long seed)
 /* ======================================================================
  * The decode chain
  * ====================================================================== */
+static int cmp_double(const void *a, const void *b)
+{
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
 static double cpu_thread_s(void)
 {
     struct timespec ts;
@@ -1167,6 +1173,9 @@ static int chain_bench(const char *chan_name, double x, int trials, unsigned lon
     long real_failed = 0, real_kb = 0, real_kc = 0, real_o0 = 0, real_full = 0;   /* real failed packets recovered right */
     double cpu_kb = 0, cpu_kc = 0, cpu_o0 = 0, cpu_full = 0;
     long n_cpu = 0;
+    /* per failed packet, for the distribution (min, median, p95, max) */
+    double *dist_kb = malloc(sizeof(double) * (size_t)(trials * 4 + 16));
+    double *dist_full = malloc(sizeof(double) * (size_t)(trials * 4 + 16));
     double snr_sum = 0.0;
     bench_rng ctl;
     bench_rng_seed(&ctl, seed ^ 0xC0FFEEULL);
@@ -1284,6 +1293,7 @@ static int chain_bench(const char *chan_name, double x, int trials, unsigned lon
 
             kb.cpu += c_kb; kc.cpu += c_kc; o0.cpu += c_o0; full.cpu += c_full;
             cpu_kb += c_kb; cpu_kc += c_kc; cpu_o0 += c_o0; cpu_full += c_full;
+            if (n_cpu < trials * 4 + 16) { dist_kb[n_cpu] = c_kb; dist_full[n_cpu] = c_full; }
             n_cpu++;
             d_kb |= r_kbd; d_kc |= r_kcd; d_o0 |= r_o0; d_full |= r_fd;
             if (!garbage) { real_kb += r_kbd; real_kc += r_kcd; real_o0 += r_o0; real_full += r_fd; }
@@ -1350,6 +1360,19 @@ static int chain_bench(const char *chan_name, double x, int trials, unsigned lon
            n_cpu, n_cpu ? 1e3 * cpu_kb / n_cpu : 0.0, n_cpu ? 1e3 * cpu_kc / n_cpu : 0.0, n_cpu ? 1e3 * cpu_o0 / n_cpu : 0.0,
            n_cpu ? 1e3 * cpu_full / n_cpu : 0.0, kb.calls ? 1e3 * kb.cpu / kb.calls : 0.0, kb.calls,
            kc.calls ? 1e3 * kc.cpu / kc.calls : 0.0, kc.calls, o0.calls ? 1e3 * o0.cpu / o0.calls : 0.0);
+    {
+        long nd = n_cpu < trials * 4 + 16 ? n_cpu : trials * 4 + 16;
+        if (nd > 0) {
+            qsort(dist_kb, (size_t)nd, sizeof(double), cmp_double);
+            qsort(dist_full, (size_t)nd, sizeof(double), cmp_double);
+            printf("  CPU ms per failed packet, distribution over %ld: known bits min %.2f median %.2f p95 %.2f max %.2f | "
+                   "full chain min %.2f median %.2f p95 %.2f max %.2f\n",
+                   nd, 1e3 * dist_kb[0], 1e3 * dist_kb[nd / 2], 1e3 * dist_kb[(nd * 95) / 100], 1e3 * dist_kb[nd - 1],
+                   1e3 * dist_full[0], 1e3 * dist_full[nd / 2], 1e3 * dist_full[(nd * 95) / 100], 1e3 * dist_full[nd - 1]);
+        }
+        free(dist_kb);
+        free(dist_full);
+    }
     printf("  controls: wrong hypotheses through the chain: %ld decodes, %ld CRC checks, accepted %ld | magnitudes with random signs: "
            "no hypothesis %ld decodes, %ld CRC checks, accepted %ld; the right hypothesis %ld decodes, %ld CRC checks, accepted %ld\n",
            ctl_wrong_hyp_tried, ctl_wrong_hyp_checks, ctl_wrong_hyp_acc, ctl_rand_tried, ctl_rand_checks, ctl_rand_acc,

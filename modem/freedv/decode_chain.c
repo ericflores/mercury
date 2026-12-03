@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "interldpc.h"
-#include "ldpc_bp_resume.h"
+#include "ldpc_flat_bp.h"
 #include "ldpc_osd.h"
 #include "mpdecode_core.h"
 
@@ -23,7 +23,7 @@ struct decode_chain {
   struct LDPC *ldpc;
   decode_chain_cfg_t cfg;
   int N, K, ndata, nsent, unused;  /* code length, LDPC data bits, data bits sent, coded bits sent, unused data bits */
-  ldpc_bp_t *bp;
+  ldpc_flat_bp_t *bp;
   ldpc_osd_t *osd;
   float *in;             /* N: the decoder's input, pins applied */
   float *rel;            /* N: OSD's ordering values */
@@ -51,12 +51,12 @@ decode_chain_t *decode_chain_new(struct LDPC *ldpc, const decode_chain_cfg_t *cf
   c->ndata = ldpc->data_bits_per_frame;
   c->nsent = ldpc->coded_bits_per_frame;
   c->unused = c->K - c->ndata;
-  c->bp = ldpc_bp_new(ldpc);
+  c->bp = ldpc_flat_bp_new(ldpc);
   if (c->bp == NULL) goto fail;
-  int e = ldpc_bp_edges(c->bp), m = ldpc_bp_m(c->bp);
+  int e = ldpc_flat_bp_edges(c->bp), m = ldpc_flat_bp_m(c->bp);
   int *start = malloc(sizeof(int) * (size_t)(m + 1)), *cols = malloc(sizeof(int) * (size_t)e);
   if (start && cols) {
-    ldpc_bp_rows(c->bp, start, cols);
+    ldpc_flat_bp_rows(c->bp, start, cols);
     c->osd = ldpc_osd_new(c->N, m, start, cols);
   }
   free(start);
@@ -75,7 +75,7 @@ fail:
 
 void decode_chain_free(decode_chain_t *c) {
   if (c == NULL) return;
-  ldpc_bp_free(c->bp);
+  ldpc_flat_bp_free(c->bp);
   ldpc_osd_free(c->osd);
   free(c->in);
   free(c->rel);
@@ -143,10 +143,10 @@ int decode_chain_run(decode_chain_t *c, const float *llr, const uint8_t *known,
   }
 
   /* sum-product, capped */
-  ldpc_bp_start(c->bp, c->in);
-  ldpc_bp_run(c->bp, c->cfg.bp_iters);
-  st.bp_iters = ldpc_bp_iterations(c->bp);
-  const uint8_t *dec = ldpc_bp_decisions(c->bp);
+  ldpc_flat_bp_start(c->bp, c->in);
+  ldpc_flat_bp_run(c->bp, c->cfg.bp_iters);
+  st.bp_iters = ldpc_flat_bp_iterations(c->bp);
+  const uint8_t *dec = ldpc_flat_bp_decisions(c->bp);
   int bp_checked = 0;
   if (ldpc_codeword_ok(c->ldpc, dec) && pins_held(c, dec)) {
     st.bp_codeword = 1;
@@ -162,7 +162,7 @@ int decode_chain_run(decode_chain_t *c, const float *llr, const uint8_t *known,
 
   /* OSD on the posteriors summed over the iterations; a converged BP that
    * the CRC refused is still a frame the list may correct */
-  const float *acc = ldpc_bp_accumulated(c->bp);
+  const float *acc = ldpc_flat_bp_accumulated(c->bp);
   for (int i = 0; i < N; i++)
     c->rel[i] = c->pinned[i] ? (c->pinbit[i] ? -PIN_RELIAB : PIN_RELIAB) : acc[i];
   int n = ldpc_osd_decode(c->osd, c->rel, c->in, c->pinned, c->cfg.osd_order,

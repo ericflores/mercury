@@ -251,7 +251,8 @@ static int calibrate_code(const struct LDPC *ldpc, const struct ldpc_graph *g,
       int acc = 0;
       for (int b = 0; b < batch; b++) {
         int pcc = 0;
-        acc += o->decode(slots[sl].s, &cal_ldpc, out_char, input, &pcc, NULL) + pcc;
+        acc += o->decode(slots[sl].s, &cal_ldpc, out_char, input, &pcc, NULL,
+                         NULL, NULL, cal_ldpc.max_iter, 1, NULL) + pcc;
       }
       if (clock_gettime(CLOCK_MONOTONIC, &t1) != 0) {
         ok = 0;
@@ -348,6 +349,7 @@ const char *ldpc_flat_variant(const struct ldpc_flat *f) { return f && f->ops ? 
 const char *ldpc_flat_kernel_name(const struct ldpc_flat *f) { return ldpc_flat_variant(f); }
 
 struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
+  if (!ldpc) return NULL;
   const struct ldpc_simd_ops *ops = NULL;
   struct ldpc_simd *cal_simd = NULL;
   int want_auto = !name || !strcmp(name, "auto");
@@ -480,9 +482,108 @@ fail:
   return NULL;
 }
 
+int ldpc_flat_n(const struct ldpc_flat *f) { return f->N; }
+int ldpc_flat_m(const struct ldpc_flat *f) { return f->M; }
+int ldpc_flat_edges(const struct ldpc_flat *f) { return f->E; }
+int ldpc_flat_simd_p(const struct ldpc_flat *f) { return f->simd ? f->simd->P : 0; }
+
+void ldpc_flat_rows(const struct ldpc_flat *f, int *start, int *cols) {
+  memcpy(start, f->cstart, sizeof(int) * (size_t)(f->M + 1));
+  for (int i = 0; i < f->N; i++)
+    for (int k = f->vstart[i]; k < f->vstart[i + 1]; k++)
+      cols[f->vedge[k]] = i;
+}
+
+int ldpc_flat_step(struct ldpc_flat *f, const struct LDPC *ldpc, uint8_t out_char[],
+                   const float input[], int *parityCheckCount, float *posterior,
+                   float *acc_perm, float *acc_out, int max_iter, int init,
+                   int *converged) {
+  if (f->simd) {
+    struct LDPC step_ldpc = *ldpc;
+    step_ldpc.early_stop = 0;
+    return f->ops->decode(f->simd, &step_ldpc, out_char, input, parityCheckCount,
+                          posterior, acc_perm, acc_out, max_iter, init, converged);
+  }
+
+  const int N = f->N, M = f->M, K = N - M;
+  const int dec_type = ldpc->dec_type;
+  const int *cstart = f->cstart, *vstart = f->vstart, *vedge = f->vedge;
+  float *vmsg = f->vmsg, *cmsg = f->cmsg;
+  uint8_t *vsign = f->vsign;
+  int result = max_iter;
+
+  if (init) {
+    memset(cmsg, 0, sizeof(float) * (size_t)f->E);
+    memset(vsign, 0, (size_t)f->E);
+    for (int i = 0; i < N; i++) {
+      float m = (dec_type == 1) ? (float)fabs(input[i]) : phi0(fabs(input[i]));
+      uint8_t sign_bit = input[i] < 0;
+      for (int k = vstart[i]; k < vstart[i + 1]; k++) {
+        vmsg[vedge[k]] = m;
+        vsign[vedge[k]] = sign_bit;
+      }
+    }
+    memset(out_char, 0, (size_t)N);
+  }
+
+  for (int iter = 0; iter < max_iter; iter++) {
+    int ssum = 0;
+    for (int j = 0; j < M; j++) {
+      const int s = cstart[j], e = cstart[j + 1];
+      int sign = vsign[s];
+      float phi_sum = vmsg[s];
+      for (int t = s + 1; t < e; t++) {
+        phi_sum += vmsg[t];
+        sign ^= vsign[t];
+      }
+      if (sign == 0) ssum++;
+      for (int t = s; t < e; t++) {
+        if (sign ^ vsign[t])
+          cmsg[t] = -phi0(phi_sum - vmsg[t]);
+        else
+          cmsg[t] = phi0(phi_sum - vmsg[t]);
+      }
+    }
+
+    for (int i = 0; i < N; i++) {
+      const int s = vstart[i], e = vstart[i + 1];
+      float Qi = input[i];
+      for (int k = s; k < e; k++) Qi += cmsg[vedge[k]];
+      out_char[i] = Qi < 0;
+      if (posterior) posterior[i] = Qi;
+      if (acc_out) acc_out[i] += Qi;
+      for (int k = s; k < e; k++) {
+        const int ed = vedge[k];
+        float temp_sum = Qi - cmsg[ed];
+        vmsg[ed] = phi0(fabs(temp_sum));
+        vsign[ed] = temp_sum > 0 ? 0 : 1;
+      }
+    }
+
+    int bitErrors = 0;
+    for (int i = 0; i < K; i++)
+      if (out_char[i]) { bitErrors = 1; break; }
+    if (bitErrors == 0) {
+      if (converged) *converged = 1;
+      result = iter + 1;
+      break;
+    }
+
+    *parityCheckCount = ssum;
+    if (ssum == M) {
+      if (converged) *converged = 1;
+      result = iter + 1;
+      break;
+    }
+  }
+  return result;
+}
+
 int ldpc_flat_decode(struct ldpc_flat *f, struct LDPC *ldpc, uint8_t out_char[],
                      float input[], int *parityCheckCount, float *posterior) {
-  if (f->simd) return f->ops->decode(f->simd, ldpc, out_char, input, parityCheckCount, posterior);
+  if (f->simd)
+    return f->ops->decode(f->simd, ldpc, out_char, input, parityCheckCount,
+                          posterior, NULL, NULL, ldpc->max_iter, 1, NULL);
   const int N = f->N, M = f->M, K = N - M;
   const int max_iter = ldpc->max_iter, dec_type = ldpc->dec_type;
   const int early_stop = ldpc->early_stop;

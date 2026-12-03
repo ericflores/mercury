@@ -221,10 +221,27 @@ all with the switch off):
 | per failed packet, the modem with the chain (hypotheses, then nothing known) | 6.1-8.7 |
 | a failed packet no hypothesis helps (another session's, `wrongseed`) | known bits 12.3-13.9; chain 12.0-13.4 |
 
-The chain's node-graph sum-product is the stock decoder's own, not the flat
-SIMD decoder of proposal 39, which does not give the summed posteriors. The
-OSD alone measures 2.7 ms (`utils/osd_real`, Eb/N0 1 dB), so the 25
-iterations and the rest are about 1.3 ms of a hypothesis's 4.0. Not measured on a Raspberry Pi.
+The figures above are with the chain's sum-product on the stock node-graph
+decoder. **On the fast SIMD decoder (2026-12-03).** `ldpc_flat_bp` gives
+the flat decoder of proposal 39 the instalments and summed posteriors the
+chain needs (bit-identical to `ldpc_bp_resume`), and the chain now runs on
+it. The same 24 bench rows again (`docs/osd-chain-results/flatbp/`, same
+seeds, AVX-512 picked at start-up): every row delivers exactly the same
+frames as before, 0 wrong frames; CPU per failed packet, over the 24 rows:
+
+| per failed packet, ms | min | median | p95 | max | mean |
+|---|---|---|---|---|---|
+| known bits alone (stock decoder, 100 iterations) | 1.07-6.59 | 3.39-17.29 | 8.70-19.46 | 9.21-25.07 | 4.59-15.13 |
+| the full chain, stock sum-product (before) | | | | | 3.82-12.31 |
+| the full chain on `ldpc_flat_bp` | 0.10-2.26 | 0.16-7.79 | 6.14-10.33 | 6.27-14.15 | 1.61-6.48 |
+
+The mean halves (1.7-2.4x a row). What is left is mostly OSD: 3.6 ms a run
+on DATAC16's code. With the OSD's row XORs and popcount filter on AVX-512
+(`ldpc_osd.c`, `utils/osd_speed`: 3.57 -> 2.33 ms, identical candidates)
+two rows were measured again: p95 6.35 -> 5.56 ms (AWGN -13 dB ACCEPT) and
+9.57 -> 8.19 ms (CCIR Poor -16 dB POLL), the same frames. Not yet measured
+on a Raspberry Pi or an AMD desktop: `utils/pi_chain.sh` and
+`utils/amd_chain.sh` run all of this unattended.
 
 ### Unit tests
 
@@ -310,4 +327,8 @@ docs/osd-chain-results/run_bench.sh awgn12               # also awgn13, ccir18, 
 python3 docs/osd-chain-results/summ.py --points docs/osd-chain-results/{awgn12,awgn13,ccir18,ccir16}.txt
 make && docs/osd-chain-results/ab.sh on ccir-poor -13 0.3 def 101   # one session
 make -C tests test_ldpc_bp_resume test_decode_chain test_osd_chain
+cd docs/osd-chain-results/flatbp && bash run_bench.sh awgn13   # the rows on the fast decoder
+make -C utils osd_speed && utils/osd_speed H_256_768_22 300   # OSD, scalar against SIMD
+bash utils/amd_chain.sh                      # a desktop, unattended, uploads its result
+bash utils/pi_chain.sh USER@PI               # from the PC, runs on the Pi over ssh
 ```

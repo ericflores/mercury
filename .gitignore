@@ -84,6 +84,7 @@ utils/acquire_vs_decode
 utils/resampler_bench
 utils/rxcost_bench
 utils/ldpc_speed
+utils/osd_speed
 utils/osd_real
 
 # Compiler-generated header dependency files (-MMD)

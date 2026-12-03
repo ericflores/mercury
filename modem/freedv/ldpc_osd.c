@@ -3,6 +3,12 @@
 #include <string.h>
 #include <math.h>
 #include <stdint.h>
+#if defined(__ARM_NEON) || defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#endif
 
 struct ldpc_osd {
     int N, M, K, rank, nwords;
@@ -42,8 +48,95 @@ static inline int bit_get(const uint64_t *v, int i) {
     return (int)((v[i >> 6] >> (i & 63)) & 1ULL);
 }
 
-static void xvec(uint64_t *dst, const uint64_t *src, int n) {
-    for (int i = 0; i < n; i++) dst[i] ^= src[i];
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#define OSD_X86_DISPATCH 1
+#endif
+#if defined(__ARM_NEON) || defined(__aarch64__)
+#define OSD_NEON 1
+#endif
+
+/* The path the bit-matrix loops take: 0 scalar (the reference), 1 NEON or
+ * AVX2, 2 AVX-512 with VPOPCNTDQ.  Every path returns the same candidates in
+ * the same order with the same metrics (tests/modem/test_ldpc_osd.c checks
+ * each one against the scalar path).  Detected once; MERCURY_OSD_SIMD=scalar
+ * (or avx2) forces a lower path, never one the CPU lacks. */
+static int g_osd_path = -1;
+
+static int osd_detect(void) {
+#if defined(OSD_X86_DISPATCH)
+    __builtin_cpu_init();
+    if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vpopcntdq")) return 2;
+    if (__builtin_cpu_supports("avx2")) return 1;
+    return 0;
+#elif defined(OSD_NEON)
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+static int osd_force(const char *f, int best) {
+    if (f == NULL || f[0] == 0) return best;
+    if (!strcmp(f, "scalar")) return 0;
+    if ((!strcmp(f, "avx2") || !strcmp(f, "neon")) && best > 1) return 1;
+    return best;
+}
+
+static inline int osd_path(void) {
+    if (__builtin_expect(g_osd_path < 0, 0)) g_osd_path = osd_force(getenv("MERCURY_OSD_SIMD"), osd_detect());
+    return g_osd_path;
+}
+
+const char *ldpc_osd_simd(const char *force) {
+    if (force) g_osd_path = osd_force(force, osd_detect());
+    int p = osd_path();
+#if defined(OSD_X86_DISPATCH)
+    return p == 2 ? "avx512" : p == 1 ? "avx2" : "scalar";
+#else
+    return p ? "neon" : "scalar";
+#endif
+}
+
+#if defined(OSD_X86_DISPATCH)
+__attribute__((target("avx512f")))
+static inline void xvec_avx512(uint64_t * restrict dst, const uint64_t * restrict src, int n) {
+    int i = 0;
+    for (; i + 8 <= n; i += 8)
+        _mm512_storeu_si512(dst + i, _mm512_xor_si512(_mm512_loadu_si512(dst + i), _mm512_loadu_si512(src + i)));
+    for (; i < n; i++) dst[i] ^= src[i];
+}
+
+__attribute__((target("avx2")))
+static inline void xvec_avx2(uint64_t * restrict dst, const uint64_t * restrict src, int n) {
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        __m256i d = _mm256_loadu_si256((const __m256i *)(dst + i));
+        __m256i s = _mm256_loadu_si256((const __m256i *)(src + i));
+        _mm256_storeu_si256((__m256i *)(dst + i), _mm256_xor_si256(d, s));
+    }
+    for (; i < n; i++) dst[i] ^= src[i];
+}
+#endif
+
+static inline void xvec(uint64_t * restrict dst, const uint64_t * restrict src, int n) {
+    int i = 0;
+#if defined(OSD_NEON)
+    if (osd_path() >= 1) {
+    for (; i + 4 <= n; i += 4) {
+        uint64x2_t d0 = vld1q_u64(dst + i),     s0 = vld1q_u64(src + i);
+        uint64x2_t d1 = vld1q_u64(dst + i + 2), s1 = vld1q_u64(src + i + 2);
+        vst1q_u64(dst + i,     veorq_u64(d0, s0));
+        vst1q_u64(dst + i + 2, veorq_u64(d1, s1));
+    }
+    for (; i + 2 <= n; i += 2)
+        vst1q_u64(dst + i, veorq_u64(vld1q_u64(dst + i), vld1q_u64(src + i)));
+    }
+#elif defined(OSD_X86_DISPATCH)
+    int xm = osd_path();
+    if (xm == 2) { xvec_avx512(dst, src, n); return; }
+    if (xm == 1) { xvec_avx2(dst, src, n); return; }
+#endif
+    for (; i < n; i++) dst[i] ^= src[i];
 }
 
 /* Merge-sort idx by |reliab| descending; then stable-partition pinned to front. */
@@ -91,36 +184,56 @@ static void permute_h(uint64_t *Rperm, const uint64_t *Hraw, const int *idx, int
     }
 }
 
+#define RREF_H_LOOP(XOR_FN) do { \
+    int r = 0; \
+    for (int q = N - 1; q >= 0 && r < M; q--) { \
+        if (pin_perm && pin_perm[q]) continue; \
+        int qw = q >> 6; \
+        uint64_t qm = 1ULL << (q & 63); \
+        int s = -1; \
+        for (int k = r; k < M; k++) { \
+            if (Rperm[(size_t)k * nwords + qw] & qm) { s = k; break; } \
+        } \
+        if (s < 0) continue; \
+        if (s != r) { \
+            uint64_t *a = Rperm + (size_t)s * nwords; \
+            uint64_t *b = Rperm + (size_t)r * nwords; \
+            for (int w = 0; w < nwords; w++) { uint64_t t = a[w]; a[w] = b[w]; b[w] = t; } \
+        } \
+        const uint64_t *rp = Rperm + (size_t)r * nwords; \
+        for (int k = 0; k < M; k++) { \
+            if (k == r) continue; \
+            uint64_t *row = Rperm + (size_t)k * nwords; \
+            if (row[qw] & qm) XOR_FN(row, rp, nwords); \
+        } \
+        piv_h_col[r] = q; \
+        is_pivot_h[q] = 1; \
+        r++; \
+    } \
+    return r; \
+} while (0)
+
+#if defined(OSD_X86_DISPATCH)
+__attribute__((target("avx512f")))
+static int rref_h_avx512(uint64_t *Rperm, int M, int N, int nwords,
+                         int *piv_h_col, int *is_pivot_h, const int *pin_perm) {
+    RREF_H_LOOP(xvec_avx512);
+}
+__attribute__((target("avx2")))
+static int rref_h_avx2(uint64_t *Rperm, int M, int N, int nwords,
+                       int *piv_h_col, int *is_pivot_h, const int *pin_perm) {
+    RREF_H_LOOP(xvec_avx2);
+}
+#endif
+
 static int rref_h(uint64_t *Rperm, int M, int N, int nwords,
                   int *piv_h_col, int *is_pivot_h, const int *pin_perm) {
-    int r = 0;
-    for (int q = N - 1; q >= 0 && r < M; q--) {
-        if (pin_perm && pin_perm[q]) continue;
-        int qw = q >> 6;
-        uint64_t qm = 1ULL << (q & 63);
-        int s = -1;
-        for (int k = r; k < M; k++) {
-            if (Rperm[(size_t)k * nwords + qw] & qm) { s = k; break; }
-        }
-        if (s < 0) continue;
-        if (s != r) {
-            uint64_t *a = Rperm + (size_t)s * nwords;
-            uint64_t *b = Rperm + (size_t)r * nwords;
-            for (int w = 0; w < nwords; w++) { uint64_t t = a[w]; a[w] = b[w]; b[w] = t; }
-        }
-        const uint64_t *rp = Rperm + (size_t)r * nwords;
-        for (int k = 0; k < M; k++) {
-            if (k == r) continue;
-            uint64_t *row = Rperm + (size_t)k * nwords;
-            if (row[qw] & qm) {
-                for (int w = 0; w < nwords; w++) row[w] ^= rp[w];
-            }
-        }
-        piv_h_col[r] = q;
-        is_pivot_h[q] = 1;
-        r++;
-    }
-    return r;
+#if defined(OSD_X86_DISPATCH)
+    int xm = osd_path();
+    if (xm == 2) return rref_h_avx512(Rperm, M, N, nwords, piv_h_col, is_pivot_h, pin_perm);
+    if (xm == 1) return rref_h_avx2(Rperm, M, N, nwords, piv_h_col, is_pivot_h, pin_perm);
+#endif
+    RREF_H_LOOP(xvec);
 }
 
 /* Note: when non-pivots j are strictly to the left of all H-pivots p_r ( standard case ),
@@ -172,9 +285,7 @@ static int rref_g(uint64_t *G, int K, int N, int nwords, int *piv) {
         for (int k = 0; k < K; k++) {
             if (k == r) continue;
             uint64_t *row = G + (size_t)k * nwords;
-            if (row[qw] & qm) {
-                for (int w = 0; w < nwords; w++) row[w] ^= rp[w];
-            }
+            if (row[qw] & qm) xvec(row, rp, nwords);
         }
         piv[r++] = q;
     }
@@ -314,6 +425,253 @@ static inline float exact_red_xor_score(const uint64_t *ta, const uint64_t *gb,
     }
     return s;
 }
+
+static inline void order2_search_scalar(ldpc_osd_t *o, int nfree, int rwords, int max_out,
+                                        float mrb_e0, float scale, int *best_n, float *worst) {
+    const uint64_t *bp0 = o->bp, *bp1 = bp0 + rwords, *bp2 = bp0 + 2 * rwords, *bp3 = bp0 + 3 * rwords;
+    int q_mrb0 = (int)floorf(mrb_e0 * scale);
+    int q_thresh = (scale > 0.0f && *worst < 1e29f) ? ((int)(*worst * scale) + 1) : 0x3fffffff;
+
+    for (int a = 0; a < nfree - 1; a++) {
+        float ba = mrb_e0 + o->b_base[a];
+        if (ba + o->b_base[a + 1] >= *worst) break;
+
+        const uint64_t *ga = o->Gred + (size_t)a * rwords;
+        for (int w = 0; w < rwords; w++) o->Tred[w] = o->e0_red[w] ^ ga[w];
+        int qa = q_mrb0 + o->q_base[a];
+
+        for (int b = a + 1; b < nfree; b++) {
+            float bab = ba + o->b_base[b];
+            if (bab >= *worst) break;
+
+            const uint64_t *gb = o->Gred + (size_t)b * rwords;
+            int qs = qa + o->q_base[b];
+            int w = 0;
+            for (; w + 3 < rwords; w += 4) {
+                uint64_t v0 = o->Tred[w] ^ gb[w], v1 = o->Tred[w + 1] ^ gb[w + 1];
+                uint64_t v2 = o->Tred[w + 2] ^ gb[w + 2], v3 = o->Tred[w + 3] ^ gb[w + 3];
+                int p0 = __builtin_popcountll(v0 & bp0[w]) + __builtin_popcountll(v1 & bp0[w + 1])
+                       + __builtin_popcountll(v2 & bp0[w + 2]) + __builtin_popcountll(v3 & bp0[w + 3]);
+                int p1 = __builtin_popcountll(v0 & bp1[w]) + __builtin_popcountll(v1 & bp1[w + 1])
+                       + __builtin_popcountll(v2 & bp1[w + 2]) + __builtin_popcountll(v3 & bp1[w + 3]);
+                int p2 = __builtin_popcountll(v0 & bp2[w]) + __builtin_popcountll(v1 & bp2[w + 1])
+                       + __builtin_popcountll(v2 & bp2[w + 2]) + __builtin_popcountll(v3 & bp2[w + 3]);
+                int p3 = __builtin_popcountll(v0 & bp3[w]) + __builtin_popcountll(v1 & bp3[w + 1])
+                       + __builtin_popcountll(v2 & bp3[w + 2]) + __builtin_popcountll(v3 & bp3[w + 3]);
+                qs += p0 + (p1 << 1) + (p2 << 2) + (p3 << 3);
+                if (qs > q_thresh) goto next_b;
+            }
+            for (; w < rwords; w++) {
+                uint64_t v = o->Tred[w] ^ gb[w];
+                qs += __builtin_popcountll(v & bp0[w]) + (__builtin_popcountll(v & bp1[w]) << 1)
+                    + (__builtin_popcountll(v & bp2[w]) << 2) + (__builtin_popcountll(v & bp3[w]) << 3);
+            }
+            if (qs > q_thresh) continue;
+
+            float s = exact_red_xor_score(o->Tred, gb, o->w_red, rwords, bab, *worst);
+            if (s < *worst || *best_n < max_out) {
+                topk_insert(o->best_enc, o->best_sc, best_n, max_out, worst, nfree + a * nfree + b, s);
+                if (scale > 0.0f && *worst < 1e29f) q_thresh = (int)(*worst * scale) + 1;
+            }
+        next_b:;
+        }
+    }
+}
+
+#if defined(__ARM_NEON) || defined(__aarch64__)
+static inline void order2_search_neon(ldpc_osd_t *o, int nfree, int rwords, int max_out,
+                                      float mrb_e0, float scale, int *best_n, float *worst) {
+    const uint64_t *bp0 = o->bp, *bp1 = bp0 + rwords, *bp2 = bp0 + 2 * rwords, *bp3 = bp0 + 3 * rwords;
+    int q_mrb0 = (int)floorf(mrb_e0 * scale);
+    int q_thresh = (scale > 0.0f && *worst < 1e29f) ? ((int)(*worst * scale) + 1) : 0x3fffffff;
+
+    for (int a = 0; a < nfree - 1; a++) {
+        float ba = mrb_e0 + o->b_base[a];
+        if (ba + o->b_base[a + 1] >= *worst) break;
+
+        const uint64_t *ga = o->Gred + (size_t)a * rwords;
+        int w0 = 0;
+        for (; w0 + 2 <= rwords; w0 += 2)
+            vst1q_u64(o->Tred + w0, veorq_u64(vld1q_u64(o->e0_red + w0), vld1q_u64(ga + w0)));
+        for (; w0 < rwords; w0++) o->Tred[w0] = o->e0_red[w0] ^ ga[w0];
+        int qa = q_mrb0 + o->q_base[a];
+
+        for (int b = a + 1; b < nfree; b++) {
+            float bab = ba + o->b_base[b];
+            if (bab >= *worst) break;
+
+            const uint64_t *gb = o->Gred + (size_t)b * rwords;
+            int qs = qa + o->q_base[b];
+            int w = 0;
+            /* Per-byte weighted popcount <= 15*8 = 120; 2 vectors (4 words) <= 240 fits in uint8_t! */
+            for (; w + 4 <= rwords; w += 4) {
+                uint8x16_t v0 = vreinterpretq_u8_u64(veorq_u64(vld1q_u64(o->Tred + w),     vld1q_u64(gb + w)));
+                uint8x16_t v1 = vreinterpretq_u8_u64(veorq_u64(vld1q_u64(o->Tred + w + 2), vld1q_u64(gb + w + 2)));
+                uint8x16_t c0 = vaddq_u8(vcntq_u8(vandq_u8(v0, vreinterpretq_u8_u64(vld1q_u64(bp0 + w)))),
+                                         vcntq_u8(vandq_u8(v1, vreinterpretq_u8_u64(vld1q_u64(bp0 + w + 2)))));
+                uint8x16_t c1 = vaddq_u8(vcntq_u8(vandq_u8(v0, vreinterpretq_u8_u64(vld1q_u64(bp1 + w)))),
+                                         vcntq_u8(vandq_u8(v1, vreinterpretq_u8_u64(vld1q_u64(bp1 + w + 2)))));
+                uint8x16_t c2 = vaddq_u8(vcntq_u8(vandq_u8(v0, vreinterpretq_u8_u64(vld1q_u64(bp2 + w)))),
+                                         vcntq_u8(vandq_u8(v1, vreinterpretq_u8_u64(vld1q_u64(bp2 + w + 2)))));
+                uint8x16_t c3 = vaddq_u8(vcntq_u8(vandq_u8(v0, vreinterpretq_u8_u64(vld1q_u64(bp3 + w)))),
+                                         vcntq_u8(vandq_u8(v1, vreinterpretq_u8_u64(vld1q_u64(bp3 + w + 2)))));
+                uint8x16_t ws = vaddq_u8(vaddq_u8(c0, vshlq_n_u8(c1, 1)),
+                                         vaddq_u8(vshlq_n_u8(c2, 2), vshlq_n_u8(c3, 3)));
+#if defined(__aarch64__)
+                qs += (int)vaddlvq_u8(ws);
+#else
+                uint64x2_t s64 = vpaddlq_u32(vpaddlq_u16(vpaddlq_u8(ws)));
+                qs += (int)(vgetq_lane_u64(s64, 0) + vgetq_lane_u64(s64, 1));
+#endif
+                if (qs > q_thresh) goto next_b;
+            }
+            for (; w + 2 <= rwords; w += 2) {
+                uint8x16_t v0 = vreinterpretq_u8_u64(veorq_u64(vld1q_u64(o->Tred + w), vld1q_u64(gb + w)));
+                uint8x16_t c0 = vcntq_u8(vandq_u8(v0, vreinterpretq_u8_u64(vld1q_u64(bp0 + w))));
+                uint8x16_t c1 = vcntq_u8(vandq_u8(v0, vreinterpretq_u8_u64(vld1q_u64(bp1 + w))));
+                uint8x16_t c2 = vcntq_u8(vandq_u8(v0, vreinterpretq_u8_u64(vld1q_u64(bp2 + w))));
+                uint8x16_t c3 = vcntq_u8(vandq_u8(v0, vreinterpretq_u8_u64(vld1q_u64(bp3 + w))));
+                uint8x16_t ws = vaddq_u8(vaddq_u8(c0, vshlq_n_u8(c1, 1)),
+                                         vaddq_u8(vshlq_n_u8(c2, 2), vshlq_n_u8(c3, 3)));
+#if defined(__aarch64__)
+                qs += (int)vaddlvq_u8(ws);
+#else
+                uint64x2_t s64 = vpaddlq_u32(vpaddlq_u16(vpaddlq_u8(ws)));
+                qs += (int)(vgetq_lane_u64(s64, 0) + vgetq_lane_u64(s64, 1));
+#endif
+            }
+            for (; w < rwords; w++) {
+                uint64_t v = o->Tred[w] ^ gb[w];
+                qs += __builtin_popcountll(v & bp0[w]) + (__builtin_popcountll(v & bp1[w]) << 1)
+                    + (__builtin_popcountll(v & bp2[w]) << 2) + (__builtin_popcountll(v & bp3[w]) << 3);
+            }
+            if (qs > q_thresh) continue;
+
+            float s = exact_red_xor_score(o->Tred, gb, o->w_red, rwords, bab, *worst);
+            if (s < *worst || *best_n < max_out) {
+                topk_insert(o->best_enc, o->best_sc, best_n, max_out, worst, nfree + a * nfree + b, s);
+                if (scale > 0.0f && *worst < 1e29f) q_thresh = (int)(*worst * scale) + 1;
+            }
+        next_b:;
+        }
+    }
+}
+#endif
+
+#if defined(OSD_X86_DISPATCH)
+__attribute__((target("avx512f,avx512vpopcntdq")))
+static void order2_search_avx512(ldpc_osd_t *o, int nfree, int rwords, int max_out,
+                                 float mrb_e0, float scale, int *best_n, float *worst) {
+    const uint64_t *bp0 = o->bp, *bp1 = bp0 + rwords, *bp2 = bp0 + 2 * rwords, *bp3 = bp0 + 3 * rwords;
+    int q_mrb0 = (int)floorf(mrb_e0 * scale);
+    int q_thresh = (scale > 0.0f && *worst < 1e29f) ? ((int)(*worst * scale) + 1) : 0x3fffffff;
+
+    for (int a = 0; a < nfree - 1; a++) {
+        float ba = mrb_e0 + o->b_base[a];
+        if (ba + o->b_base[a + 1] >= *worst) break;
+
+        const uint64_t *ga = o->Gred + (size_t)a * rwords;
+        for (int w = 0; w < rwords; w++) o->Tred[w] = o->e0_red[w] ^ ga[w];
+        int qa = q_mrb0 + o->q_base[a];
+
+        for (int b = a + 1; b < nfree; b++) {
+            float bab = ba + o->b_base[b];
+            if (bab >= *worst) break;
+
+            const uint64_t *gb = o->Gred + (size_t)b * rwords;
+            int qs = qa + o->q_base[b];
+            int w = 0;
+            for (; w + 8 <= rwords; w += 8) {
+                __m512i v = _mm512_xor_si512(_mm512_loadu_si512(o->Tred + w), _mm512_loadu_si512(gb + w));
+                __m512i c0 = _mm512_popcnt_epi64(_mm512_and_si512(v, _mm512_loadu_si512(bp0 + w)));
+                __m512i c1 = _mm512_popcnt_epi64(_mm512_and_si512(v, _mm512_loadu_si512(bp1 + w)));
+                __m512i c2 = _mm512_popcnt_epi64(_mm512_and_si512(v, _mm512_loadu_si512(bp2 + w)));
+                __m512i c3 = _mm512_popcnt_epi64(_mm512_and_si512(v, _mm512_loadu_si512(bp3 + w)));
+                __m512i acc = _mm512_add_epi64(_mm512_add_epi64(c0, _mm512_slli_epi64(c1, 1)),
+                                               _mm512_add_epi64(_mm512_slli_epi64(c2, 2), _mm512_slli_epi64(c3, 3)));
+                qs += (int)_mm512_reduce_add_epi64(acc);
+                if (qs > q_thresh) goto next_b;
+            }
+            for (; w < rwords; w++) {
+                uint64_t v = o->Tred[w] ^ gb[w];
+                qs += __builtin_popcountll(v & bp0[w]) + (__builtin_popcountll(v & bp1[w]) << 1)
+                    + (__builtin_popcountll(v & bp2[w]) << 2) + (__builtin_popcountll(v & bp3[w]) << 3);
+            }
+            if (qs > q_thresh) continue;
+
+            float s = exact_red_xor_score(o->Tred, gb, o->w_red, rwords, bab, *worst);
+            if (s < *worst || *best_n < max_out) {
+                topk_insert(o->best_enc, o->best_sc, best_n, max_out, worst, nfree + a * nfree + b, s);
+                if (scale > 0.0f && *worst < 1e29f) q_thresh = (int)(*worst * scale) + 1;
+            }
+        next_b:;
+        }
+    }
+}
+
+__attribute__((target("avx2")))
+static inline __m256i popcnt256_u8(__m256i v, __m256i lut, __m256i low_mask) {
+    __m256i lo = _mm256_and_si256(v, low_mask);
+    __m256i hi = _mm256_and_si256(_mm256_srli_epi16(v, 4), low_mask);
+    return _mm256_add_epi8(_mm256_shuffle_epi8(lut, lo), _mm256_shuffle_epi8(lut, hi));
+}
+
+__attribute__((target("avx2")))
+static void order2_search_avx2(ldpc_osd_t *o, int nfree, int rwords, int max_out,
+                               float mrb_e0, float scale, int *best_n, float *worst) {
+    const uint64_t *bp0 = o->bp, *bp1 = bp0 + rwords, *bp2 = bp0 + 2 * rwords, *bp3 = bp0 + 3 * rwords;
+    const __m256i lut = _mm256_setr_epi8(0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4, 0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4);
+    const __m256i low_mask = _mm256_set1_epi8(0x0f), zero = _mm256_setzero_si256();
+    int q_mrb0 = (int)floorf(mrb_e0 * scale);
+    int q_thresh = (scale > 0.0f && *worst < 1e29f) ? ((int)(*worst * scale) + 1) : 0x3fffffff;
+
+    for (int a = 0; a < nfree - 1; a++) {
+        float ba = mrb_e0 + o->b_base[a];
+        if (ba + o->b_base[a + 1] >= *worst) break;
+
+        const uint64_t *ga = o->Gred + (size_t)a * rwords;
+        for (int w = 0; w < rwords; w++) o->Tred[w] = o->e0_red[w] ^ ga[w];
+        int qa = q_mrb0 + o->q_base[a];
+
+        for (int b = a + 1; b < nfree; b++) {
+            float bab = ba + o->b_base[b];
+            if (bab >= *worst) break;
+
+            const uint64_t *gb = o->Gred + (size_t)b * rwords;
+            int qs = qa + o->q_base[b];
+            int w = 0;
+            for (; w + 4 <= rwords; w += 4) {
+                __m256i v = _mm256_xor_si256(_mm256_loadu_si256((const __m256i *)(o->Tred + w)),
+                                             _mm256_loadu_si256((const __m256i *)(gb + w)));
+                __m256i c0 = popcnt256_u8(_mm256_and_si256(v, _mm256_loadu_si256((const __m256i *)(bp0 + w))), lut, low_mask);
+                __m256i c1 = popcnt256_u8(_mm256_and_si256(v, _mm256_loadu_si256((const __m256i *)(bp1 + w))), lut, low_mask);
+                __m256i c2 = popcnt256_u8(_mm256_and_si256(v, _mm256_loadu_si256((const __m256i *)(bp2 + w))), lut, low_mask);
+                __m256i c3 = popcnt256_u8(_mm256_and_si256(v, _mm256_loadu_si256((const __m256i *)(bp3 + w))), lut, low_mask);
+                /* Max byte value <= 8 + 16 + 32 + 64 = 120: no byte overflow, shift epi16 is exact */
+                __m256i ws = _mm256_add_epi8(_mm256_add_epi8(c0, _mm256_slli_epi16(c1, 1)),
+                                             _mm256_add_epi8(_mm256_slli_epi16(c2, 2), _mm256_slli_epi16(c3, 3)));
+                __m256i sad = _mm256_sad_epu8(ws, zero);
+                __m128i s128 = _mm_add_epi64(_mm256_castsi256_si128(sad), _mm256_extracti128_si256(sad, 1));
+                qs += (int)(_mm_cvtsi128_si64(s128) + _mm_extract_epi64(s128, 1));
+                if (qs > q_thresh) goto next_b;
+            }
+            for (; w < rwords; w++) {
+                uint64_t v = o->Tred[w] ^ gb[w];
+                qs += __builtin_popcountll(v & bp0[w]) + (__builtin_popcountll(v & bp1[w]) << 1)
+                    + (__builtin_popcountll(v & bp2[w]) << 2) + (__builtin_popcountll(v & bp3[w]) << 3);
+            }
+            if (qs > q_thresh) continue;
+
+            float s = exact_red_xor_score(o->Tred, gb, o->w_red, rwords, bab, *worst);
+            if (s < *worst || *best_n < max_out) {
+                topk_insert(o->best_enc, o->best_sc, best_n, max_out, worst, nfree + a * nfree + b, s);
+                if (scale > 0.0f && *worst < 1e29f) q_thresh = (int)(*worst * scale) + 1;
+            }
+        next_b:;
+        }
+    }
+}
+#endif
 
 int ldpc_osd_decode(ldpc_osd_t *o,
                     const float *reliab, const float *llr, const unsigned char *pinned,
@@ -519,66 +877,17 @@ int ldpc_osd_decode(ldpc_osd_t *o,
 
     /* Order 2 */
     if (order >= 2 && nfree >= 2) {
-        int q_mrb0 = (int)floorf(mrb_e0 * scale);
-        int q_thresh = (scale > 0.0f && worst < 1e29f) ? ((int)(worst * scale) + 1) : 0x3fffffff;
-
-        for (int a = 0; a < nfree - 1; a++) {
-            float ba = mrb_e0 + o->b_base[a];
-            /* Minimal possible lower bound in this inner loop is ba + b_base[a + 1] */
-            if (ba + o->b_base[a + 1] >= worst) break;
-
-            const uint64_t *ga = o->Gred + (size_t)a * rwords;
-            for (int w = 0; w < rwords; w++) o->Tred[w] = o->e0_red[w] ^ ga[w];
-            int qa = q_mrb0 + o->q_base[a];
-
-            for (int b = a + 1; b < nfree; b++) {
-                float bab = ba + o->b_base[b];
-                if (bab >= worst) break; /* monotone pruning early break! */
-
-                const uint64_t *gb = o->Gred + (size_t)b * rwords;
-                int qs = qa + o->q_base[b];
-
-                /* 4-bit bit-plane scoring with mid-loop partial-sum early abort */
-                int w = 0;
-                for (; w + 3 < rwords; w += 4) {
-                    uint64_t v0 = o->Tred[w]     ^ gb[w];
-                    uint64_t v1 = o->Tred[w + 1] ^ gb[w + 1];
-                    uint64_t v2 = o->Tred[w + 2] ^ gb[w + 2];
-                    uint64_t v3 = o->Tred[w + 3] ^ gb[w + 3];
-
-                    int p0 = __builtin_popcountll(v0 & bp0[w])     + __builtin_popcountll(v1 & bp0[w + 1])
-                           + __builtin_popcountll(v2 & bp0[w + 2]) + __builtin_popcountll(v3 & bp0[w + 3]);
-                    int p1 = __builtin_popcountll(v0 & bp1[w])     + __builtin_popcountll(v1 & bp1[w + 1])
-                           + __builtin_popcountll(v2 & bp1[w + 2]) + __builtin_popcountll(v3 & bp1[w + 3]);
-                    int p2 = __builtin_popcountll(v0 & bp2[w])     + __builtin_popcountll(v1 & bp2[w + 1])
-                           + __builtin_popcountll(v2 & bp2[w + 2]) + __builtin_popcountll(v3 & bp2[w + 3]);
-                    int p3 = __builtin_popcountll(v0 & bp3[w])     + __builtin_popcountll(v1 & bp3[w + 1])
-                           + __builtin_popcountll(v2 & bp3[w + 2]) + __builtin_popcountll(v3 & bp3[w + 3]);
-
-                    qs += p0 + (p1 << 1) + (p2 << 2) + (p3 << 3);
-                    if (qs > q_thresh) goto next_b;
-                }
-                for (; w < rwords; w++) {
-                    uint64_t v = o->Tred[w] ^ gb[w];
-                    qs += __builtin_popcountll(v & bp0[w])
-                        + (__builtin_popcountll(v & bp1[w]) << 1)
-                        + (__builtin_popcountll(v & bp2[w]) << 2)
-                        + (__builtin_popcountll(v & bp3[w]) << 3);
-                }
-                if (qs > q_thresh) continue;
-
-                /* Passed 4-bit lower-bound filter: evaluate exact float score (with early abort) */
-                float s = exact_red_xor_score(o->Tred, gb, o->w_red, rwords, bab, worst);
-                if (s < worst || best_n < max_out) {
-                    topk_insert(o->best_enc, o->best_sc, &best_n, max_out, &worst,
-                                nfree + a * nfree + b, s);
-                    if (scale > 0.0f && worst < 1e29f) {
-                        q_thresh = (int)(worst * scale) + 1;
-                    }
-                }
-            next_b:;
-            }
-        }
+#if defined(OSD_NEON)
+        if (osd_path() >= 1) order2_search_neon(o, nfree, rwords, max_out, mrb_e0, scale, &best_n, &worst);
+        else order2_search_scalar(o, nfree, rwords, max_out, mrb_e0, scale, &best_n, &worst);
+#elif defined(OSD_X86_DISPATCH)
+        int xm = osd_path();
+        if (xm == 2) order2_search_avx512(o, nfree, rwords, max_out, mrb_e0, scale, &best_n, &worst);
+        else if (xm == 1) order2_search_avx2(o, nfree, rwords, max_out, mrb_e0, scale, &best_n, &worst);
+        else order2_search_scalar(o, nfree, rwords, max_out, mrb_e0, scale, &best_n, &worst);
+#else
+        order2_search_scalar(o, nfree, rwords, max_out, mrb_e0, scale, &best_n, &worst);
+#endif
     }
 
     /* 8) Materialize best_n <= max_out codewords and exact metrics */

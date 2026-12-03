@@ -71,6 +71,8 @@ void encode(struct LDPC *ldpc, unsigned char ibits[], unsigned char pbits[]);
 
 int run_ldpc_decoder(struct LDPC *ldpc, uint8_t out_char[], float input[],
                      int *parityCheckCount);
+int run_ldpc_decoder_post(struct LDPC *ldpc, uint8_t out_char[], float input[],
+                          int *parityCheckCount, float *posterior);
 
 void sd_to_llr(float llr[], float sd[], int n);
 void Demod2D(float symbol_likelihood[], COMP r[], COMP S_matrix[], int M,

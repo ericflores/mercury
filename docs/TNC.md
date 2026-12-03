@@ -638,6 +638,19 @@ However many CALLs `RETRIES` allows, no new one is keyed after
 `arq:call_max_s` seconds of calling (default 300; 0 = no cap).  `RETRIES 20`
 alone is about 8 minutes on the frequency.
 
+A call to a station Mercury has just heard taking another caller waits
+instead of calling over that session.  The proof is a connect frame not
+for us: the station's own ACCEPT or CALL, an ACCEPT to it, or another
+station's CALL to it.  The CALLs, the first included, wait until 180 s
+after the last proof, plus up to 30 s more drawn per call so that two
+stations waiting for the same callee do not key at once.  Another
+station's repeated CALLs to it count from the first one: a station that
+keeps calling and is never answered says the callee is free.  No retry is
+spent while held.  The wait ends 10 minutes into the call at the latest,
+with `arq:call_max_s = 0` too.  With the default `call_max_s`, a call to a
+station that stays busy can end with no CALL sent, and the host tries
+again later.  The log says `CALL held: ...` and `CALL resumes: ...`.
+
 After the fast CALLs, a caller at BW2300 or BW2750 calls on the 1 kHz MFSK
 floor and then twice on the 500 Hz MFSK (27 s), which reaches about 3 dB
 deeper.  A scanning gateway never catches a 27 s CALL, so a station that
@@ -1230,9 +1243,22 @@ mode's lock, which false-locked on 40 m noise for whole frames.
 A caller at BW2300 or BW2750 sends, after its fast DATAC16 CALLs, the 1 kHz
 MFSK and then the 500 Hz MFSK twice.  On KG9NI's calls to K7EK (Nov 22,
 2026; four channels, 16.7 s each) the two 500 Hz CALLs and the waits after
-them took 133 s of the 300 a call lasts, and none could be caught.  With
-`arq:call_mfsk500 = false` the CALLs after the fast ones are the 1 kHz MFSK
-and DATAC16 in turn, as in 1.9.24:
+them took 133 s of the 300 a call lasts, and none could be caught.  On
+Nov 28, 2026 K7EK and KG9NI, both BPQ32 scan lists, called each other:
+
+| | 500 Hz CALLs keyed | a hop inside the frame | decoded |
+|---|---|---|---|
+| KG9NI → K7EK | 6 | 6 | 0 |
+| K7EK → KG9NI | 24 | 15 | 1 (KG9NI's scanner had stopped for 40 s) |
+
+The calls that connected at K7EK that day did so on DATAC16 (9) and on the
+1 kHz MFSK (2), none on the 500 Hz MFSK, and the failed ones ran 5 to 6
+minutes, mostly on those CALLs.  Holding the scanner on the 500 Hz MFSK
+lock is no way out: that lock was present at 6-8% of all hops (236 of 3952
+at K7EK, 311 of 3785 at KG9NI), nearly all of it noise.
+
+With `arq:call_mfsk500 = false` the CALLs after the fast ones are the 1 kHz
+MFSK and DATAC16 in turn, as in 1.9.24, and a scanner is held for both:
 
 | CALL | default | `call_mfsk500 = false` |
 |---|---|---|
@@ -1243,10 +1269,14 @@ The cost is the deepest connects to a station that does not scan: the
 500 Hz MFSK reaches about 3 dB further (1.9.25 release notes, #618).  In the
 simulator, calling a station that listens on one frequency (40 seeds), every
 call at -14 to -16 dB connected with it on and none with it off, and under
-fading at -13 dB 39 of 40 against 15.  Turn it off on a station that mostly
-calls scanning gateways; leave it on for one that calls fixed stations on
-weak paths.  It changes nothing at BW500,
-where the 500 Hz MFSK is the floor, nor for the station called.
+fading at -13 dB 39 of 40 against 15.  That is why it stays on by default.
+
+**A station that mostly calls scanning gateways (Winlink RMS Trimode, BPQ32
+with a scan list) should set `call_mfsk500 = false` in the `[arq]` section
+of `mercury.ini`.**  Leave it on for one that calls stations listening on
+one frequency over weak paths, or that transmits MFSK only
+(`mfsk_tx_only`).  It changes nothing at BW500, where the 500 Hz MFSK is
+the floor, nor for the station called.
 
 ### DISCONNECTED
 

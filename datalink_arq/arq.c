@@ -1598,6 +1598,34 @@ bool arq_handle_incoming_connect_frame(uint8_t *data, size_t frame_size, float r
             else
                 HLOGD(LOG_COMP, "%s not for us: from=? to=%s (not our protocol version)",
                       kind, dst);
+            /* Still news for a CALL of ours to either station: it is taking
+             * another caller (call_held_for_rival).  A CALL names the called
+             * station's CRC in every version, and its caller in ours; an
+             * ACCEPT of ours names both ends (called_crc answering, bytes 2-3
+             * the caller). */
+            if (frame_size >= ARQ_CONNECT_PAYLOAD_IDX + 2 && (!is_accept || rc == 0))
+            {
+                arq_event_t rev = {0};
+                rev.id = ARQ_EV_RX_RIVAL;
+                uint16_t b23 = (uint16_t)(data[ARQ_CONNECT_PAYLOAD_IDX] |
+                                          (data[ARQ_CONNECT_PAYLOAD_IDX + 1] << 8));
+                rev.rival_accept = is_accept;
+                if (is_accept)
+                {
+                    rev.car_called_crc   = acc.called_crc;
+                    rev.rival_caller_crc = b23;
+                }
+                else
+                {
+                    rev.car_called_crc = b23;
+                    if (rc == 0 && caller[0])
+                    {
+                        snprintf(rev.remote_call, CALLSIGN_MAX_SIZE, "%s", caller);
+                        rev.rival_caller_crc = arq_protocol_callsign_crc16(caller);
+                    }
+                }
+                evq_push(&rev);
+            }
             return false;
         }
     }
@@ -1613,11 +1641,26 @@ bool arq_handle_incoming_connect_frame(uint8_t *data, size_t frame_size, float r
     }
     if (rc == -3)
     {
-        /* Minors 0-2 (1.9.20-1.9.25) map the ladder's levels to other
-         * modes (ARQ_CONNECT_MINOR_MIN): a session would lose its rounds. */
-        HLOGW(LOG_COMP, "%s for %s from Mercury 1.9.25 or older (protocol minor %d): the versions do not connect, %s",
+        /* Minors 0-2 (1.9.20-1.9.26) map the ladder's levels to other
+         * modes and cannot decode the short control frame
+         * (ARQ_CONNECT_MINOR_MIN): a session would lose its rounds.  The
+         * 1.9.26 release is minor 2 too, and a mercuryv2 build that says
+         * "1.9.26" is minor 3: the log must name the minors. */
+        HLOGW(LOG_COMP, "%s for %s from a station of protocol minor %d (Mercury 1.9.26 or older; "
+              "this build is minor %d): the versions do not connect, %s",
               is_accept ? "ACCEPT" : "CALL", dialed_call, arq_protocol_connect_minor(data),
-              is_accept ? "ignored" : "not answered");
+              ARQ_CONNECT_MINOR, is_accept ? "ignored" : "not answered");
+        /* An ACCEPT has the wire format of every 2.x minor: the FSM checks it
+         * answers the CALL it is making, and that call ends. */
+        if (is_accept && arq_protocol_parse_accept(data, frame_size, &acc) == 0)
+        {
+            arq_event_t old = {0};
+            old.id             = ARQ_EV_RX_ACCEPT_OLD;
+            old.session_id     = acc.session_id;
+            old.car_called_crc = acc.called_crc;
+            old.mode           = mode;
+            evq_push(&old);
+        }
         return false;
     }
 

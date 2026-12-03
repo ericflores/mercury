@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "unity.h"
+#include "fp_exact.h"
 #include "interldpc.h"
 #include "ldpc_bp_resume.h"
 #include "ldpc_codes.h"
@@ -110,6 +111,16 @@ static void assert_matches_snap(const ldpc_flat_bp_t *fbp, const struct bp_snap 
                                 int N, const char *ctx)
 {
     char msg[220];
+    if (!FP_EXACT) {   /* x87: fp_exact.h -- where both converged, the same decision */
+        if (!s->converged || !ldpc_flat_bp_converged(fbp)) return;
+        snprintf(msg, sizeof(msg), "%s (x87): iterations", ctx);
+        TEST_ASSERT_TRUE_MESSAGE(abs(s->iters - ldpc_flat_bp_iterations(fbp)) <= 1, msg);
+        snprintf(msg, sizeof(msg), "%s (x87): parity_count", ctx);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(s->pcc, ldpc_flat_bp_parity_count(fbp), msg);
+        snprintf(msg, sizeof(msg), "%s (x87): decisions", ctx);
+        TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->dec, ldpc_flat_bp_decisions(fbp), (size_t)N, msg);
+        return;
+    }
     snprintf(msg, sizeof(msg), "%s: iterations", ctx);
     TEST_ASSERT_EQUAL_INT_MESSAGE(s->iters, ldpc_flat_bp_iterations(fbp), msg);
     snprintf(msg, sizeof(msg), "%s: converged", ctx);
@@ -125,6 +136,10 @@ static void assert_matches_snap(const ldpc_flat_bp_t *fbp, const struct bp_snap 
     TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->acc, ldpc_flat_bp_accumulated(fbp),
                                      sizeof(float) * (size_t)N, msg);
 }
+
+#define ITERS_EQ(want, got, ctx) \
+    do { if (FP_EXACT) TEST_ASSERT_EQUAL_INT_MESSAGE((want), (got), (ctx)); \
+         else TEST_ASSERT_TRUE_MESSAGE(abs((want) - (got)) <= 1, (ctx)); } while (0)
 
 static const char *CODES[] = { "H_128_256_5", "H_256_512_4", "H_256_768_22", "H_1024_2048_4f",
                                "H_IRA_3072_1536", "HRAb_396_504" };
@@ -142,7 +157,7 @@ static void check_all_schedules(const char *cname, const char *vname, ldpc_flat_
     ldpc_flat_bp_start(fbp, in);
     int r25 = ldpc_flat_bp_run(fbp, 25);
     snprintf(ctx, sizeof(ctx), "%s [%s] %s run(25)", cname, vname, tag);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(s25->iters, r25, ctx);
+    ITERS_EQ(s25->iters, r25, ctx);
     assert_matches_snap(fbp, s25, N, ctx);
     if (ldpc_flat_bp_converged(fbp))
         TEST_ASSERT_EQUAL_INT_MESSAGE(0, ldpc_flat_bp_run(fbp, 5), ctx);
@@ -151,11 +166,11 @@ static void check_all_schedules(const char *cname, const char *vname, ldpc_flat_
     ldpc_flat_bp_start(fbp, in);
     int r10 = ldpc_flat_bp_run(fbp, 10);
     snprintf(ctx, sizeof(ctx), "%s [%s] %s 10+15 @10", cname, vname, tag);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(s10->iters, r10, ctx);
+    ITERS_EQ(s10->iters, r10, ctx);
     assert_matches_snap(fbp, s10, N, ctx);
     int r15 = ldpc_flat_bp_run(fbp, 15);
     snprintf(ctx, sizeof(ctx), "%s [%s] %s 10+15 @25", cname, vname, tag);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(s25->iters - s10->iters, r15, ctx);
+    ITERS_EQ(s25->iters - s10->iters, r15, ctx);
     assert_matches_snap(fbp, s25, N, ctx);
 
     /* 3. 5 x 5 */
@@ -163,7 +178,7 @@ static void check_all_schedules(const char *cname, const char *vname, ldpc_flat_
     int sum5 = 0;
     for (int k = 0; k < 5; k++) sum5 += ldpc_flat_bp_run(fbp, 5);
     snprintf(ctx, sizeof(ctx), "%s [%s] %s 5x5", cname, vname, tag);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(s25->iters, sum5, ctx);
+    ITERS_EQ(s25->iters, sum5, ctx);
     assert_matches_snap(fbp, s25, N, ctx);
 
     /* 4. 25 x 1 */
@@ -171,20 +186,20 @@ static void check_all_schedules(const char *cname, const char *vname, ldpc_flat_
     int sum1 = 0;
     for (int k = 0; k < 25; k++) sum1 += ldpc_flat_bp_run(fbp, 1);
     snprintf(ctx, sizeof(ctx), "%s [%s] %s 25x1", cname, vname, tag);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(s25->iters, sum1, ctx);
+    ITERS_EQ(s25->iters, sum1, ctx);
     assert_matches_snap(fbp, s25, N, ctx);
 
     /* Continue 25 -> +75 = 100 */
     int r75 = ldpc_flat_bp_run(fbp, 75);
     snprintf(ctx, sizeof(ctx), "%s [%s] %s 25+75", cname, vname, tag);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(s100->iters - s25->iters, r75, ctx);
+    ITERS_EQ(s100->iters - s25->iters, r75, ctx);
     assert_matches_snap(fbp, s100, N, ctx);
 
     /* 5. One run to 100 */
     ldpc_flat_bp_start(fbp, in);
     int r100 = ldpc_flat_bp_run(fbp, 100);
     snprintf(ctx, sizeof(ctx), "%s [%s] %s run(100)", cname, vname, tag);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(s100->iters, r100, ctx);
+    ITERS_EQ(s100->iters, r100, ctx);
     assert_matches_snap(fbp, s100, N, ctx);
 }
 

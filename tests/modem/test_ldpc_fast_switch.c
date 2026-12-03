@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "unity.h"
+#include "fp_exact.h"
 #include "freedv_api.h"
 #include "modem_freedv.h"
 #include "modem_backend.h"
@@ -85,6 +86,7 @@ struct result {
     int ok;              /* CRC valid */
     int sum_iters, sum_pcc;
     unsigned long hash;  /* of every delivered byte, status and stat */
+    unsigned long okhash; /* of the frames that passed: their bytes only */
 };
 
 static void mix(struct result *r, unsigned long v) { r->hash = r->hash * 1099511628211UL + v + 1; }
@@ -116,6 +118,14 @@ static void run_rx(struct freedv *rx, const short *buf, int total, struct result
             mix(r, (unsigned long)fs.path);
             mix(r, (unsigned long)nb);
             for (int i = 0; i < nb; i++) mix(r, out[i]);
+            if (fs.ok) {
+                unsigned long h = r->hash;
+                r->hash = r->okhash;
+                mix(r, (unsigned long)nb);
+                for (int i = 0; i < nb; i++) mix(r, out[i]);
+                r->okhash = r->hash;
+                r->hash = h;
+            }
         }
     }
 }
@@ -214,9 +224,14 @@ static void identical_on_bursts(int mode, const double *snrs, int nsnr, int per_
     TEST_ASSERT_TRUE_MESSAGE(ra.frames > 0, msg);
     TEST_ASSERT_EQUAL_INT_MESSAGE(ra.frames, rb.frames, msg);
     TEST_ASSERT_EQUAL_INT_MESSAGE(ra.ok, rb.ok, msg);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(ra.sum_iters, rb.sum_iters, msg);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(ra.sum_pcc, rb.sum_pcc, msg);
-    TEST_ASSERT_TRUE_MESSAGE(ra.hash == rb.hash, msg);
+    if (FP_EXACT) {
+        TEST_ASSERT_EQUAL_INT_MESSAGE(ra.sum_iters, rb.sum_iters, msg);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(ra.sum_pcc, rb.sum_pcc, msg);
+        TEST_ASSERT_TRUE_MESSAGE(ra.hash == rb.hash, msg);
+    } else {   /* x87 (fp_exact.h): the same frames delivered, iterations within one a frame */
+        TEST_ASSERT_TRUE_MESSAGE(ra.okhash == rb.okhash, msg);
+        TEST_ASSERT_TRUE_MESSAGE(abs(ra.sum_iters - rb.sum_iters) <= ra.frames, msg);
+    }
     /* near the cliff: some frames are right and the decode needed iterations */
     TEST_ASSERT_TRUE_MESSAGE(ra.ok > 0, msg);
     TEST_ASSERT_TRUE_MESSAGE(ra.sum_iters > ra.frames, msg);

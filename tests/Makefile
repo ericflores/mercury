@@ -280,6 +280,15 @@ conn_bench: sim/conn_bench.c $(ARQ_STUBS) $(SIM_SRC) \
           ../datalink_arq/arq_timing.c ../datalink_arq/arith.c
 	$(CC) $(CFLAGS) -Isim -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS)
 
+# A Winlink session's time (the B2F dialogue: banner, hello, proposal, message,
+# quit) over the two-FSM sim:
+#   ./winlink_bench <seed> <channel> check|send:<bytes>|recv:<bytes>
+winlink_bench: sim/winlink_bench.c $(ARQ_STUBS) $(SIM_SRC) \
+          ../datalink_arq/arq_fsm.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c ../common/virtual_clock.c \
+          ../datalink_arq/arq_protocol.c \
+          ../datalink_arq/arq_timing.c ../datalink_arq/arith.c
+	$(CC) $(CFLAGS) -Isim -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS)
+
 # Idle sessions under the full FSM: how often the lost-peer watchdog ends one
 # while frames are lost (a bench, not run by `make test`):
 #   ./idle_drop <snr_db> <per> <seeds> <idle_s> [fade_hz]

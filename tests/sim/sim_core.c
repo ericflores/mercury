@@ -15,6 +15,7 @@
 #include "modem_mfsk.h"   /* mercury_mode_is_mfsk */
 #include "modem_psk.h"    /* mercury_mode_is_psk */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -122,6 +123,18 @@ static void enqueue(sim_t *s, const sim_pending_t *p)
     s->pending[s->pending_count++] = *p;
 }
 
+/* SIM_TRACE=1: every transmission on stderr, one line a frame, in seconds of
+ * virtual time ("TRACE A 9.650-13.390 mode=16 len=14 frame"), for a bench that
+ * asks where a session's seconds went (tests/sim/winlink_bench).  Off: nothing. */
+static void trace_tx(int dir, uint64_t from_ms, uint64_t to_ms, int mode, size_t len, const char *what)
+{
+    static int on = -1;
+    if (on < 0) on = getenv("SIM_TRACE") && atoi(getenv("SIM_TRACE"));
+    if (on)
+        fprintf(stderr, "TRACE %c %.3f-%.3f mode=%d len=%zu %s\n", dir ? 'B' : 'A',
+                from_ms / 1000.0, to_ms / 1000.0, mode, len, what);
+}
+
 /* Drain outframes from one endpoint, schedule TX_COMPLETE for the sender
  * and (if the channel doesn't erase the frame) a FRAME delivery for the peer. */
 static void drain_outframes_from(sim_t *s, sim_endpoint_t *sender,
@@ -152,6 +165,7 @@ static void drain_outframes_from(sim_t *s, sim_endpoint_t *sender,
 
         uint32_t airtime = sim_channel_airtime_ms(of.mode, of.len);
         uint64_t tx_end  = now_ms + airtime;
+        trace_tx(dir, now_ms, tx_end, of.mode, of.len, "frame");
         if (!mercury_mode_is_mfsk(of.mode)) s->non_mfsk[dir]++;
 
         if (s->carrier_sense && !cont)
@@ -262,6 +276,7 @@ static void drain_keydown_from(sim_t *s, sim_endpoint_t *sender,
         if (sense_from == UINT64_MAX && !mercury_mode_is_psk(kd.f[i].mode)) sense_from = t;
         t += sim_channel_airtime_ms(kd.f[i].mode, kd.f[i].len);
         end[i] = t;
+        trace_tx(dir, start[i], end[i], kd.f[i].mode, kd.f[i].len, i ? "keydown+" : "keydown");
     }
     uint64_t over_end = t;
 

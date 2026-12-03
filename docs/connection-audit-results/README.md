@@ -14,7 +14,7 @@ Every table of the audit was recomputed from these files.
 | `ladder/` | 4.5 | 8 kB one way with DATAN1 in place of DATAC3 on the 2300 Hz ladder, against stock. A scratch build: `datan1-rung3.diff` is the whole change, and it is not in the tree | `tests/carousel_bench`, `v=stock` and `v=datan1` |
 | `asym/` | 4.6 | Session times with the caller telling a weak transmitter from a deaf receiver at the connect, against stock. A scratch build: `asym-start.diff` | `tests/winlink_bench`, `v=stock` and `v=asym` |
 | `caps/` | 4.10 | The CALL's callsign field: how many bytes the code takes, and that today's decoder ignores what follows | `tail.c`, build line in its header |
-| `access/` | 9 | Many callers and one gateway, three access schemes. A queueing model, not the modem | `access/run.sh` |
+| `access/` | 9 | Many callers and one gateway, three access schemes (`results.txt`); four gateways with a calling frequency of their own or shared (`pool-results.txt`). Queueing models, not the modem | `access/run.sh`, `access/run-pool.sh` |
 | `review/` | 13 | The brief and follow-up sent to an external reviewer, and its two replies, unedited | |
 
 ## Reading a trace

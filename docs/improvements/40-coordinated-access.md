@@ -65,9 +65,26 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
   assumed; `docs/connection-audit-results/access/`): at 16 stations that
   mostly do not hear each other, coordination doubles the messages an hour
   (26.8 against 13.3), cuts lost airtime from 55 % to 1 %, and serves a
-  priority message in 225 s (median) against 705 s. **The calling
-  frequency with several gateways is not modelled yet.** That model is the
-  first task.
+  priority message in 225 s (median) against 705 s.
+- Model of four gateways (`utils/access_pool_sim.py`; margins assumed;
+  `docs/connection-audit-results/access/pool-results.txt`; audit, section
+  9.7), 64 clients, two messages an hour each, each reaching a gateway
+  with probability 0.6: blind calls 53 messages an hour, median wait
+  720 s; this protocol 97 to 115 an hour. A shared calling frequency
+  against one per gateway: the same as clients that each know their best
+  gateway (110 against 115 an hour, 408 s against 379 s), and better than
+  clients that pick any gateway they reach (97 an hour, 843 s). The
+  telephone formula's doubling for pooled servers is **not** confirmed:
+  on HF which gateway serves a client decides the session's length
+  (55 to 217 s), and that outweighs the pooling. The shared frequency's
+  worth is that no client has to know which gateway is best or up.
+- The same model: a grant that tells other clients to wait makes it
+  worse (median 622 s against 408 s); shortest session first with a
+  credit for waiting beats oldest first (408 s against 521 s); leaving a
+  poorly heard client to a better-placed gateway for up to 90 s halves
+  the median at overload and cuts the priority tail (90 % in 776 s
+  against 2,728 s); one calling channel without sub-channels is on the
+  air 48 % of the time, four sub-channels 16 % each.
 
 ## Design
 
@@ -144,10 +161,10 @@ so it is sent as bits.
 2. **Grant.** A gateway that hears a knock answers on A with one coded
    control frame: its callsign in full, the number it read, and the
    offset. The gateway transmits on A all day and identifies itself
-   there in every grant; the client then knows whom to call. Because the
-   numbers are short, the same frame can also list the other numbers the
-   gateway has heard and not yet served, which tells those clients to
-   stop knocking and wait. Before it answers, a gateway waits a time that
+   there in every grant; the client then knows whom to call. (A grant
+   that also told the other clients to wait was modelled and lost: a
+   client silent for one gateway is not heard by another that is free.)
+   Before it answers, a gateway waits a time that
    is shorter the better it heard the knock, and keeps quiet if it
    decodes another gateway's grant for the same number meanwhile.
 3. **Recognition.** The client takes a grant that carries its number. A
@@ -167,13 +184,18 @@ so it is sent as bits.
 
 ### Order of service
 
-- A gateway back on A listens for a short collecting time before it
-  grants, and remembers the numbers it heard and did not serve on
-  earlier visits (a client keeps its number until it is served). It
-  grants priority first, then the number it has known longest. A weak station is served in its turn, not when it
-  happens to be the strongest.
-- When every gateway is away nobody answers; the client's back-off is all
-  there is, except for the clients a grant listed as waiting.
+- A gateway back on A listens for a short collecting time and grants only
+  requests it has heard since it returned: what it remembered from before
+  may have been served by another gateway while it was away.
+- Priority first. After it, the shortest expected session (the client it
+  hears best), with a credit for the time a request has waited, so that a
+  gateway mostly serves the clients it is well placed for and nobody
+  waits for ever.
+- A gateway that hears a client poorly leaves it for a while (up to 90 s
+  at −5 dB, nothing from 10 dB up, never for priority) to a gateway that
+  may hear it better.
+- When every gateway is away nobody answers; the client's back-off, up to
+  about three minutes between knocks, is all there is.
 
 ### Identification while waiting (owner's requirement)
 
@@ -187,14 +209,11 @@ knock carries no callsign, so:
   frame that has to wait for a quiet moment.
 - A client that gives up sends the same frame once, as its last
   transmission on A.
-- A client that a grant listed as waiting, and that keeps silent, owes
-  nothing: it is not transmitting.
 - The frame is not wasted: a gateway that decodes it knows who is behind
   a number and how long it has waited.
 - Cost on A: one control frame of 1.9 to 3.7 s per waiting client per
-  9 minutes. Sixteen clients knocking: 6 to 11 % of the calling
-  frequency. It is a reason more for the grant to list who is waiting, so
-  that they stop knocking.
+  9 minutes. Sixteen clients knocking: 6 to 11 % of one calling
+  sub-channel.
 - The gateway identifies in every grant.
 
 ### Who tunes the radio
@@ -216,16 +235,6 @@ its operator and host (41, "never silence"). An operator who must serve
 both runs two stations or switches mode by schedule; the modem does not
 mix them.
 
-### What the pool is worth
-
-Not known. Queueing theory for pooled servers (audit, section 9.7; no
-collisions assumed on either side): four pooled gateways carry about
-twice the traffic of four separate ones at the same mean wait (89 against
-40 messages an hour for a 60 s wait), or the same traffic at a sixth of
-the wait. The calling frequency's own airtime is 5 to 8 s per client
-served: one calling frequency serves a handful of gateways. Step 1
-replaces this estimate.
-
 ### Later, on the same exchange
 
 A message that fits one frame sent instead of the CALL after the move, and
@@ -234,9 +243,9 @@ carousel on a working frequency, announced in grants.
 
 ## Steps
 
-1. The model with several gateways, a calling frequency, the back-off and
-   the collecting time: what the pool gains over one queue per gateway,
-   and the values of the three times.
+1. Done: the model with several gateways (`utils/access_pool_sim.py`).
+   Still to add to it: a gateway that goes down, stations of today on
+   the calling frequency, misread numbers.
 2. `utils/pattern_probe`: the 500 Hz pattern's detection and false
    alarms; a symbol after the pattern read right, against SNR, sent once
    and sent twice; a weak knock beside a strong neighbour; two knocks at once at a level
@@ -275,8 +284,8 @@ carousel on a working frequency, announced in grants.
   back.
 - With 16 simulated stations that mostly do not hear each other and one
   gateway: at least 25 messages an hour where today's scheme gives 13,
-  priority median under 240 s. With three gateways: the pool's figure
-  from step 1.
+  priority median under 240 s. With four gateways and 64 clients: at
+  least 100 messages an hour where blind calls give 53.
 - No session lost to a move in 1,000 simulated sessions.
 
 ## Not in scope, and why

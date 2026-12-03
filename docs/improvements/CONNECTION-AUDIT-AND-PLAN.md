@@ -733,10 +733,10 @@ that name the gateway and a working frequency close by.
 
 | item | kind | basis |
 |---|---|---|
-| F1. The model with several gateways and a calling frequency: the pool's gain, the back-off, the collecting time | measurement | owed; the one-gateway model is section 9.3 |
+| F1. The model with several gateways and a calling frequency | measurement | done (section 9.7): the protocol doubles the traffic of blind calls; sharing the calling frequency adds what knowing the best gateway would |
 | F2. The knock with a short random number (10 bits), and how well a gateway reads it | both ends | arithmetic for the length; reading a symbol at the floor not measured |
 | F3. The grant (gateway callsign, the number, offset, who else waits), the move, the return | both ends; the modem tunes the radio | section 9.6; proposal 24 for the move |
-| F4. Order of service: priority by its own pattern, then the number known longest | gateway | model: priority median 225 s against 705 s; weak and strong stations wait alike |
+| F4. Order of service: priority by its own pattern, then the shortest session with a credit for waiting; a poorly heard client left a while to a better-placed gateway | gateway | model: priority median 225 s against 705 s; weak and strong stations wait alike |
 | F5. Mercury's own host commands for this mode; an open-source client and gateway host | host software | the legacy interface has no notion of a move |
 | F6. A message that fits one frame sent in place of the CALL | both ends, and software at the gateway | model: 32 against 19 an hour with half the messages short; 50 against 17 at twice the load |
 | F7. Bulletins by the broadcast carousel on a working frequency | both ends | nothing to acknowledge |
@@ -1079,9 +1079,7 @@ The points the owner fixed, and how the design meets them:
   gateway reads a symbol at the floor is not measured; that measurement
   fixes the length.
 - **The grant names the gateway**, by its callsign in full, in a coded
-  frame, with the client's number and the offset. Short numbers leave
-  room to list the others it has heard, which tells them to wait. The
-  client calls that gateway by name on the working frequency; both
+  frame, with the client's number and the offset. The client calls that gateway by name on the working frequency; both
   callsigns are on the air there before any traffic.
 - **Identification.** Both identify on A: the gateway in its grant, the
   client by sending its CALL on A before the move (section 9.7).
@@ -1104,9 +1102,8 @@ The points the owner fixed, and how the design meets them:
 What remains hard, plainly:
 
 - When every gateway is in a session nobody is on A. Clients back off and
-  knock again, except those a grant listed as waiting; a returning
-  gateway listens a moment, then serves priority first and the number it
-  has known longest.
+  knock again; a returning gateway listens a moment, then serves priority
+  first and, after it, the shortest session with a credit for waiting.
 - A caller of today is not served by a gateway in Mercury mode: the two
   modes are separate (section 9.7).
 - A calling frequency per band and region has to be agreed among
@@ -1148,9 +1145,9 @@ collisions at all in either case:
 | 6 | 282 s | 23 s | 59 | 146 |
 | 8 | 282 s | 14 s | 79 | 203 |
 
-So four pooled gateways carry about twice the traffic of four separate
-ones at the same wait, or the same traffic with a wait six times
-shorter. This is on top of what section 9.3 measures for one gateway
+By this formula four pooled gateways would carry about twice the traffic
+of four separate ones at the same wait, or the same traffic with a wait
+six times shorter. The model below does not bear it out. This is on top of what section 9.3 measures for one gateway
 (no airtime lost to collisions: 27 against 13 messages an hour at
 overload), and the two do not simply multiply: the left columns already
 assume no collisions, which today's separate gateways do not have.
@@ -1178,11 +1175,68 @@ the calling frequency stops being the bottleneck above. It multiplies
 requests, not sessions: the ceiling stays one session per gateway.
 Proposal 40 has the details and what is not measured.
 
-No published figure for another system's gain was checked for this
-document; the systems of section 6 that work this way (maritime selective
-calling, trunked radio, HFDL, cellular) are evidence that the scheme is
-sound, not a number for Mercury. The number comes from the model with
-several gateways (proposal 40, step 1).
+**The model with several gateways (`utils/access_pool_sim.py`, 2026-12-03)
+does not confirm that estimate.** Four gateways; clients reach each
+gateway with probability 0.6, at an SNR of its own; two messages an hour a
+client; four calling sub-channels; 10 seeds of 6 hours; margins assumed, as
+in section 9.3. "Own" is the same protocol with a calling frequency per
+gateway; "shared" is one calling frequency for all four.
+
+| clients (offered an hour) | scheme | delivered an hour | median wait, s | 90 % within, s | priority median, s | priority 90 %, s |
+|---|---|---|---|---|---|---|
+| 24 (48) | today's blind calls, 6 clients a gateway | 48 | 236 | 1,170 | 307 | 1,124 |
+| | own, client knows its best gateway | 46 | 98 | 255 | 100 | 245 |
+| | own, client picks any it reaches | 47 | 179 | 775 | 159 | 531 |
+| | shared | 47 | 110 | 276 | 111 | 307 |
+| 40 (80) | today's blind calls, 10 a gateway | 64 | 539 | 3,698 | 397 | 3,417 |
+| | own, knows best | 78 | 140 | 728 | 144 | 657 |
+| | own, any | 74 | 282 | 2,323 | 240 | 1,994 |
+| | shared | 80 | 145 | 472 | 135 | 496 |
+| 64 (128) | today's blind calls, 16 a gateway | 53 | 720 | 7,837 | 705 | 8,001 |
+| | own, knows best | 115 | 379 | 3,457 | 417 | 3,015 |
+| | own, any | 97 | 843 | 5,220 | 779 | 5,104 |
+| | shared | 110 | 408 | 3,424 | 360 | 2,728 |
+| | shared, a gateway leaves a client it hears poorly to a better one for up to 90 s | 108 | 221 | 2,358 | 198 | 776 |
+
+(The blind rows are the one-gateway model times four; its stations have
+one SNR each, so they compare with "any", not with "knows best".)
+
+Reading it:
+
+- **The gain is the access protocol, not the pool.** Knock, grant and a
+  session on a quiet frequency deliver 97 to 115 messages an hour where
+  blind calls deliver 53, and cut the median wait at moderate load from
+  539 s to 140 to 280 s. That holds with or without a shared calling
+  frequency.
+- **Sharing the calling frequency is worth what knowing your best gateway
+  is worth.** Against clients that know which gateway they hear best, and
+  find it up, sharing changes little: the same traffic, a similar median,
+  a shorter tail at moderate load (472 s against 728 s). Against clients
+  that pick any gateway they reach, it gives 110 against 97 messages an
+  hour and half the wait. On HF a session lasts 55 s on a good path and
+  217 s on a poor one, so which gateway serves a client matters more than
+  how the queue is pooled; the telephone formula assumes all servers
+  alike, and here they are not. What the shared frequency buys is that
+  nobody has to know: the client is served by a gateway that hears it,
+  whichever are up.
+- **Leaving a poorly heard client to a better-placed gateway for a while**
+  halves the median at overload and brings nine priority messages in ten
+  through in 776 s instead of 2,728 s, at the price of a few messages an
+  hour and a longer wait for clients that no gateway hears well.
+- **Serving the shortest session first, with a credit for waiting**, beats
+  oldest-first on the shared frequency (110 an hour and 408 s against 107
+  and 521 s). Without sub-channels the calling frequency is on the air
+  48 % of the time at this load; with four, 16 % each. Whether gateways
+  hear each other, and how long a returning gateway listens before it
+  grants, change little.
+- **A grant that tells the other clients to wait made it worse** (median
+  622 s against 408 s): a client that keeps quiet for one gateway is not
+  heard by another that is free. It is out of the design.
+
+Not in the model: a gateway that is down or out of propagation (where
+"knows best" fails and the shared frequency does not), fading, sessions
+that fail, numbers misread. The sharing result is therefore a floor for
+its value in an emergency, and not a measurement of it.
 
 ## 10. What not to do
 

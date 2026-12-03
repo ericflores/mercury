@@ -33,9 +33,9 @@ int  modem_freedv_rx_all(void);
  * MERCURY_CP_RECYCLE when that is set. */
 void modem_freedv_set_cp_recycle(int guard_samples);
 
-/* Early termination of hopeless LDPC decodes for instances opened from now
- * on: 0 = off (default), 1 = on.  Overridden by MERCURY_RX_EARLY_STOP when
- * that is set. */
+/* Early termination of hopeless LDPC decodes (DATAC1 only) for instances
+ * opened from now on: 0 = off (default), 1 = on.  Overridden by
+ * MERCURY_RX_EARLY_STOP when that is set. */
 void modem_freedv_set_early_stop(int on);
 
 /* Flat-array LDPC decoder (docs/improvements/39-ldpc-speed.md): the same

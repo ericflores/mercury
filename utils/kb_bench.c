@@ -175,7 +175,7 @@ static int make_frame(int ty, const world_t *w, bench_rng *r, uint8_t *f, arq_kb
     case ARQ_KB_ACCEPT:
         arq_protocol_build_accept(f, NB, w->sid, w->peer, w->me, bw, (int)(bench_rng_uniform(r) * 7),
                                   bench_rng_uniform(r) < 0.2, (float)(bench_rng_uniform(r) * 40.0 - 20.0),
-                                  (uint16_t)(bench_rng_uniform(r) * 65536.0), tx_mfsk);
+                                  (uint16_t)(bench_rng_uniform(r) * 65536.0), tx_mfsk, false);
         in->state = ARQ_CONN_CALLING;
         break;
     case ARQ_KB_CALL:

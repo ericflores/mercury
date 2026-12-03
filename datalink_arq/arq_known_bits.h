@@ -32,7 +32,7 @@
 /* The frame type a hypothesis assumes. */
 enum {
     ARQ_KB_NONE = 0,
-    ARQ_KB_CALL,          /* a CALL for one of our callsigns: 23 bits          */
+    ARQ_KB_CALL,          /* a CALL for one of our callsigns: 22 bits          */
     ARQ_KB_ACCEPT,        /* the ACCEPT of the session we are calling: 81 bits */
     ARQ_KB_STATUS,        /* the peer has nothing to send: 92 bits             */
     ARQ_KB_REQ,           /* the caller's ask after a round of its went unanswered: 81 */

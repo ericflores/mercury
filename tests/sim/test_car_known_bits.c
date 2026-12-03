@@ -86,7 +86,11 @@ static void test_masks_are_part_a(void)
     TEST_ASSERT_TRUE(arq_kb_accept(&h, 0x34, "TESTA", "TESTB"));
     check_mask(&h, "ecffffffffff0000f000ffffffff", 81, ARQ_KB_CRC_PLAIN);
     TEST_ASSERT_TRUE(arq_kb_call(&h, "TESTB"));
-    check_mask(&h, "ec81ffff00000000000000000000", 23, ARQ_KB_CRC_PLAIN);
+    check_mask(&h, "ec80ffff00000000000000000000", 22, ARQ_KB_CRC_PLAIN);
+    /* an ACCEPT of a session whose CALL offered encryption: its answer is the
+     * callee's */
+    TEST_ASSERT_TRUE(arq_kb_accept(&h, 0x35, "TESTA", "TESTB"));
+    check_mask(&h, "ecffffffffff0000e000ffffffff", 80, ARQ_KB_CRC_PLAIN);
     TEST_ASSERT_TRUE(arq_kb_carousel(&h, ARQ_KB_STATUS));
     check_mask(&h, "c0feffffffffffffffffff1cff00", 92, ARQ_KB_CRC_SEEDED);
     TEST_ASSERT_TRUE(arq_kb_carousel(&h, ARQ_KB_REQ));
@@ -136,6 +140,7 @@ static void test_values_match_the_builders(void)
         random_call(me);
         random_call(peer);
         uint8_t sid = (uint8_t)((rnd() % 63 + 1) << 1);     /* as fsm_disconnected draws it */
+        if (rnd() & 1) sid |= ARQ_CALL_CRYPTO_OFFER;        /* an encryption offer (arq_crypto.h) */
         int bw = bws[rnd() % 3];
         bool tx_mfsk = rnd() & 1;
         uint8_t f[ARQ_CONTROL_FRAME_SIZE + 2];
@@ -146,7 +151,8 @@ static void test_values_match_the_builders(void)
         TEST_ASSERT_EQUAL_INT(ARQ_CONTROL_FRAME_SIZE,
                               arq_protocol_build_accept(f, sizeof(f), sid, peer, me, bw, (int)(rnd() % 7),
                                                         rnd() & 1, (float)((int)(rnd() % 60) - 30),
-                                                        (uint16_t)rnd(), tx_mfsk));
+                                                        (uint16_t)rnd(), tx_mfsk,
+                                                        (sid & ARQ_CALL_CRYPTO_OFFER) && (rnd() & 1)));
         TEST_ASSERT_TRUE(arq_kb_accept(&h, sid, me, peer));
         TEST_ASSERT_TRUE_MESSAGE(matches(&h, f), "an ACCEPT does not carry what the caller pins");
         arq_accept_t acc;
@@ -494,7 +500,7 @@ static void test_floor_layouts(void)
     arq_kb_hyp_t h;
     uint8_t v[ARQ_KB_FLOOR_BYTES], m[ARQ_KB_FLOOR_BYTES];
     struct { int ty; int bits; } want[] = {
-        { ARQ_KB_CALL, 23 + 84 * 8 }, { ARQ_KB_ACCEPT, 81 + 84 * 8 }, { ARQ_KB_DISCONNECT, 56 + 90 * 8 },
+        { ARQ_KB_CALL, 22 + 84 * 8 }, { ARQ_KB_ACCEPT, 81 + 84 * 8 }, { ARQ_KB_DISCONNECT, 56 + 90 * 8 },
         { ARQ_KB_STATUS, 8 + 92 + 83 * 8 }, { ARQ_KB_REQ, 8 + 81 + 83 * 8 }, { ARQ_KB_POLL, 8 + 64 + 83 * 8 },
     };
     for (size_t k = 0; k < sizeof(want) / sizeof(want[0]); k++) {

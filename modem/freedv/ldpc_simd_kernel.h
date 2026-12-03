@@ -33,7 +33,7 @@ static int KNAME(decode)(struct ldpc_simd *s, const struct LDPC *ldpc, uint8_t o
                          int *converged) {
   const int N = s->N, M = s->M;
   const int dec_type = ldpc->dec_type;
-  const int early_stop = ldpc->early_stop;
+  const int early_stop = ldpc->early_stop && ldpc->early_stop_code;
   float *vm = s->vm, *cm = s->cm, *q = s->q, *inp = s->inp, *cbuf = s->cbuf;
   const int *gidx = s->gidx;
   const unsigned fullmask = (W >= 32) ? 0xffffffffu : ((1u << W) - 1u);
@@ -122,7 +122,7 @@ static int KNAME(decode)(struct ldpc_simd *s, const struct LDPC *ldpc, uint8_t o
       result = iter + 1;
       break;
     }
-    if (early_stop && M >= 2048) {
+    if (early_stop) {
       int tmin, tstall;
       float tfrac;
       ldpc_simd_stall_params(&tmin, &tstall, &tfrac);

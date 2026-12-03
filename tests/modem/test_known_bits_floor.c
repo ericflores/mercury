@@ -165,7 +165,7 @@ static int floor_frame(int ty, const world_t *w, uint8_t *f, arq_kb_in_t *in)
     case ARQ_KB_ACCEPT:
         n = arq_protocol_build_accept(c, sizeof(c), w->sid, w->peer, w->me, ARQ_BANDWIDTH_FULL_HZ,
                                       (int)(uni() * 7), uni() < 0.5, (float)(uni() * 40.0 - 30.0),
-                                      (uint16_t)(uni() * 65536.0), false);
+                                      (uint16_t)(uni() * 65536.0), false, false);
         in->state = ARQ_CONN_CALLING;
         break;
     case ARQ_KB_CALL:

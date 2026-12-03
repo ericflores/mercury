@@ -56,11 +56,12 @@ void init_c_v_nodes(struct c_node *c_nodes, int shift, int NumberParityBits,
                     uint16_t *H_cols, int max_col_weight, int dec_type,
                     float *input);
 
-/* The early-stop rule of SumProductStall(); keep in step with it. */
+/* The early-stop rule of SumProductStall(); keep in step with it (the
+ * identity tests in tests/modem/test_ldpc_flat.c compare the two with it on).
+ * It applies only where ldpc->early_stop_code is set: DATAC1's code. */
 #define STALL_MIN_ITERS 15
 #define STALL_ITERS 10
-#define STALL_FRAC 0.80f
-#define STALL_MIN_PARITY 2048
+#define STALL_FRAC 0.70f
 
 struct ldpc_flat {
   int N, M, E;
@@ -594,7 +595,7 @@ int ldpc_flat_decode(struct ldpc_flat *f, struct LDPC *ldpc, uint8_t out_char[],
                           posterior, NULL, NULL, ldpc->max_iter, 1, NULL);
   const int N = f->N, M = f->M, K = N - M;
   const int max_iter = ldpc->max_iter, dec_type = ldpc->dec_type;
-  const int early_stop = ldpc->early_stop;
+  const int early_stop = ldpc->early_stop && ldpc->early_stop_code;
   const int *cstart = f->cstart, *vstart = f->vstart, *vedge = f->vedge;
   float *vmsg = f->vmsg, *cmsg = f->cmsg;
   uint8_t *vsign = f->vsign;
@@ -665,21 +666,13 @@ int ldpc_flat_decode(struct ldpc_flat *f, struct LDPC *ldpc, uint8_t out_char[],
       break;
     }
 
-    if (early_stop && M >= STALL_MIN_PARITY) {
-      static int tune_init, tune_min = STALL_MIN_ITERS, tune_stall = STALL_ITERS;
-      static float tune_frac = STALL_FRAC;
-      if (!tune_init) {
-        tune_init = 1;
-        if (getenv("LDPC_ES_MIN")) tune_min = atoi(getenv("LDPC_ES_MIN"));
-        if (getenv("LDPC_ES_STALL")) tune_stall = atoi(getenv("LDPC_ES_STALL"));
-        if (getenv("LDPC_ES_FRAC")) tune_frac = (float)atof(getenv("LDPC_ES_FRAC"));
-      }
+    if (early_stop) {
       if (ssum > best_ssum) {
         best_ssum = ssum;
         best_iter = iter;
       }
-      if (iter + 1 >= tune_min && iter - best_iter >= tune_stall &&
-          (float)best_ssum < tune_frac * (float)M) {
+      if (iter + 1 >= STALL_MIN_ITERS && iter - best_iter >= STALL_ITERS &&
+          (float)best_ssum < STALL_FRAC * (float)M) {
         result = iter + 1;
         break;
       }

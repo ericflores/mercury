@@ -14,6 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <stdatomic.h>
+#include <stdlib.h>
+
 /* ctx is the struct freedv *. */
 #define FDV(ctx) ((struct freedv *)(ctx))
 
@@ -144,25 +147,27 @@ static int noise_weight_setting(void)
 }
 
 /* Early termination of LDPC decodes that are going nowhere
- * (docs/improvements/23): a frame that fails spends 100 iterations finding
- * that out, and every optional decode attempt pays that again.  With this on
- * a decode whose count of satisfied parity checks has stalled below 80 % is
- * abandoned.  OFF unless asked for: audio:rx_early_stop in the ini
+ * (docs/LDPC-EARLY-STOP-FINDINGS.md): a frame that fails spends the decoder's
+ * whole iteration limit finding that out.  With this on a DATAC1 decode whose
+ * count of satisfied parity checks has stalled below 70 % is abandoned; the
+ * flag reaches every instance, and the decoder ignores it on the other codes.
+ * OFF unless asked for: audio:rx_early_stop in the ini
  * (modem_freedv_set_early_stop(), before the instances are opened) or
- * MERCURY_RX_EARLY_STOP=1, which wins when set (any other value switches it
- * off). */
-static int g_early_stop = 0;
+ * MERCURY_RX_EARLY_STOP, which wins when set ("1" switches it on, any other
+ * value off).  Both are read here, when an instance is opened, never while
+ * decoding. */
+static atomic_int g_early_stop = 0;
 
 void modem_freedv_set_early_stop(int on)
 {
-    g_early_stop = on ? 1 : 0;
+    atomic_store(&g_early_stop, on ? 1 : 0);
 }
 
 static int early_stop_setting(void)
 {
     const char *e = getenv("MERCURY_RX_EARLY_STOP");
     if (!e || !*e)
-        return g_early_stop || modem_freedv_rx_all();
+        return atomic_load(&g_early_stop) || modem_freedv_rx_all();
     return e[0] == '1';
 }
 
@@ -329,6 +334,7 @@ static void *fdv_open(int mode)
     {
         char codename[80] = "H_256_768_22";
         struct freedv_advanced adv = {0, 4, 50, 8000, 750, 250, codename};
+        /* no early-stop setting: the rule applies to DATAC1's code only */
         return freedv_open_advanced(mode, &adv);
     }
     struct freedv *f = freedv_open(mode);

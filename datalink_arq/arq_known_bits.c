@@ -46,10 +46,10 @@ static void connect_byte0(arq_kb_hyp_t *h)
 }
 
 /* A CALL for `called` (one of our callsigns), as a listener hears it:
- * byte 0 as above; byte 1, the CALL flag (0) and the encryption offer
- * (reserved, sent 0: session ids are even, arq_fsm.c); bytes 2-3 the CRC16 of
- * the callsign called.  The session id and the caller's callsign are the
- * caller's.  23 bits. */
+ * byte 0 as above; byte 1's CALL flag (0); bytes 2-3 the CRC16 of the
+ * callsign called.  The session id, with its low bit the encryption offer
+ * (ARQ_CALL_CRYPTO_OFFER, set by a caller that holds our key whatever our
+ * own [crypto] says), and the caller's callsign are the caller's.  22 bits. */
 bool arq_kb_call(arq_kb_hyp_t *h, const char *called)
 {
     memset(h, 0, sizeof(*h));
@@ -57,7 +57,7 @@ bool arq_kb_call(arq_kb_hyp_t *h, const char *called)
     h->type = ARQ_KB_CALL;
     h->crc_class = ARQ_KB_CRC_PLAIN;
     connect_byte0(h);
-    set_byte(h, ARQ_CONNECT_SESSION_IDX, 0, ARQ_CONNECT_ACCEPT_FLAG | 0x01);
+    set_byte(h, ARQ_CONNECT_SESSION_IDX, 0, ARQ_CONNECT_ACCEPT_FLAG);
     set_crc16_le(h, ARQ_CONNECT_PAYLOAD_IDX, arq_protocol_callsign_crc16(called));
     return true;
 }
@@ -65,10 +65,12 @@ bool arq_kb_call(arq_kb_hyp_t *h, const char *called)
 /* The ACCEPT of the session we are calling: byte 0 as above; byte 1, the
  * ACCEPT flag and our session id; bytes 2-3 the CRC16 of our callsign (the
  * one our CALL carried); 4-5 that of the station we called -- the caller
- * takes an ACCEPT only with all three (fsm_calling); byte 8's top four bits
+ * takes an ACCEPT only with all three (fsm_calling); byte 8's top three bits
  * and bytes 10-13 zero (arq_protocol_parse_accept drops the frame
- * otherwise, the encryption answer is reserved and sent 0).  The nonce, the
- * start rung, the deaf bit and the SNR byte are the callee's.  81 bits. */
+ * otherwise).  Byte 8's encryption answer (ARQ_ACCEPT_CRYPTO_BIT) is zero
+ * unless our session id offered encryption (ARQ_CALL_CRYPTO_OFFER); then it
+ * is the callee's.  The nonce, the start rung, the deaf bit and the SNR byte
+ * are the callee's.  81 bits, 80 when we offered encryption. */
 bool arq_kb_accept(arq_kb_hyp_t *h, uint8_t session_id, const char *caller, const char *called)
 {
     memset(h, 0, sizeof(*h));
@@ -81,7 +83,8 @@ bool arq_kb_accept(arq_kb_hyp_t *h, uint8_t session_id, const char *caller, cons
     set_crc16_le(h, ARQ_CONNECT_PAYLOAD_IDX, arq_protocol_callsign_crc16(caller));
     set_crc16_le(h, ARQ_ACCEPT_CALLED_CRC_IDX, arq_protocol_callsign_crc16(called));
     set_byte(h, ARQ_ACCEPT_LEVEL_IDX, 0,
-             (uint8_t)~(ARQ_ACCEPT_LEVEL_MASK | ARQ_ACCEPT_CTL_DEAF_BIT));
+             (uint8_t)~(ARQ_ACCEPT_LEVEL_MASK | ARQ_ACCEPT_CTL_DEAF_BIT |
+                        ((session_id & ARQ_CALL_CRYPTO_OFFER) ? ARQ_ACCEPT_CRYPTO_BIT : 0)));
     for (int i = ARQ_ACCEPT_SNR_IDX + 1; i < ARQ_CONTROL_FRAME_SIZE; i++) set_byte(h, i, 0, 0xFF);
     return true;
 }

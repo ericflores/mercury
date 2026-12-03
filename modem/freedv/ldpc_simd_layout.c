@@ -32,18 +32,11 @@ static void al_free(void *p) { free(p); }
 static size_t up(size_t n) { return (n + ALIGN - 1) & ~(size_t)(ALIGN - 1); }
 
 void ldpc_simd_stall_params(int *min_iters, int *stall_iters, float *frac) {
-  /* STALL_MIN_ITERS 15, STALL_ITERS 10, STALL_FRAC 0.80 of mpdecode_core.c */
-  static int init, tmin = 15, tstall = 10;
-  static float tfrac = 0.80f;
-  if (!init) {
-    init = 1;
-    if (getenv("LDPC_ES_MIN")) tmin = atoi(getenv("LDPC_ES_MIN"));
-    if (getenv("LDPC_ES_STALL")) tstall = atoi(getenv("LDPC_ES_STALL"));
-    if (getenv("LDPC_ES_FRAC")) tfrac = (float)atof(getenv("LDPC_ES_FRAC"));
-  }
-  *min_iters = tmin;
-  *stall_iters = tstall;
-  *frac = tfrac;
+  /* STALL_MIN_ITERS, STALL_ITERS and STALL_FRAC of mpdecode_core.c; keep in
+   * step with it (test_ldpc_flat compares the kernels with it on). */
+  *min_iters = 15;
+  *stall_iters = 10;
+  *frac = 0.70f;
 }
 
 void ldpc_simd_destroy(struct ldpc_simd *s) {

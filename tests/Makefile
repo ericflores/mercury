@@ -424,8 +424,10 @@ test_noise_weight: modem/test_noise_weight.c $(UNITY_SRC) $(FREEDV_LIB)
 test_chanstats: modem/test_chanstats.c ../modem/chan_classify.c $(UNITY_SRC) $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ modem/test_chanstats.c ../modem/chan_classify.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
 
-test_rx_notch: modem/test_rx_notch.c ../modem/rx_notch.c $(UNITY_SRC) $(FREEDV_LIB)
-	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ modem/test_rx_notch.c ../modem/rx_notch.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+# The automatic carrier notch (modem/rx_notch.c).
+test_rx_notch: modem/test_rx_notch.c ../modem/rx_notch.c ../modem/rx_notch.h $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a,$^) $(LDFLAGS) -lm
+
 
 test_ldpc_early_stop: modem/test_ldpc_early_stop.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c \
                       $(UNITY_SRC) $(FREEDV_LIB)

@@ -115,6 +115,18 @@ Clean under ASan/UBSan, which found one real bug on the way (the table
 index of the lanes at 10 and over was not clamped: an out-of-bounds read
 whose result was masked; fixed, the test now covers it).
 
+**Not bit-identical on i386 with x87 floating point** (2026-12-03, found by
+CI's Debian i386 job). There `FLT_EVAL_METHOD` is 2: intermediates keep 80
+bits until the compiler spills them, so the stock decoder's own results
+depend on register allocation, and the SSE2 kernels (and `ldpc_bp_resume`)
+drift from it by an ulp, then chaotically on inputs that never converge.
+Measured with `gcc -m32` over the 4683 comparisons of `test_ldpc_flat`:
+every decode that converged decided the same bits with the same parity
+count, one converged an iteration apart (DATAC17, 29 vs 30); every
+difference in decisions or parity counts was on pure noise, a frame that
+fails either way. The identity tests ask exactly that under x87
+(`tests/modem/fp_exact.h`) and stay bit-exact on x86-64, aarch64 and armhf.
+
 ## What was not run
 
 - **NEON on ARM hardware.** There is none here. The file compiles for

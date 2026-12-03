@@ -1125,8 +1125,10 @@ The owner's decisions of 2026-12-03, after 9.6:
   frequency. This also tells every gateway on A which one was chosen.
 - **Two modes, one at a time at a station.** *Legacy mode* is today's:
   the host software tunes the radio and the modem looks like the
-  commercial one. It is named to sound old, kept for the transition, and
-  gets no new features. *Mercury mode* is the access protocol: the modem
+  commercial one. It is named to sound old. It keeps receiving every
+  improvement that does not need the modem to change frequency (the
+  knock, the link contract, turn economy, the receiver work): good, and a
+  bottleneck. *Mercury mode* is the access protocol: the modem
   tunes the radio and works over a calling frequency and working
   frequencies. A gateway in Mercury mode does not answer a plain CALL on
   the calling frequency; it tells its operator who called (item B3).

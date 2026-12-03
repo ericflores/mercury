@@ -19,8 +19,11 @@ required.
 
 Two modes, one at a time at a station. **Legacy mode** is today's: the
 host software tunes the radio, the modem looks like the commercial one.
-The name is meant to sound old: it is kept for the transition and gets no
-new features. **Mercury mode** is this protocol. Both stations identify
+The name is meant to sound old. It keeps receiving every improvement
+that does not need the modem to change frequency (the knock of 36, the
+link contract, turn economy, the receiver work): it is to be good, and a
+bottleneck, since one frequency serves one session and callers find a
+gateway by guessing. **Mercury mode** is this protocol. Both stations identify
 on the calling frequency before they move.
 
 The one-frequency scheme of the audit's section 9.2 is not built as a

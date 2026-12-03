@@ -8,8 +8,10 @@
 #  1. clones the fork's development branch, builds the modem library and the
 #     tools;
 #  2. the identity tests: test_ldpc_flat (every SIMD kernel against the stock
-#     decoder), test_ldpc_flat_bp (the decoder in instalments), test_decode_chain;
+#     decoder), test_ldpc_flat_bp (the decoder in instalments), test_ldpc_osd_simd
+#     (every OSD path against the scalar one), test_decode_chain;
 #  3. ldpc_speed stock,flat,simd: what the start-up timing selection picks here;
+#     osd_speed: the OSD stage, scalar against NEON / AVX2 / AVX-512;
 #  4. utils/kb_bench chain on the six DATAC16 control frame types at the cliff
 #     points of docs/OSD-CHAIN-FINDINGS.md, N bursts a row, JOBS rows at a
 #     time.  Each row prints frames delivered and the CPU per failed packet:
@@ -31,16 +33,18 @@ BRANCH=claude/mercury-adaptive-modem-o5hsi7
   git -C "$DIR" log --oneline -1
   cd "$DIR" || exit 1
   NJ=$(nproc)
-  if ! make -C modem/freedv libfreedvdata.a -j"$NJ" >/dev/null || ! make -C utils kb_bench ldpc_speed -j"$NJ" >/dev/null \
-     || ! make -C tests test_ldpc_flat test_ldpc_flat_bp test_decode_chain -j"$NJ" >/dev/null; then
+  if ! make -C modem/freedv libfreedvdata.a -j"$NJ" >/dev/null || ! make -C utils kb_bench ldpc_speed osd_speed -j"$NJ" >/dev/null \
+     || ! make -C tests test_ldpc_flat test_ldpc_flat_bp test_ldpc_osd_simd test_decode_chain -j"$NJ" >/dev/null; then
     echo "BUILD FAILED"; echo "ALL DONE $(date -u)"; exit 1
   fi
-  for t in test_ldpc_flat test_ldpc_flat_bp test_decode_chain; do
+  for t in test_ldpc_flat test_ldpc_flat_bp test_ldpc_osd_simd test_decode_chain; do
     (cd tests && ./$t > /tmp/$t.$$ 2>&1); rc=$?
     echo "--- $t exit $rc: $(tail -2 /tmp/$t.$$ | tr '\n' ' ')"; rm -f /tmp/$t.$$
   done
   echo "--- ldpc_speed: stock, scalar flat, and the kernel the start-up timing picks (simd)"
   (cd utils && ./ldpc_speed 2.5 1 stock,flat,simd)
+  echo "--- osd_speed: the OSD stage, scalar against the SIMD path this CPU has"
+  for c in H_256_768_22 H_256_512_4 H_128_256_5; do utils/osd_speed $c 200; done
   echo "--- kb_bench chain, N=$N bursts a row"
   T0=$(date +%s)
   for p in $POINTS; do

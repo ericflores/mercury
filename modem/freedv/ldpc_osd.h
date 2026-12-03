@@ -24,4 +24,10 @@ int ldpc_osd_decode(ldpc_osd_t *o,
                     int order, int max_out,
                     unsigned char *out, float *metric_out);
 
+/* The SIMD path the decoder uses ("scalar", "avx2", "avx512" or "neon").
+ * force != NULL selects one ("scalar" always works; a path the CPU lacks
+ * falls back to the best it has) for tests and benches; NULL only reports.
+ * Not thread-safe while forcing. */
+const char *ldpc_osd_simd(const char *force);
+
 #endif

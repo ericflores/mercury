@@ -734,9 +734,9 @@ that name the gateway and a working frequency close by.
 | item | kind | basis |
 |---|---|---|
 | F1. The model with several gateways and a calling frequency: the pool's gain, the back-off, the collecting time | measurement | owed; the one-gateway model is section 9.3 |
-| F2. The knock with an 8-symbol identifier, and how well a gateway reads it | both ends | upstream's measurement of the geometry for a known identifier; reading an unknown one not measured |
-| F3. The grant (gateway callsign, identifier as read, offset), recognition by 6 of 8, the move, the return | both ends; the modem tunes the radio | section 9.6; proposal 24 for the move |
-| F4. Order of service: priority by its own pattern, then the identifier known longest | gateway | model: priority median 225 s against 705 s; weak and strong stations wait alike |
+| F2. The knock with a short random number (10 bits), and how well a gateway reads it | both ends | arithmetic for the length; reading a symbol at the floor not measured |
+| F3. The grant (gateway callsign, the number, offset, who else waits), the move, the return | both ends; the modem tunes the radio | section 9.6; proposal 24 for the move |
+| F4. Order of service: priority by its own pattern, then the number known longest | gateway | model: priority median 225 s against 705 s; weak and strong stations wait alike |
 | F5. Mercury's own host commands for this mode; an open-source client and gateway host | host software | the legacy interface has no notion of a move |
 | F6. A message that fits one frame sent in place of the CALL | both ends, and software at the gateway | model: 32 against 19 an hour with half the messages short; 50 against 17 at twice the load |
 | F7. Bulletins by the broadcast carousel on a working frequency | both ends | nothing to acknowledge |
@@ -1070,17 +1070,23 @@ What it gives beyond 9.2:
 
 The points the owner fixed, and how the design meets them:
 
-- **The knock identifies the client.** The pattern is followed by 8
-  symbols hashed from the callsign: 0.96 s. Upstream measured that
-  geometry for a receiver that knows what to expect (150 of 150 at
-  −10 dB, none accepted by another station; `docs/MFSK-PORT.md`), and
-  found the 4-symbol form in the code today unusable. A gateway does not
-  know the identifier beforehand and has to read it, which is not
-  measured; so the grant returns the symbols as read and the client,
-  which knows its own, accepts 6 of 8. A misreading costs nothing.
-- **The grant identifies the gateway**, by its callsign in full, in a
-  coded frame. The client then calls that gateway by name on the working
-  frequency, so both callsigns are on the air before any traffic.
+- **The knock tells clients apart with a short number**, drawn at random
+  for the request: 2 symbols (10 bits) after the pattern, each sent
+  twice, 0.8 s in all. The owner proposed 4 or 5 bits; one symbol is 5
+  bits, and with 8 clients waiting two share a number in 20 % of grants
+  (38 % with 16), against 0.7 % and 1.5 % with 10 bits, for 40 ms more. A
+  shared or misread number costs a round, not a session. How well a
+  gateway reads a symbol at the floor is not measured; that measurement
+  fixes the length.
+- **The grant names the gateway**, by its callsign in full, in a coded
+  frame, with the client's number and the offset. Short numbers leave
+  room to list the others it has heard, which tells them to wait. The
+  client calls that gateway by name on the working frequency; both
+  callsigns are on the air there before any traffic.
+- **Identification.** The client identifies on the working frequency and
+  not on A. Whether the rules accept a knock on A identified elsewhere is
+  for the owner to check (section 12); if not, the client's CALL goes on
+  A before the move, at 2 to 4 s of A per client.
 - **Working frequencies are close to A**: the grant carries an offset of
   at most ±16 kHz, so that antenna tuning and propagation are the same.
 - **Two gateways that answer the same knock.** Each waits before it
@@ -1100,10 +1106,9 @@ The points the owner fixed, and how the design meets them:
 What remains hard, plainly:
 
 - When every gateway is in a session nobody is on A. Clients back off and
-  knock again; a returning gateway listens a moment, then serves priority
-  first and the identifier it has known longest. Whether a grant should
-  also tell the others to stop knocking until it returns is for the model
-  to decide.
+  knock again, except those a grant listed as waiting; a returning
+  gateway listens a moment, then serves priority first and the number it
+  has known longest.
 - A caller of today finds such a gateway only on A and its session then
   occupies A. Proposal 40 answers it there by default during a
   transition; the owner and the operators decide.
@@ -1170,10 +1175,12 @@ is the licensee and should read the text. Other countries differ.
   broadcasting is not. Bulletins by the fountain carousel must stay
   bulletins to amateurs.
 - §97.119: identification. A knock carries no callsign. It is followed by
-  a CALL that does, or by nothing; whether a knock that nobody answers
-  needs an identification after it should be checked. The cheap answer is
-  that a station that gives up knocking sends one station frame with its
-  callsign.
+  a CALL that does, or by nothing. In the access protocol (section 9.6)
+  the knock is on the calling frequency and the CALL on a working
+  frequency; the rule as remembered says "on its transmitting channel",
+  which may not cover that. To be read by the owner. The design has a
+  fallback (the CALL on the calling frequency before the move), and a
+  station that gives up knocking sends one frame with its callsign.
 - §97.101(c): priority to emergency communications is already the rule for
   every operator. The priority knock makes it something a gateway can act
   on; it does not create a right.

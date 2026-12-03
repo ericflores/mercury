@@ -32,19 +32,17 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
 - The 0.64 s pattern is detected 99 % of the time at −12 dB through the
   streaming window; 3 false detections in 24 h of white noise
   (`docs/connection-audit-results/knock/`).
-- A pattern with an identifier after it exists: the hail pattern and a
-  4-symbol suffix (`mfsk_set_hail_target`, `modem/mfsk/mfsk.h`); no live
-  path sends it. Upstream measured it (`docs/MFSK-PORT.md`, "Directed
-  patterns"): with 4 symbols and today's threshold the wrong station
-  accepts it 73 to 100 % of the time; **8 symbols at a threshold of 20 of
-  24 is the geometry that works**: 0.96 s on the air, 150 of 150 detected
-  at −10 dB at a random offset, none accepted by another station, no false
-  alarm, and 98 % at −10 dB where a DATAC16 ACCEPT gets 72 %.
-- That measurement is of a receiver that knows which identifier to expect.
-  A gateway does not know a client's identifier in advance: it has to
-  read the 8 symbols. How often it reads them right at the floor is **not
-  measured**. The design below does not need it to: the client, which
-  knows its own identifier, recognises it in the answer.
+- A pattern with symbols after it exists: the hail pattern, 16 symbols and
+  a 4-symbol suffix, 0.8 s (`mfsk_set_hail_target`, `modem/mfsk/mfsk.h`);
+  no live path sends it. Upstream measured it as an address
+  (`docs/MFSK-PORT.md`, "Directed patterns"): a detector that scores all
+  20 symbols against one threshold cannot tell one suffix from another
+  with 4 symbols; it needs 8. That finding is about recognising an
+  expected suffix by correlation. Here the suffix is a short number that
+  the gateway reads, symbol by symbol, after the 16-symbol pattern has
+  been detected on its own. How often a symbol is read right at the
+  floor is **not measured** (step 2).
+- One symbol of the 32-tone alphabet is 5 bits and 40 ms.
 - The modem already talks to the radio through Hamlib for keying and reads
   its frequency (`radio_io/`: `rig_set_ptt`, `rig_get_freq`). It does not
   set a frequency today. The host interface is the commercial modem's and
@@ -75,28 +73,37 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
 
 ### The exchange
 
-1. **Knock.** The client sends the pattern followed by 8 symbols of
-   identifier: 0.96 s. The identifier is 40 bits hashed from its callsign,
-   so that it is the same on every knock and a gateway can tell a repeat
-   from a new station. Priority traffic uses a second base pattern, so
-   that priority is decided by detection and not by reading bits. The
-   client repeats with a random gap, growing to a bound, and listens in
-   between.
-2. **Grant.** A gateway that hears a knock reads the 8 symbols as best it
-   can and answers on A with one coded control frame: its own callsign in
-   full, the 8 symbols as it read them, and the offset. Before it answers
-   it waits a time that is shorter the better it heard the knock, and
-   keeps quiet if it decodes another gateway's grant for the same
-   identifier meanwhile: the best-placed gateway answers first.
-3. **Recognition.** The client takes a grant when at least 6 of the 8
-   symbols are its own (chance for another station's identifier: about 3
-   in 10^8). A gateway's misreading of up to two symbols costs nothing.
-   Of two grants it takes the first it decodes; two that arrive together
-   are told apart by strength or lost, and then it knocks again.
+1. **Knock.** The client sends the pattern followed by a short
+   identifier, drawn at random for this request: 2 symbols (10 bits),
+   each sent twice, which is the existing 20-symbol shape, 0.8 s. It says
+   "somebody, call me this", nothing more; the callsign comes later.
+   The owner proposed 4 or 5 bits. One symbol is 5 bits; with 8 clients
+   waiting, the client being answered shares its number with another in
+   20 % of grants, with 16 waiting in 38 %; with 10 bits, 0.7 % and
+   1.5 %. The second symbol costs 40 ms. A shared number is not a
+   failure (step 4 sorts it out), only a wasted trip. Priority traffic
+   uses a second base pattern, so that priority is decided by detection.
+   The client repeats with a random gap, growing to a bound, and listens
+   in between.
+2. **Grant.** A gateway that hears a knock answers on A with one coded
+   control frame: its callsign in full, the number it read, and the
+   offset. The gateway transmits on A all day and identifies itself
+   there in every grant; the client then knows whom to call. Because the
+   numbers are short, the same frame can also list the other numbers the
+   gateway has heard and not yet served, which tells those clients to
+   stop knocking and wait. Before it answers, a gateway waits a time that
+   is shorter the better it heard the knock, and keeps quiet if it
+   decodes another gateway's grant for the same number meanwhile.
+3. **Recognition.** The client takes a grant that carries its number. A
+   number the gateway misread is a grant nobody takes: the gateway
+   returns to A after one call slot and the client knocks again. Of two
+   grants the client takes the first it decodes.
 4. **Move and connect.** Both tune to A plus the offset. The client sends
    a CALL to the gateway named in the grant; the ACCEPT follows; from
-   there it is today's session, with full callsigns on the air at the
-   start. A gateway that gets no CALL within one call slot and its guard
+   there it is today's session, with both callsigns on the air at its
+   start: the client identifies itself on the working frequency, as the
+   owner proposed. Two clients that drew the same number both call; the
+   ACCEPT names one; the other returns to A. A gateway that gets no CALL within one call slot and its guard
    returns to A. This is also what settles two gateways that both
    granted: only one is called.
 5. **Return.** At the end the gateway returns to A.
@@ -104,13 +111,25 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
 ### Order of service
 
 - A gateway back on A listens for a short collecting time before it
-  grants, and remembers the identifiers it heard and did not serve on
-  earlier visits. It grants priority first, then the identifier it has
-  known longest. A weak station is served in its turn, not when it
+  grants, and remembers the numbers it heard and did not serve on
+  earlier visits (a client keeps its number until it is served). It
+  grants priority first, then the number it has known longest. A weak station is served in its turn, not when it
   happens to be the strongest.
 - When every gateway is away nobody answers; the client's back-off is all
-  there is. Whether the grant should also name who is next, so that the
-  others stop knocking until the gateway returns, is decided by the model.
+  there is, except for the clients a grant listed as waiting.
+
+### Identification on the calling frequency: to be checked by the owner
+
+The client's knocks on A carry no callsign; it identifies on the working
+frequency. The United States rule, as remembered and not checked here
+(47 CFR 97.119(a)), asks for the callsign "on its transmitting channel"
+at the end of a communication. If that is read against a knock on A that
+is identified only on the working frequency, the fallback is ready and
+changes one step: the client sends its CALL on A, right after the grant,
+and both then move (the ACCEPT comes on the working frequency). It costs
+A about 2 to 4 s per client served, and it settles on A which gateway was
+chosen. A client that gives up without a grant sends one frame with its
+callsign in either case.
 
 ### Who tunes the radio
 
@@ -143,8 +162,9 @@ carousel on a working frequency, announced in grants.
 1. The model with several gateways, a calling frequency, the back-off and
    the collecting time: what the pool gains over one queue per gateway,
    and the values of the three times.
-2. `utils/pattern_probe`: reading 8 unknown identifier symbols against
-   SNR (symbols right of 8), and two knocks at once at a level difference.
+2. `utils/pattern_probe`: a symbol after the pattern read right, against
+   SNR, sent once and sent twice; two knocks at once at a level
+   difference. This fixes the identifier's length and repetition.
 3. Knock with identifier and its reader (with 36).
 4. Grant frame; recognition; `radio_io` set-frequency; the move, in the
    protocol simulator with a frequency per station and a hearing matrix,
@@ -162,8 +182,9 @@ carousel on a working frequency, announced in grants.
   within the bound.
 - Two clients knock together: one served, the other served next, no
   session damaged.
-- A grant with two misread symbols is taken; a grant for another
-  identifier never is (property test over random identifiers).
+- A grant for another number is never taken; a misread number costs one
+  round and no session. Two clients with the same number: one session,
+  the other back on A.
 - A client that never arrives: the gateway is back on A within the bound.
 - A caller of today on A: today's session.
 

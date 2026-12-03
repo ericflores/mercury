@@ -1,0 +1,14 @@
+chan type SNR3k | stock | kb+loop (switch off) | + hyps through loop (on) | gain | wrong on
+awgn      ACCEPT      -12.50 |   99 |  133 |  137 |  +4 | 0 (stock runs identical: True)
+awgn      CALL        -12.50 |   94 |  141 |  143 |  +2 | 0 (stock runs identical: True)
+awgn      DISCONNECT  -12.50 |   96 |  139 |  142 |  +3 | 0 (stock runs identical: True)
+awgn      POLL        -12.50 |   89 |  142 |  145 |  +3 | 0 (stock runs identical: True)
+awgn      REQ         -12.50 |   92 |  144 |  145 |  +1 | 0 (stock runs identical: True)
+awgn      STATUS      -12.50 |   86 |  143 |  145 |  +2 | 0 (stock runs identical: True)
+ccir-poor ACCEPT      -10.91 |   61 |  208 |  215 |  +7 | 0 (stock runs identical: True)
+ccir-poor CALL        -10.89 |   70 |  230 |  239 |  +9 | 0 (stock runs identical: True)
+ccir-poor DISCONNECT  -10.89 |   72 |  240 |  243 |  +3 | 0 (stock runs identical: True)
+ccir-poor POLL        -10.90 |   67 |  223 |  232 |  +9 | 0 (stock runs identical: True)
+ccir-poor REQ         -10.89 |   69 |  226 |  233 |  +7 | 0 (stock runs identical: True)
+ccir-poor STATUS      -10.90 |   58 |  224 |  233 |  +9 | 0 (stock runs identical: True)
+total [2193, 2252, 0]

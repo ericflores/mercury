@@ -1,0 +1,1 @@
+chan ccir-poor x -20.00 seed 201 trials 3300 meanSNR3k -9.20 | acq(full sync) 2763  no-LDPC 1220  garbage 187  LDPC-attempted 1893  BP-ok 1572 (83.0% of attempted, 47.6% of trials)  BP-fail 321  stock-delivered 1572  bp/stock-mismatch 0  extra captures 0 (raw BER <= 35%: 0)  captures/trial: 0:1220 1:2080

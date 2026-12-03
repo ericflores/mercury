@@ -44,6 +44,7 @@
 #include "freedv_api.h"
 #include "modem_mfsk.h"            /* MERCURY_MODE_MFSK */
 #include "modem_psk.h"             /* MERCURY_MODE_PSK3 */
+_Static_assert(ARQ_CONTROL_MODE_FAST == MERCURY_MODE_PSKC, "the short control frame is one mode");
 
 #include <math.h>
 #include <stdarg.h>
@@ -377,7 +378,7 @@ static uint64_t level_air(const car_t *c, int lv) { return mode_air(lmode(c, lv)
  * peer still on DATAC15 missed the MFSK (sim, cliff:-5 bidir).  Nor on the
  * start rung: level 0 begins at -2 dB, where the control mode still works and
  * a 13.5 s MFSK control frame is pure cost. */
-#define CTL_FLOOR_MARK   0x07
+#define CTL_FLOOR_MARK   CAR_CTL_FLOOR_MARK
 /* Silence is evidence too.  When the channel falls below the control mode
  * nothing decodes, so no reading says so: both ends kept the SNR they had,
  * and the caller re-sent its DATAC16 handover every 11 s for 40 minutes
@@ -433,6 +434,18 @@ static bool ctl_on_floor(const car_t *c)
     return !(db >= CTL_DEAF_OFF_DB);
 }
 static bool peer_ctl_on_floor(const car_t *c) { return c->io.pattern && c->ctl_deaf; }
+/* The mode of my control frames off the floor: the short control frame to a
+ * peer that hears me well, the control mode otherwise.  As ctl_on_floor, by
+ * how the peer says it hears me, moved by how I hear it since; a reading not
+ * yet moved counts as it was said.  The peer decodes both on its control
+ * plane, so nothing tells it which comes. */
+#define CTL_FAST_MARGIN_DB 3.0f      /* car_unsensed_round_ms */
+static int ctl_mode(const car_t *c)
+{
+    float db = peer_hears_me_db(c);
+    if (isnan(db) && c->peer_snr_ms) db = c->peer_snr_db;
+    return db >= ARQ_SNR_MIN_CTL_FAST_DB ? ARQ_CONTROL_MODE_FAST : ARQ_CONTROL_MODE;
+}
 /* The session's piece size (car_t.piece): CAR_PIECE, or CAR_PIECE_FLOOR
  * for a session that starts on the floor (car_start_sender / _receiver).
  * Arrays keep CAR_PIECE-byte rows; a piece uses the first piece_of(c). */
@@ -542,6 +555,52 @@ static void encode_ctl(const msg_t *m, uint8_t *b)
                       (m->backlog & 3));
 }
 
+/* Known bits (car_ctl_known): the frame a type fixes, encoded by encode_ctl
+ * itself from a message whose state-dependent fields are zero, and the
+ * fields that zero is certain for.  Keep the masks in step with the senders
+ * (send_status, send_req, fill_poll): tests/sim/test_carousel_sim.c checks
+ * every control frame of its sessions against them. */
+bool car_ctl_known(int kind, uint8_t value[CAR_POLL_BYTES], uint8_t mask[CAR_POLL_BYTES])
+{
+    msg_t m;
+    memset(&m, 0, sizeof(m));
+    memset(mask, 0, CAR_POLL_BYTES);
+    switch (kind) {
+    case CAR_KNOWN_STATUS:
+        m.type = M_STATUS;
+        mask[0] = 0xC0;                 /* the type */
+        mask[1] = 0xFE;                 /* rung and frames: zero */
+        mask[2] = 0xFF;                 /* loss and base: zero */
+        memset(mask + 3, 0xFF, 8);      /* the needs and the gap: zero */
+        mask[11] = 0x1C;                /* handover rung: zero */
+        mask[12] = 0xFF;                /* handover frames and id: zero */
+        break;
+    case CAR_KNOWN_REQ:
+        m.type = M_REQ;
+        mask[0] = 0xC0;
+        mask[2] = 0xFF;
+        memset(mask + 3, 0xFF, 8);
+        mask[11] = 0x1C;
+        mask[12] = 0xF0;                /* handover frames: zero (its id is M's round) */
+        break;
+    case CAR_KNOWN_POLL_UNSEEN:
+        m.type = M_POLL;
+        for (int o = 0; o < CAR_WIN; o++) m.need[o] = FB_UNSEEN;
+        m.gap = -1;
+        memset(mask + 3, 0xFF, 8);      /* 8 x 127 and 255 */
+        break;
+    default:
+        memset(value, 0, CAR_POLL_BYTES);
+        return false;
+    }
+    m.snr_db = snr_of_code(0);
+    encode_ctl(&m, value);
+    for (int i = 0; i < CAR_POLL_BYTES; i++) value[i] &= mask[i];
+    return true;
+}
+
+bool car_opened_block(const car_t *c) { return c && c->opened_any; }
+
 /* A control frame: on the control mode, or on MFSK behind CTL_FLOOR_MARK to a
  * control-deaf peer (see ctl_on_floor). */
 static void put_ctl(const car_t *c, car_frame_t *f, const msg_t *m)
@@ -557,7 +616,7 @@ static void put_ctl(const car_t *c, car_frame_t *f, const msg_t *m)
         f->mode = lmode(c, 0); f->len = room;
     } else {
         encode_ctl(m, f->bytes);
-        f->mode = ARQ_CONTROL_MODE; f->len = CAR_POLL_BYTES;
+        f->mode = ctl_mode(c); f->len = CAR_POLL_BYTES;
     }
 }
 
@@ -849,6 +908,7 @@ static void open_block(car_t *c, int max_k)
     if (!len) return;
     car_sblock_t *s = &c->sb[c->nsb++];
     s->id = c->next_blk_id++;
+    c->opened_any = true;
     s->app_len = (int)len;
     s->len = (int)len + BLOCK_CHECK;
     s->K = (s->len + P - 1) / P;
@@ -1328,7 +1388,7 @@ static int behind_ctl_n(const car_t *c, int lv, int n)
 {
     if (!capped(c) || n <= 0) return n;
     int64_t room = (int64_t)c->io.max_keydown_ms - (int64_t)kd_frame_extra(c) -
-                   (int64_t)(ctl_on_floor(c) ? level_air(c, 0) : mode_air(ARQ_CONTROL_MODE)) - CHAIN_GAP_MS;
+                   (int64_t)(ctl_on_floor(c) ? level_air(c, 0) : mode_air(ctl_mode(c))) - CHAIN_GAP_MS;
     while (n > 0 && (int64_t)round_air(c, lv, n) > room) n--;
     return n;
 }
@@ -1898,6 +1958,15 @@ static uint64_t mslot_hi(const car_t *c, const car_mlog_t *l, int i) { return ms
 
 static void m_log_add(car_t *c, uint64_t e)
 {
+    /* My keydown before this one ended at prev_e: data of S's heard since is
+     * a round this keydown answers (m_watch).  Both are times on my clock,
+     * the io's now: prev_e when that keydown's TX ended (car_on_tx_done),
+     * peer_data_ms when a frame of S's was decoded (m_on_data), which is
+     * after it left the air by the decode latency -- so later, never sooner,
+     * than its true time.  A frame decoded after prev_e was on the air after
+     * my keydown, as a half-duplex link has it: S keys only once mine is over. */
+    uint64_t prev_e = c->nmlog ? c->mlog[c->nmlog - 1].e : 0;
+    bool after_round = c->peer_data_ms && c->peer_data_ms > prev_e;
     int keep = 0;
     for (int j = 0; j < c->nmlog; j++)
         if (mslot_hi(c, &c->mlog[j], c->mlog[j].k) + TURN_G_MS > e) c->mlog[keep++] = c->mlog[j];
@@ -1909,7 +1978,8 @@ static void m_log_add(car_t *c, uint64_t e)
     car_mlog_t *l = &c->mlog[c->nmlog++];
     *l = c->m_kd;
     l->e = e; l->done = 0; l->tg = TG_MS;
-    l->pat = c->m_kind == KD_PATTERN_ACK || c->m_kind == KD_PATTERN_BREAK;
+    l->flags = (c->m_kind == KD_PATTERN_ACK || c->m_kind == KD_PATTERN_BREAK ? CAR_LOG_PAT : 0) |
+               (after_round ? CAR_LOG_AFTER_ROUND : 0);
 }
 
 /* The earliest time from s at which M may key for len ms: clear, with a guard
@@ -1933,7 +2003,15 @@ static uint64_t m_free_from(const car_t *c, uint64_t s, uint64_t len)
  * "a pattern"), and the slot.  And S re-anchors on every keydown of mine it
  * decodes, so once it answers one, it has abandoned the slots of every
  * keydown before it: those close too.  Unidentified (two candidates, or
- * none), only a slot that te can fall in alone is closed. */
+ * none), only a slot that te can fall in alone is closed.
+ * A keydown whose slots m_watch freed on silence alone (CAR_LOG_WATCHED) is
+ * still found by a frame that names it: S did answer it, I missed that, and
+ * it is continuing.  The slots up to this one are over, the ones after it
+ * open again -- S keys them while it hears nothing of mine.  Left freed, my
+ * next keydown went over the next one (on air, VE4KLM <- K7EK, 2026-11-28
+ * 23:16:27Z: VE4KLM decoded K7EK's slot-1 round of a poll whose slots it
+ * had freed, answered with a round K7EK missed, and keyed its "no answer"
+ * repeat 0.7 s before K7EK's slot 2; both were lost). */
 static void m_close_from(car_t *c, int j, int i)
 {
     c->mlog[j].done |= (uint8_t)(1u << i);
@@ -1946,11 +2024,23 @@ static void m_close_slot(car_t *c, uint64_t te, int mk, bool pat, int slot)
     if (slot >= 0) {
         for (int j = 0; j < c->nmlog; j++) {
             const car_mlog_t *l = &c->mlog[j];
-            if (slot > l->k || (l->done & (1u << slot))) continue;
-            if (pat ? !l->pat : (l->pat || l->mk != mk)) continue;
+            if (slot > l->k || ((l->done & (1u << slot)) && !(l->flags & CAR_LOG_WATCHED))) continue;
+            bool lpat = l->flags & CAR_LOG_PAT;
+            if (pat ? !lpat : (lpat || l->mk != mk)) continue;
             if (mslot_lo(c, l, slot) <= te && te <= mslot_hi(c, l, slot) + ds) { hits++; hj = j; }
         }
-        if (hits == 1) { m_close_from(c, hj, slot); return; }
+        if (hits == 1) {
+            car_mlog_t *l = &c->mlog[hj];
+            if (l->flags & CAR_LOG_WATCHED) {
+                l->flags = (uint8_t)((l->flags & ~CAR_LOG_WATCHED) | CAR_LOG_KEPT);
+                l->done = (uint8_t)((1u << slot) - 1);
+                if (slot < l->k)
+                    car_trace(c, "rx: the peer's round in slot %d of a keydown whose slots I had freed -- "
+                              "its %d after it are kept", slot, l->k - slot);
+            }
+            m_close_from(c, hj, slot);
+            return;
+        }
     }
     int hi_ = -1;
     hits = 0;
@@ -1976,7 +2066,7 @@ static void m_close_spent(car_t *c, uint64_t te, int mk)
     int hj = -1, hits = 0;
     for (int j = 0; j < c->nmlog; j++) {
         const car_mlog_t *l = &c->mlog[j];
-        if (l->pat || l->mk != mk) continue;
+        if ((l->flags & CAR_LOG_PAT) || l->mk != mk) continue;
         if (mslot_lo(c, l, 0) <= te && te <= mslot_hi(c, l, 0) + ds) { hits++; hj = j; }
     }
     if (hits != 1 || c->mlog[hj].done == 0xFF) return;
@@ -2007,15 +2097,26 @@ static void m_watch(car_t *c, uint64_t now)
     bool freed = false;
     for (int j = 0; j < c->nmlog; j++) {
         car_mlog_t *l = &c->mlog[j];
-        if (!l->k || l->pat || (l->done & 1u)) continue;
+        if (!l->k || (l->flags & (CAR_LOG_PAT | CAR_LOG_KEPT)) || (l->done & 1u)) continue;
         uint64_t lo = mslot_lo(c, l, 0), hi = mslot_hi(c, l, 0);
         if (now < hi) {
             uint64_t t = now < lo ? lo : now + WATCH_MS;
             if (t > hi) t = hi;
             if (!next || t < next) next = t;
+        } else if (c->last_carrier_ms < lo && (l->flags & CAR_LOG_AFTER_ROUND)) {
+            /* After a round of S's I heard: S is mid-stream, and its
+             * silence is no sign it has stopped.  It missed this poll, and
+             * continues the round I heard; or it answered and I missed that,
+             * and continues this one -- a continuation either way.  Freed, my
+             * next keydown went over it (on air, VE4KLM <- K7EK 2026-11-24
+             * 23:51Z and 23:52Z: a floor round neither decoded nor sensed,
+             * and the poll after it keyed 1.3 s into K7EK's continuation). */
+            car_trace(c, "rx: nothing on the air in the peer's answer slot -- after its round, its %d continuation slots are kept", l->k);
+            l->flags |= CAR_LOG_KEPT;        /* the slots as they are, the answer's guard too */
         } else if (c->last_carrier_ms < lo) {
             car_trace(c, "rx: nothing on the air in the peer's answer slot -- its %d continuation slots are free", l->k);
             l->done = 0xFF;
+            l->flags |= CAR_LOG_WATCHED;
             freed = true;
         }
     }
@@ -2285,7 +2386,7 @@ static int m_round_fit(const car_t *c, int lv, uint64_t now)
     if (!c->master) return 0;
     const car_mlog_t *l = NULL;
     for (int j = 0; j < c->nmlog; j++)
-        if (!c->mlog[j].pat && c->mlog[j].mk == c->poll_id && (!l || c->mlog[j].e > l->e)) l = &c->mlog[j];
+        if (!(c->mlog[j].flags & CAR_LOG_PAT) && c->mlog[j].mk == c->poll_id && (!l || c->mlog[j].e > l->e)) l = &c->mlog[j];
     if (!l) return 0;
     uint64_t lo = mslot_lo(c, l, 0);
     if (now <= lo + TAIL_MS) return 0;
@@ -2471,12 +2572,12 @@ static uint64_t kind_len(const car_t *c, int kind)
     case KD_ROUND:         return head + round_air(c, c->tx_level, round_n(c)) + TAIL_MS;
     case KD_BOTH:          if (inline_poll(c))
                                return head + round_air(c, c->tx_level, round_n(c)) + TAIL_MS;
-                           return head + (ctl_on_floor(c) ? level_air(c, 0) : mode_air(ARQ_CONTROL_MODE)) +
+                           return head + (ctl_on_floor(c) ? level_air(c, 0) : mode_air(ctl_mode(c))) +
                                   CHAIN_GAP_MS + round_air(c, c->tx_level, behind_ctl_n(c, c->tx_level, round_n(c))) +
                                   TAIL_MS;
     case KD_PATTERN_ACK:
     case KD_PATTERN_BREAK: return 110 + PATTERN_AIR_MS + TAIL_MS;
-    default:               return head + (ctl_on_floor(c) ? level_air(c, 0) : mode_air(ARQ_CONTROL_MODE)) + TAIL_MS;
+    default:               return head + (ctl_on_floor(c) ? level_air(c, 0) : mode_air(ctl_mode(c))) + TAIL_MS;
     }
 }
 static uint64_t plan_len(const car_t *c) { return kind_len(c, c->plan); }
@@ -3956,8 +4057,24 @@ uint64_t car_answer_due_ms(const car_t *c, uint64_t keyed_by)
 
 uint32_t car_unsensed_round_ms(const car_t *c)
 {
-    if (!c || c->poll_n <= 0 || !mercury_mode_is_psk(lmode(c, c->poll_level))) return 0;
-    return s_round_ms(c, c->poll_level, c->poll_n);
+    if (!c) return 0;
+    uint32_t ms = 0;
+    if (c->poll_n > 0 && mercury_mode_is_psk(lmode(c, c->poll_level)))
+        ms = s_round_ms(c, c->poll_level, c->poll_n);
+    /* The peer's keydown opens with the short control frame when it hears
+     * me well, by the reading I report of it (ctl_mode); that reading only
+     * moves by the path's changes since, which mine follows too, so a
+     * margin under the gate covers it.  Not to a peer whose control goes on
+     * the floor.  Only where the peer answers my keydown: the callee always
+     * does, in my slots; the caller, unless nothing is in flight either way
+     * (car_is_idle), when it keys next on its own idle timer, out of the
+     * reply window this covers.  Held into that timer's poll, the short
+     * frame alone and unsensed, the callee's out-of-turn DISCONNECT met it:
+     * callers told 342 -> 317 of 360 (#629 review, ctl_loss_abort_told). */
+    if ((c->master || !car_is_idle(c)) &&
+        !peer_ctl_on_floor(c) && !(my_snr(c) < ARQ_SNR_MIN_CTL_FAST_DB - CTL_FAST_MARGIN_DB))
+        ms += (uint32_t)mode_air(ARQ_CONTROL_MODE_FAST) + CHAIN_GAP_MS;
+    return ms;
 }
 
 /* My silence moves my control to the floor at the end of the first keydown
@@ -3989,6 +4106,16 @@ uint32_t car_unsensed_round_ms(const car_t *c)
  * frame, may start later than one exchange after S listens at the floor.
  * Such a session ends at this mark, not earlier than before #623.
  *
+ * Before the move too: the bound is one, whether my control is on the floor
+ * yet or not.  Held back until it was, the mark stayed at 240 s whenever my
+ * silence had not moved my control by then, and with silence_fallback_s at
+ * ~230 or more it often had not: the move comes at the first keydown end at
+ * or after heard_ms + SILENT_MS, up to an exchange later, and the session
+ * ended with the floor never tried (sim, fade:-5, silence 230, seed 1173:
+ * the last frame heard at 225.46 s, my last keydown before the mark ended at
+ * 455.25 s, 0.2 s short of the rule, and the watchdog ended it at 472 s).
+ * specs/rungs/FloorSilence_Late.cfg; mutant Mut_fs_floorgate.
+ *
  * S, the same race from my side: M's silence counts from the last frame of
  * mine it heard, at most the decode of my last keydown (s_tx_end), so M's
  * control is on the floor by s_tx_end + D_MFSK_MS + SILENT_MS + one exchange,
@@ -4010,7 +4137,6 @@ uint64_t car_recover_by_ms(const car_t *c)
         uint64_t floor_by = c->heard_ms + S_FALLBACK_MS;                       /* my decoder */
         return (moved_by > floor_by ? moved_by : floor_by) + exchange + poll + D_MFSK_MS;
     }
-    if (!(c->ctl_deaf && c->peer_ctl_deaf)) return 0;
     uint64_t moved_by = c->heard_ms + SILENT_MS + exchange;   /* either branch of the rule */
     return moved_by + D_MFSK_MS + S_FALLBACK_MS + exchange + poll;
 }

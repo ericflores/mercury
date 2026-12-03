@@ -1,0 +1,109 @@
+# mercury pi_bench 2026-12-02T17:22:20Z
+
+### uname -a
+Linux raspberrypi 6.18.60+rpt-rpi-v8 #1 SMP PREEMPT Debian 1:6.18.60-1+rpt1 (2026-11-03) aarch64 GNU/Linux
+
+### grep -m1 -i model /proc/cpuinfo; grep -c ^processor /proc/cpuinfo; lscpu | grep -i -E 'model name|max mhz|flags|features' | head -4
+Model		: Raspberry Pi 3 Model B Plus Rev 1.3
+4
+Model name:                              Cortex-A53
+CPU max MHz:                             1400.0000
+Flags:                                   fp asimd evtstrm crc32 cpuid
+
+### free -h | head -2; df -h $HOME | tail -1
+               total        used        free      shared  buff/cache   available
+Mem:           904Mi       142Mi       678Mi       3.1Mi       139Mi       762Mi
+/dev/mmcblk0p2   29G  3.1G   25G  12% /
+
+### cat /etc/os-release | head -2; getconf LONG_BIT; gcc --version | head -1
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+NAME="Debian GNU/Linux"
+64
+gcc (Debian 14.2.0-19) 14.2.0
+
+### vcgencmd measure_temp; vcgencmd get_throttled; vcgencmd measure_clock arm
+temp=52.1'C
+throttled=0xd0000
+frequency(48)=800000000
+
+### rm -rf /home/eric/mercury-pi && git clone -q --depth 1 -b claude/mercury-adaptive-modem-o5hsi7 https://github.com/ericflores/mercury.git /home/eric/mercury-pi && git -C /home/eric/mercury-pi log --oneline -1
+3c1c75a Merge the flat LDPC decoder (proposal 39, stage 1) into the development branch
+
+### make -C modem/freedv libfreedvdata.a -j4 > /dev/null && echo lib ok
+lib ok
+
+### make -C utils ldpc_speed rxcost_bench rx_bench mfsk_iter_bench -j4 > /dev/null && echo tools ok
+tools ok
+
+### ./ldpc_speed 2.5 1
+# ldpc_speed (stock): Eb/N0 2.50 dB for the converging decodes; CPU ms per decode
+code                  N      M maxit |   fail ms   us/iter |   conv ms  iters       ok
+H_128_256_5         256    128   100 |      9.56      95.6 |      2.17   19.2   89/100
+H_256_512_4         512    256   100 |     18.37     183.7 |      5.48   28.9   80/100
+H_256_768_22        768    512   100 |     26.04     260.4 |      7.49   27.7   83/100
+H_1024_2048_4f     2048   1024   100 |    125.43    1254.3 |     34.26   24.8   17/20 
+H_IRA_3072_1536    3072   1536   100 |    110.32    1103.2 |     21.66   18.1   19/20 
+H_4096_8192_3d     8192   4096   100 |    670.27    6702.7 |    206.16   29.7    5/6  
+H_16200_9720      16200   6480   100 |   2554.61   25546.1 |    747.98   28.2    5/6  
+
+### ./rxcost_bench 20
+Idle RX demod cost, 20 s of noise per mode
+(a decoder that never syncs does the most search work)
+
+  mode       CPU s   % of one core
+  DATAC16     3.588      17.94 %
+  DATAC15     3.606      18.03 %
+  DATAC13     3.669      18.34 %
+  DATAC4      3.712      18.56 %
+  DATAC3      3.471      17.35 %
+  DATAC1      3.431      17.15 %
+
+  dual decoder as issue #162 runs it (DATAC16 control + DATAC3 payload):
+    35.30 % of one core on THIS machine
+    a Pi 4 core is roughly 5-10x slower than a modern x86 core,
+    so scale accordingly before drawing a conclusion.
+
+### RX_BENCH_TIME=1 ./rx_bench DATAC1  20 -1 1 1 awgn stock,t4f3,t4f3+cp4,es,t4f3+cp4+es
+DATAC1 512 B, burst 4.40 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock         t4f3     t4f3+cp4           es  t4f3+cp4+es   (acquired/delivered per 20)
+   -1.0    -1.00      20/0         20/0         20/15        20/0         20/15      any  15   cpu/trial 1.611 2.292 2.859 1.093 1.848
+   +0.0    +0.00      20/0         20/20        20/20        20/0         20/20      any  20   cpu/trial 1.636 2.028 2.049 1.117 1.514
+   +1.0    +1.00      20/14        20/19        20/19        20/14        20/19      any  19   cpu/trial 1.539 1.645 1.700 1.525 1.634
+
+### RX_BENCH_TIME=1 ./rx_bench DATAC3  20 -5 -3 1 awgn stock,t4f3,t4f3+cp4
+DATAC3 128 B, burst 3.41 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock         t4f3     t4f3+cp4   (acquired/delivered per 20)
+   -5.0    -5.00      10/0         10/8         10/8       any   8   cpu/trial 1.215 1.227 1.237
+   -4.0    -4.00      20/19        20/20        20/20      any  20   cpu/trial 0.902 0.904 0.913
+   -3.0    -3.00      20/20        20/20        20/20      any  20   cpu/trial 0.794 0.795 0.800
+
+### RX_BENCH_TIME=1 ./rx_bench DATAC16 30 -13 -11 1 awgn stock,t4,t4+cp4
+DATAC16 16 B, burst 3.30 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock           t4       t4+cp4   (acquired/delivered per 30)
+  -13.0   -13.00       9/1          9/5          9/5       any   5   cpu/trial 1.392 1.423 1.378
+  -12.0   -12.00      13/10        13/11        13/11      any  11   cpu/trial 1.267 1.266 1.267
+  -11.0   -11.00      25/21        25/21        25/22      any  22   cpu/trial 1.197 1.197 1.200
+
+### RX_BENCH_TIME=1 ./rx_bench DATAC17 10 2 4 1 awgn stock,t4f3+cp4,es
+DATAC17 1186 B, burst 5.44 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock     t4f3+cp4           es   (acquired/delivered per 10)
+   +2.0    +2.00      10/0         10/10        10/0       any  10   cpu/trial 3.529 5.038 1.608
+   +3.0    +3.00      10/0         10/10        10/0       any  10   cpu/trial 3.524 4.248 1.447
+   +4.0    +4.00      10/10        10/10        10/10      any  10   cpu/trial 1.674 1.726 1.707
+
+### ./mfsk_iter_bench e2e awgn -12.5 40 101 /home/eric/mercury-pi-mfsk.tsv && tail -5 /home/eric/mercury-pi-mfsk.tsv
+e2e chan awgn x -12.50 seed 101 mode 100 trials 40: reached 15, delivered off 3 on 12 (gained 9 lost 0), wrong frames 0; receiver CPU per trial off 1032.4 ms on 733.8 ms, longest call on 1466.3 ms
+35	-12.500	0	0	0	0	0	0	0	514596	505178	40471	42323	42324
+36	-12.500	1	1	1	0	1	1	0	560119	559406	453144	438240	438355
+37	-12.500	0	0	0	0	0	0	0	470075	454123	42108	42135	42214
+38	-12.500	0	0	0	0	0	0	0	402946	408696	24010	21723	21725
+39	-12.500	0	0	0	0	0	0	0	508967	492085	42545	37894	37896
+
+### awk -F'\t' 'NR>1 && $1 !~ /^#/ {n++; a+=$10; b+=$11} END {if (n) printf "mfsk e2e: %d bursts, CPU per burst off %.1f ms, on %.1f ms\n", n, a/n/1000, b/n/1000}' /home/eric/mercury-pi-mfsk.tsv
+mfsk e2e: 40 bursts, CPU per burst off 1032.4 ms, on 733.8 ms
+
+### vcgencmd measure_temp; vcgencmd get_throttled
+temp=60.1'C
+throttled=0xd0008
+
+ALL DONE 2026-12-02T17:49:11Z

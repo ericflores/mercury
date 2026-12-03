@@ -33,10 +33,15 @@ int  modem_freedv_rx_all(void);
  * MERCURY_CP_RECYCLE when that is set. */
 void modem_freedv_set_cp_recycle(int guard_samples);
 
-/* Early termination of hopeless LDPC decodes for instances opened from now
- * on: 0 = off (default), 1 = on.  Overridden by MERCURY_RX_EARLY_STOP when
- * that is set. */
+/* Early termination of hopeless LDPC decodes (DATAC1 only) for instances
+ * opened from now on: 0 = off (default), 1 = on.  Overridden by
+ * MERCURY_RX_EARLY_STOP when that is set. */
 void modem_freedv_set_early_stop(int on);
+
+/* Flat-array LDPC decoder (docs/improvements/39-ldpc-speed.md): the same
+ * decoded bits and iteration counts, less CPU.  on: 0 = off (default).
+ * Overridden by MERCURY_LDPC_FAST when set. */
+void modem_freedv_set_ldpc_fast(int on);
 
 /* Per-frame telemetry line in the timing log for instances opened from now
  * on: 0 = off (default), 1 = on.  Overridden by MERCURY_CHANSTATS when that
@@ -51,5 +56,26 @@ void modem_freedv_set_noise_weight(int on);
  * now on: 0 = off (default), 1 = on.  Overridden by MERCURY_PROFILE_TRACK
  * when that is set. */
 void modem_freedv_set_profile_track(int on);
+
+/* Known bits on the control mode's instances opened from now on: 0 = off
+ * (default), 1 = on.  Overridden by MERCURY_KNOWN_BITS when that is set;
+ * modem_freedv_known_bits() is the resolved value, which the modem reads
+ * once at start (init_modem). */
+void modem_freedv_set_known_bits(int on);
+int  modem_freedv_known_bits(void);
+
+/* The decode chain (capped sum-product and OSD behind the CRC) on the
+ * control mode's instances opened from now on: 0 = off (default), 1 = on.
+ * Overridden by MERCURY_OSD when that is set; modem_freedv_osd() is the
+ * resolved value, which the modem reads once at start (init_modem) and each
+ * instance once at open. */
+void modem_freedv_set_osd(int on);
+int  modem_freedv_osd(void);
+
+/* The decode chain's OSD gate (freedv_set_osd_gate) on the control mode's
+ * instances opened from now on: 0 = off (default), 1 = on.  Overridden by
+ * MERCURY_OSD_GATE when that is set.  Nothing without the chain. */
+void modem_freedv_set_osd_gate(int on);
+int  modem_freedv_osd_gate(void);
 
 #endif /* MERCURY_MODEM_FREEDV_H */

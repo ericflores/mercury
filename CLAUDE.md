@@ -8,7 +8,7 @@ from codec2 with local changes, and a receiver-driven, erasure-coded ARQ
 
 An improvement programme tracked in GitHub issue #1 of this fork: independent
 proposals plus the bench tooling they share, one sub-issue each (#2 to #17
-and #19 to #36, except #34, which is a pull request). The working specifications are in the repository:
+and #19 to #39, except #34, which is a pull request). The working specifications are in the repository:
 
 1. **`docs/improvements/README.md`**: the handbook. Read it first: order of
    work, the four rules, repository map, build and test commands, how to add
@@ -33,6 +33,12 @@ and #19 to #36, except #34, which is a pull request). The working specifications
 
 Work one proposal at a time, in the order of the handbook's table, unless
 the user says otherwise. Start with `00-bench.md`.
+
+**Current work (since 2026-12-01): upstream accepted the improvements as
+small pull requests.** Read `docs/improvements/UPSTREAM-PRS-PLAN.md` first:
+what upstream asked for, the seven authorised branches, the plan for each,
+and how the owner opens a pull request (he does it by hand; this session
+cannot write to upstream).
 
 ## Rules that are not negotiable
 

@@ -1,0 +1,542 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 2400" width="1800" height="2400">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#4a5568"/>
+    </marker>
+    <style type="text/css"><![CDATA[
+      .bg { fill: #ffffff; }
+      .title { font-family: Helvetica, Arial, sans-serif; font-size: 26px; font-weight: 700; fill: #1a202c; }
+      .subtitle { font-family: Helvetica, Arial, sans-serif; font-size: 15px; fill: #4a5568; }
+      .header { font-family: Helvetica, Arial, sans-serif; font-size: 18px; font-weight: 700; fill: #1a202c; }
+      .box { fill: #e8f1f8; stroke: #2b6cb0; stroke-width: 1.5; rx: 6; }
+      .optional { fill: #fff4e0; stroke: #c05621; stroke-width: 1.5; rx: 6; }
+      .diamond { fill: #f7fafc; stroke: #4a5568; stroke-width: 1.5; }
+      .text { font-family: Helvetica, Arial, sans-serif; font-size: 13px; fill: #1a202c; }
+      .small { font-family: Helvetica, Arial, sans-serif; font-size: 11px; fill: #2d3748; }
+      .tiny { font-family: Helvetica, Arial, sans-serif; font-size: 10px; fill: #4a5568; }
+      .mono { font-family: "Courier New", monospace; font-size: 11px; fill: #7b341e; }
+      .arrow { stroke: #4a5568; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+      .dashed { stroke: #4a5568; stroke-width: 1.5; fill: none; stroke-dasharray: 5,4; marker-end: url(#arrow); }
+      .line { stroke: #4a5568; stroke-width: 1.5; fill: none; }
+      .label { font-family: Helvetica, Arial, sans-serif; font-size: 11px; fill: #4a5568; }
+      .badge { fill: #c53030; }
+      .badge-text { font-family: Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 700; fill: #ffffff; }
+      .legend-box { fill: #ffffff; stroke: #cbd5e0; stroke-width: 1; rx: 6; }
+    ]]></style>
+  </defs>
+
+  <rect x="0" y="0" width="1800" height="2400" class="bg"/>
+
+  <!-- Title -->
+  <text x="40" y="45" class="title">Mercury receiver: how a frame is decoded</text>
+  <text x="40" y="75" class="subtitle">Audio front end -> four decode planes -> mode choice -> after decode. Blue: always on. Orange: optional switch, OFF by default.</text>
+
+  <!-- Audio front end -->
+  <rect x="40" y="100" width="260" height="60" class="box"/>
+  <text x="50" y="122" class="text">Audio from radio</text>
+  <text x="50" y="140" class="text">8 kHz, 16-bit</text>
+
+  <path d="M300,130 L330,130" class="arrow"/>
+
+  <rect x="330" y="100" width="260" height="60" class="box"/>
+  <text x="340" y="122" class="text">Capture audio</text>
+  <text x="340" y="140" class="text">(rx_thread)</text>
+  <text x="330" y="175" class="small">While this station transmits,</text>
+  <text x="330" y="190" class="small">nothing is decoded.</text>
+
+  <path d="M590,130 L620,130" class="arrow"/>
+
+  <rect x="620" y="100" width="500" height="120" class="optional"/>
+  <text x="630" y="120" class="small" font-weight="bold">Optional cleaners, in order:</text>
+  <text x="630" y="138" class="small">carrier notch (<tspan class="mono">rx_notch</tspan>)</text>
+  <text x="630" y="156" class="small">impulse blanker (<tspan class="mono">rx_blanker</tspan>)</text>
+  <text x="630" y="174" class="small">band-stop (<tspan class="mono">rx_bandstop</tspan>; payload decoder only,</text>
+  <text x="630" y="192" class="small">wide modes DATAC1, DATAC17, QAM16C2 and W variants)</text>
+
+  <path d="M1120,130 L1150,130" class="arrow"/>
+
+  <rect x="1150" y="100" width="300" height="60" class="box"/>
+  <text x="1160" y="122" class="text">Same audio copied to</text>
+  <text x="1160" y="140" class="text">every decoder (plane)</text>
+
+  <path d="M1450,130 L1480,130" class="arrow"/>
+
+  <rect x="1480" y="100" width="280" height="60" class="box"/>
+  <text x="1490" y="120" class="small">Pattern detector (not a decoder):</text>
+  <text x="1490" y="138" class="small">short tone patterns used as ACKs.</text>
+
+  <rect x="1480" y="165" width="280" height="54" class="box"/>
+  <text x="1490" y="182" class="tiny">Control frame decoded -> payload plane</text>
+  <text x="1490" y="198" class="tiny">drops sync (except MFSK/PSK) to re-acquire.</text>
+
+  <!-- Fan-out -->
+  <path d="M1300,160 L1300,240" class="line"/>
+  <path d="M270,240 L1640,240" class="line"/>
+  <path d="M270,240 L270,330" class="arrow"/>
+  <path d="M730,240 L730,330" class="arrow"/>
+  <path d="M1220,240 L1220,330" class="arrow"/>
+  <path d="M1640,240 L1640,330" class="arrow"/>
+
+  <!-- CONTROL COLUMN -->
+  <rect x="40" y="330" width="460" height="120" class="box"/>
+  <text x="50" y="352" class="header">CONTROL plane</text>
+  <text x="50" y="374" class="small">always DATAC16 (ARQ_CONTROL_MODE);</text>
+  <text x="50" y="390" class="small">codec also decodes short control frame PSKC</text>
+  <text x="50" y="406" class="small">from the same audio.</text>
+  <text x="50" y="424" class="tiny">If peer cannot hear control mode: MFSK floor, 0x07.</text>
+
+  <path d="M270,450 L270,465" class="arrow"/>
+  <rect x="50" y="465" width="440" height="44" class="box"/>
+  <text x="60" y="490" class="text">Control codec: two demodulators on the same audio</text>
+
+  <path d="M270,509 L270,520 L125,520 L125,530" class="arrow"/>
+  <path d="M270,520 L365,520 L365,530" class="arrow"/>
+
+  <rect x="50" y="530" width="150" height="60" class="box"/>
+  <text x="60" y="552" class="text">DATAC16</text>
+  <text x="60" y="570" class="small">FreeDV, always mode</text>
+
+  <rect x="220" y="530" width="290" height="130" class="box"/>
+  <text x="230" y="552" class="text">PSKC short control frame</text>
+  <rect x="430" y="536" width="50" height="18" class="badge"/>
+  <text x="455" y="549" text-anchor="middle" class="badge-text">NEW</text>
+  <text x="230" y="570" class="small">3 carriers 900/1500/2100 Hz</text>
+  <text x="230" y="588" class="small">differential QPSK 100 baud, no preamble</text>
+  <text x="230" y="606" class="small">133 symbols/carrier, LDPC rate 0.2</text>
+  <text x="230" y="624" class="small">14 bytes + CRC in 1.42 s</text>
+
+  <path d="M125,590 L125,605" class="arrow"/>
+  <polygon points="125,605 175,630 125,655 75,630" class="diamond"/>
+  <text x="125" y="634" text-anchor="middle" class="small">CRC ok?</text>
+
+  <path d="M365,660 L365,675" class="arrow"/>
+  <polygon points="365,675 415,700 365,725 315,700" class="diamond"/>
+  <text x="365" y="704" text-anchor="middle" class="small">CRC ok?</text>
+
+  <text x="230" y="645" class="tiny">If PSKC decodes, DATAC16 sync is dropped.</text>
+
+  <rect x="200" y="680" width="100" height="60" class="box"/>
+  <text x="250" y="700" text-anchor="middle" class="small">No second</text>
+  <text x="250" y="716" text-anchor="middle" class="small">decode</text>
+
+  <path d="M315,700 L300,700" class="arrow"/>
+  <text x="305" y="693" class="label">no</text>
+
+  <rect x="150" y="760" width="200" height="50" class="box"/>
+  <text x="250" y="790" text-anchor="middle" class="text">Deliver to ARQ</text>
+
+  <path d="M175,630 L185,630 L185,760" class="arrow"/>
+  <text x="174" y="622" class="label">yes</text>
+
+  <path d="M365,725 L365,740 L300,740 L300,760" class="arrow"/>
+  <text x="370" y="735" class="label">yes</text>
+
+  <path d="M125,655 L125,820" class="arrow"/>
+  <text x="118" y="720" text-anchor="end" class="tiny">no: soft</text><text x="118" y="732" text-anchor="end" class="tiny">bits kept</text>
+
+  <rect x="50" y="820" width="440" height="210" class="optional"/>
+  <text x="60" y="842" class="text" font-weight="bold">Known bits hypotheses (<tspan class="mono">rx_known_bits</tspan>, OFF by default)</text>
+  <text x="60" y="860" class="small">From ARQ state, at most 2 hypotheses:</text>
+  <text x="60" y="878" class="small">CALLING -> ACCEPT; LISTENING -> CALL to my callsign</text>
+  <text x="60" y="896" class="small">ACCEPTING -> repeat of CALL, carousel POLL</text>
+  <text x="60" y="914" class="small">CONNECTED -> STATUS or POLL or REQ, then DISCONNECT</text>
+  <text x="60" y="932" class="small">DISCONNECTING -> DISCONNECT</text>
+  <text x="60" y="950" class="small">Each hypothesis: mask of bits certain from state</text>
+  <text x="60" y="968" class="small">(CALL ~23, DISCONNECT 56, ACCEPT ~81 of 128 data bits)</text>
+  <text x="60" y="986" class="small">and the CRC class it must have.</text>
+  <text x="60" y="1004" class="tiny">At most 2 hypotheses; CRC judges each candidate.</text>
+
+  <path d="M270,1030 L270,1050" class="arrow"/>
+  <rect x="50" y="1050" width="440" height="44" class="box"/>
+  <text x="60" y="1075" class="text">For each hypothesis, most likely first (at most 2)</text>
+
+  <path d="M270,1094 L270,1114" class="arrow"/>
+  <rect x="50" y="1114" width="440" height="44" class="box"/>
+  <text x="60" y="1139" class="text">Decode again with hypothesis bits PINNED (LLR ±100)</text>
+
+  <path d="M270,1158 L270,1165" class="arrow"/>
+  <polygon points="270,1165 320,1190 270,1215 220,1190" class="diamond"/>
+  <text x="270" y="1194" text-anchor="middle" class="small">rx_osd?</text>
+
+  <rect x="50" y="1165" width="150" height="100" class="box"/>
+  <text x="60" y="1185" class="tiny">Stock LDPC 100 iters;</text>
+  <text x="60" y="1203" class="tiny">accept only if converged,</text>
+  <text x="60" y="1221" class="tiny">every pin held,</text>
+  <text x="60" y="1239" class="tiny">CRC of hypothesis class.</text>
+  <text x="60" y="1257" class="tiny">Pass: deliver to ARQ.</text>
+  <path d="M220,1190 L200,1190" class="arrow"/>
+  <text x="205" y="1183" class="label">no</text>
+
+  <path d="M270,1215 L270,1270" class="arrow"/>
+  <text x="280" y="1235" class="label">yes</text>
+
+  <rect x="50" y="1270" width="440" height="60" class="optional"/>
+  <text x="60" y="1290" class="small">Pins -> sum-product capped at 25 iters</text>
+  <text x="60" y="1308" class="small">(posteriors summed over the iterations)</text>
+
+  <path d="M270,1330 L270,1340" class="arrow"/>
+  <polygon points="270,1340 440,1380 270,1420 100,1380" class="diamond"/>
+  <text x="270" y="1375" text-anchor="middle" class="small">BP word is codeword holding pins</text>
+  <text x="270" y="1391" text-anchor="middle" class="small">and CRC passes?</text>
+
+  <rect x="450" y="1350" width="50" height="60" class="box"/>
+  <text x="475" y="1368" text-anchor="middle" class="tiny">Deliver</text>
+  <text x="475" y="1386" text-anchor="middle" class="tiny">to ARQ</text>
+  <path d="M440,1380 L450,1380" class="arrow"/>
+  <text x="438" y="1402" text-anchor="end" class="label">yes</text>
+
+  <path d="M270,1420 L270,1440" class="arrow"/>
+  <text x="280" y="1435" class="label">no</text>
+
+  <polygon points="270,1440 460,1480 270,1520 80,1480" class="diamond"/>
+  <text x="270" y="1475" text-anchor="middle" class="small">OSD GATE (NEW, <tspan class="mono">rx_osd_gate</tspan>)</text>
+  <text x="270" y="1491" text-anchor="middle" class="small">BP left &gt;270 of 512 parity checks unsatisfied?</text>
+  <rect x="380" y="1445" width="50" height="18" class="badge"/>
+  <text x="405" y="1458" text-anchor="middle" class="badge-text">NEW</text>
+
+  <path d="M80,1480 L80,1540" class="arrow"/>
+  <text x="90" y="1500" class="label">yes</text>
+  <rect x="50" y="1540" width="180" height="44" class="box"/>
+  <text x="140" y="1567" text-anchor="middle" class="text">Skip OSD</text>
+
+  <path d="M460,1480 L460,1520 L370,1520 L370,1540" class="arrow"/>
+  <text x="470" y="1500" class="label">no</text>
+  <rect x="250" y="1540" width="240" height="60" class="optional"/>
+  <text x="260" y="1560" class="small">OSD (order 2, list 4)</text>
+  <text x="260" y="1578" class="small">on summed posteriors</text>
+
+  <path d="M370,1600 L370,1620" class="arrow"/>
+  <rect x="50" y="1620" width="380" height="60" class="box"/>
+  <text x="60" y="1640" class="text">Each candidate holding every pin -> CRC;</text>
+  <text x="60" y="1658" class="text">CRC is the only judge.</text>
+
+  <rect x="440" y="1620" width="50" height="60" class="box"/>
+  <text x="465" y="1638" text-anchor="middle" class="tiny">Deliver</text>
+  <text x="465" y="1656" text-anchor="middle" class="tiny">to ARQ</text>
+  <path d="M430,1650 L440,1650" class="arrow"/>
+  <text x="465" y="1614" text-anchor="middle" class="tiny">pass</text>
+
+  <path d="M60,1584 L60,1600 L45,1600 L45,1700 L100,1700 L100,1720" class="arrow"/>
+  
+
+  <path d="M240,1680 L240,1720" class="arrow"/>
+  <text x="250" y="1700" class="label">none passed: next hypothesis; after the last:</text>
+
+  <rect x="50" y="1720" width="440" height="80" class="optional"/>
+  <text x="60" y="1740" class="small">If no hypothesis recovered it and <tspan class="mono">rx_osd</tspan> is on:</text>
+  <text x="60" y="1758" class="small">one more chain with NOTHING known (frame may be</text>
+  <text x="60" y="1776" class="small">one nobody predicted), trying seeded then plain CRC class.</text>
+
+  <path d="M270,1800 L270,1820" class="arrow"/>
+  <rect x="50" y="1820" width="440" height="44" class="box"/>
+  <text x="60" y="1845" class="small">At most 3 OSD runs per failed packet.</text>
+
+  <rect x="50" y="1870" width="440" height="60" class="optional"/>
+  <text x="60" y="1890" class="small">Switches: <tspan class="mono">rx_known_bits</tspan>, <tspan class="mono">rx_osd</tspan>, <tspan class="mono">rx_osd_gate</tspan></text>
+  <text x="60" y="1908" class="small">all OFF by default.</text>
+
+  <!-- PAYLOAD OFDM COLUMN -->
+  <rect x="520" y="330" width="420" height="120" class="box"/>
+  <text x="530" y="352" class="header">PAYLOAD plane — OFDM modes</text>
+  <text x="530" y="374" class="small">one mode at a time from ARQ state</text>
+  <text x="530" y="390" class="small">(peer_tx_mode; DATAC15 when no session)</text>
+  <text x="530" y="406" class="small">FreeDV DATAC*, QAM16*</text>
+  <text x="530" y="424" class="tiny">(mode set by peer_tx_mode, see How the mode is chosen)</text>
+
+  <path d="M730,450 L730,465" class="arrow"/>
+  <rect x="530" y="465" width="400" height="60" class="box"/>
+  <text x="540" y="487" class="text">Bound to ONE mode from ARQ state</text>
+  <text x="540" y="505" class="small">receiver never guesses mode from audio.</text>
+
+  <path d="M730,525 L730,540" class="arrow"/>
+  <rect x="530" y="540" width="400" height="110" class="box"/>
+  <text x="540" y="562" class="text">Stock decode: soft bits (LLRs) -></text>
+  <text x="540" y="580" class="text">LDPC sum-product (up to 100 iters;</text>
+  <text x="540" y="598" class="text">50 for QAM16C2) -> CRC</text>
+  <text x="540" y="616" class="tiny">LDPC: stock or flat SIMD (<tspan class="mono">rx_ldpc_fast</tspan>);</text>
+  <text x="540" y="632" class="tiny">optional early stop (<tspan class="mono">rx_early_stop</tspan>).</text>
+
+  <path d="M730,650 L730,675" class="arrow"/>
+  <polygon points="730,675 780,700 730,725 680,700" class="diamond"/>
+  <text x="730" y="704" text-anchor="middle" class="small">CRC ok?</text>
+
+  <rect x="800" y="675" width="130" height="50" class="box"/>
+  <text x="865" y="705" text-anchor="middle" class="text">Deliver to ARQ</text>
+  <path d="M780,700 L800,700" class="arrow"/>
+  <text x="785" y="692" class="label">yes</text>
+
+  <path d="M730,725 L730,745" class="arrow"/>
+  <text x="740" y="740" class="label">no</text>
+
+  <rect x="530" y="745" width="400" height="440" class="legend-box"/>
+  <text x="540" y="765" class="text" font-weight="bold">Only if CRC failed: in order, stop at first pass</text>
+  <text x="540" y="783" class="tiny">Each needs &gt;90% parity checks satisfied and the CRC.</text>
+
+  <rect x="540" y="795" width="380" height="56" class="box"/>
+  <text x="550" y="815" class="small">a. HARQ chase combining with earlier copies</text>
+  <text x="550" y="831" class="tiny">(ON by default; off on DATAC16 and seeded carousel sessions)</text>
+
+  <path d="M730,851 L730,861" class="arrow"/>
+  <rect x="540" y="861" width="380" height="56" class="optional"/>
+  <text x="550" y="881" class="small">b. noise-weighted soft bits</text>
+  <text x="550" y="897" class="mono">rx_noise_weight</text>
+
+  <path d="M730,917 L730,927" class="arrow"/>
+  <rect x="540" y="927" width="380" height="56" class="optional"/>
+  <text x="550" y="947" class="small">c. alternative channel estimate</text>
+  <text x="550" y="963" class="mono">rx_chanest</text>
+
+  <path d="M730,983 L730,993" class="arrow"/>
+  <rect x="540" y="993" width="380" height="56" class="optional"/>
+  <text x="550" y="1013" class="small">d. cyclic-prefix recycling</text>
+  <text x="550" y="1029" class="mono">rx_cp_recycle</text>
+
+  <path d="M730,1049 L730,1059" class="arrow"/>
+  <rect x="540" y="1059" width="380" height="56" class="optional"/>
+  <text x="550" y="1079" class="small">e. profile replay</text>
+  <text x="550" y="1095" class="mono">rx_profile_track</text>
+
+  <path d="M730,1115 L730,1125" class="arrow"/>
+  <rect x="540" y="1125" width="380" height="56" class="optional"/>
+  <text x="550" y="1145" class="small">f. decision-directed re-estimate, up to 2 rounds</text>
+  <text x="550" y="1161" class="mono">rx_decision_directed</text>
+
+  <path d="M730,1181 L730,1195" class="arrow"/>
+  <rect x="530" y="1195" width="400" height="44" class="box"/>
+  <text x="540" y="1220" class="text">CRC ok at any step -> Deliver to ARQ</text>
+
+  <text x="540" y="1262" class="tiny">Note: a frame is checked against two CRC classes: seeded (the session's</text>
+  <text x="540" y="1276" class="tiny">CRC seed, frames of this session only) and plain (CALL, CQ, broadcast...).</text>
+
+  <!-- MFSK COLUMN -->
+  <rect x="960" y="330" width="520" height="100" class="box"/>
+  <text x="970" y="352" class="header">MFSK modes</text>
+  <text x="970" y="374" class="small">payload plane on an MFSK rung, and the two call listeners</text>
+  <text x="970" y="390" class="small">(own floor + other floor)</text>
+
+  <path d="M1220,430 L1220,445" class="arrow"/>
+  <rect x="970" y="445" width="500" height="120" class="box"/>
+  <text x="980" y="465" class="text">Modes:</text>
+  <text x="980" y="483" class="small">MFSK: 32 tones at 31.25 Hz, ~1 kHz, 13.5 s burst; floor at 2300/2750 Hz</text>
+  <text x="980" y="501" class="small">MFSK_N32: 32 tones at 15.625 Hz, 500 Hz, 26 s; floor at 500 Hz</text>
+  <text x="980" y="519" class="small">MFSK_W2: 32 tones at 62.5 Hz, 2 kHz, 6.6 s; rung 1</text>
+  <text x="980" y="537" class="small">All: rate-1/2 LDPC, N=1600, 100-byte frame (98 + CRC).</text>
+
+  <path d="M1220,565 L1220,580" class="arrow"/>
+  <rect x="970" y="580" width="500" height="100" class="box"/>
+  <text x="980" y="600" class="small">Acquisition: preamble correlation over frequency offsets</text>
+  <text x="980" y="618" class="small">(about ±94 Hz); postamble as a second anchor;</text>
+  <text x="980" y="636" class="small">payload read at last frame's clock ratio, else ±2% ratio search;</text>
+  <text x="980" y="654" class="small">burst with a gap is read in two parts (split).</text>
+
+  <path d="M1220,680 L1220,695" class="arrow"/>
+  <rect x="970" y="695" width="500" height="44" class="box"/>
+  <text x="980" y="720" class="text">On each read, in order, stop at first CRC pass:</text>
+
+  <path d="M1220,739 L1220,754" class="arrow"/>
+  <rect x="970" y="754" width="500" height="60" class="box"/>
+  <text x="980" y="774" class="small">1. Demodulate tone energies -> soft bits (max-log) -></text>
+  <text x="980" y="792" class="small">stock LDPC min-sum (50 iterations) -> CRC (CRC decides).</text>
+
+  <path d="M1220,814 L1220,829" class="arrow"/>
+  <rect x="970" y="829" width="500" height="44" class="optional"/>
+  <text x="980" y="854" class="text">2. BICM-ID loop (<tspan class="mono">rx_mfsk_iterative</tspan>, OFF by default)</text>
+
+  <text x="980" y="890" class="tiny">dashed: step 4 adds the hypothesis bits as priors of ±500</text>
+  <path d="M970,1295 L950,1295 L950,960 L980,960" class="dashed"/>
+
+  <rect x="980" y="900" width="200" height="120" class="optional"/>
+  <text x="990" y="920" class="small">Exact log-MAP demapper</text>
+  <text x="990" y="938" class="small">(Rayleigh fading metric)</text>
+  <text x="990" y="956" class="small">uses PRIORS = decoder's</text>
+  <text x="990" y="974" class="small">extrinsic info on other bits</text>
+  <text x="990" y="992" class="small">of each symbol</text>
+
+  <rect x="1260" y="900" width="200" height="100" class="optional"/>
+  <text x="1270" y="920" class="small">Sum-product</text>
+  <text x="1270" y="938" class="small">25 iterations</text>
+  <text x="1270" y="956" class="small">-> CRC after each round</text>
+  <text x="1270" y="974" class="small">up to 3 rounds</text>
+
+  <path d="M1180,960 L1260,960" class="arrow"/>
+  <text x="1220" y="953" text-anchor="middle" class="label">soft bits</text>
+
+  <path d="M1360,1000 C1360,1070 1080,1070 1080,1020" class="arrow"/>
+  <text x="1220" y="1045" text-anchor="middle" class="label">extrinsic -> priors (next round)</text>
+  <path d="M1220,1056 L1220,1100" class="arrow"/>
+  <text x="1230" y="1084" class="label">all 3 rounds fail the CRC</text>
+
+  <rect x="970" y="1100" width="500" height="120" class="optional"/>
+  <text x="980" y="1120" class="small">3. Known bits on the floor (<tspan class="mono">rx_known_bits</tspan>):</text>
+  <text x="980" y="1138" class="small">each hypothesis laid out as the floor sends it</text>
+  <text x="980" y="1156" class="small">(98 bytes, padding zero: 695-776 of 784 bits known)</text>
+  <text x="980" y="1174" class="small">pinned in decoder input; stock LDPC; accept if converged,</text>
+  <text x="980" y="1192" class="small">pins held, CRC of its class.</text>
+
+  <path d="M1220,1220 L1220,1235" class="arrow"/>
+  <rect x="970" y="1235" width="500" height="120" class="optional"/>
+  <text x="980" y="1255" class="small">4. Hypotheses through the loop (NEW, <tspan class="mono">rx_mfsk_kb_loop</tspan>):</text>
+  <text x="980" y="1273" class="small">each hypothesis's bits as priors of ±500 in the loop's</text>
+  <text x="980" y="1291" class="small">demapper (removes tones that disagree) and in the decoder;</text>
+  <text x="980" y="1309" class="small">3 rounds; same acceptance rule.</text>
+  <text x="980" y="1327" class="small">Bench: +2.7% frames over step 3, no wrong frame.</text>
+  <rect x="1410" y="1240" width="50" height="18" class="badge"/>
+  <text x="1435" y="1253" text-anchor="middle" class="badge-text">NEW</text>
+
+  <path d="M1220,1355 L1220,1365" class="arrow"/>
+  <rect x="970" y="1365" width="500" height="60" class="box"/>
+  <text x="980" y="1385" class="small">5. MFSK HARQ (payload plane, unseeded): average soft bits</text>
+  <text x="980" y="1403" class="small">of up to 4 copies within 90 s and decode again.</text>
+
+  <!-- MONITOR COLUMN -->
+  <rect x="1500" y="330" width="280" height="100" class="box"/>
+  <text x="1510" y="352" class="header">MONITOR</text>
+  <text x="1510" y="372" class="small">only when host turns MONITOR on:</text>
+  <text x="1510" y="388" class="small">one decoder per mode,</text>
+  <text x="1510" y="404" class="small">for display only, never to ARQ.</text>
+
+  <rect x="1510" y="445" width="260" height="80" class="box"/>
+  <text x="1520" y="465" class="text">Audio -> monitor decoder</text>
+  <text x="1520" y="483" class="text">-> display</text>
+  <text x="1520" y="501" class="small">Monitor frames go to display only.</text>
+
+  <!-- MODE CHOSEN -->
+  <rect x="520" y="1430" width="1260" height="420" class="box"/>
+  <text x="540" y="1460" class="header">How the mode is chosen</text>
+  <text x="540" y="1480" class="small">Rung ladders: level 0 = most robust; receiver chooses from goodput and smoothed SNR.</text>
+
+  <!-- Ladder 2300 -->
+  <text x="540" y="1535" class="text" font-weight="bold">2300 Hz</text>
+  <rect x="620" y="1510" width="150" height="40" class="box"/>
+  <text x="695" y="1528" text-anchor="middle" class="small">MFSK (floor)</text>
+  <text x="695" y="1544" text-anchor="middle" class="tiny">no threshold</text>
+  <rect x="780" y="1510" width="150" height="40" class="box"/>
+  <text x="855" y="1528" text-anchor="middle" class="small">MFSK_W2</text>
+  <text x="855" y="1544" text-anchor="middle" class="tiny">-6.5 dB</text>
+  <rect x="940" y="1510" width="150" height="40" class="box"/>
+  <text x="1015" y="1528" text-anchor="middle" class="small">PSK3</text>
+  <text x="1015" y="1544" text-anchor="middle" class="tiny">-3 dB</text>
+  <rect x="1100" y="1510" width="150" height="40" class="box"/>
+  <text x="1175" y="1528" text-anchor="middle" class="small">DATAC3</text>
+  <text x="1175" y="1544" text-anchor="middle" class="tiny">-1 dB</text>
+  <rect x="1260" y="1510" width="150" height="40" class="box"/>
+  <text x="1335" y="1528" text-anchor="middle" class="small">DATAC1</text>
+  <text x="1335" y="1544" text-anchor="middle" class="tiny">+3 dB</text>
+  <rect x="1420" y="1510" width="150" height="40" class="box"/>
+  <text x="1495" y="1528" text-anchor="middle" class="small">DATAC17</text>
+  <text x="1495" y="1544" text-anchor="middle" class="tiny">+5.5 dB</text>
+  <rect x="1580" y="1510" width="150" height="40" class="box"/>
+  <text x="1655" y="1528" text-anchor="middle" class="small">QAM16C2</text>
+  <text x="1655" y="1544" text-anchor="middle" class="tiny">+11.5 dB</text>
+  <path d="M770,1530 L780,1530" class="arrow"/>
+  <path d="M930,1530 L940,1530" class="arrow"/>
+  <path d="M1090,1530 L1100,1530" class="arrow"/>
+  <path d="M1250,1530 L1260,1530" class="arrow"/>
+  <path d="M1410,1530 L1420,1530" class="arrow"/>
+  <path d="M1570,1530 L1580,1530" class="arrow"/>
+
+  <!-- Ladder 2750 -->
+  <text x="540" y="1595" class="text" font-weight="bold">2750 Hz</text>
+  <rect x="620" y="1570" width="150" height="40" class="box"/>
+  <text x="695" y="1588" text-anchor="middle" class="small">MFSK (floor)</text>
+  <text x="695" y="1604" text-anchor="middle" class="tiny">no threshold</text>
+  <rect x="780" y="1570" width="150" height="40" class="box"/>
+  <text x="855" y="1588" text-anchor="middle" class="small">MFSK_W2</text>
+  <text x="855" y="1604" text-anchor="middle" class="tiny">-6.5 dB</text>
+  <rect x="940" y="1570" width="150" height="40" class="box"/>
+  <text x="1015" y="1588" text-anchor="middle" class="small">PSK3</text>
+  <text x="1015" y="1604" text-anchor="middle" class="tiny">-3 dB</text>
+  <rect x="1100" y="1570" width="150" height="40" class="box"/>
+  <text x="1175" y="1588" text-anchor="middle" class="small">DATAC3</text>
+  <text x="1175" y="1604" text-anchor="middle" class="tiny">-1 dB</text>
+  <rect x="1260" y="1570" width="150" height="40" class="box"/>
+  <text x="1335" y="1588" text-anchor="middle" class="small">DATAC1</text>
+  <text x="1335" y="1604" text-anchor="middle" class="tiny">+3 dB</text>
+  <rect x="1420" y="1570" width="150" height="40" class="box"/>
+  <text x="1495" y="1588" text-anchor="middle" class="small">DATAC17W</text>
+  <text x="1495" y="1604" text-anchor="middle" class="tiny">W variant</text>
+  <rect x="1580" y="1570" width="150" height="40" class="box"/>
+  <text x="1655" y="1588" text-anchor="middle" class="small">QAM16C2W</text>
+  <text x="1655" y="1604" text-anchor="middle" class="tiny">W variant</text>
+  <path d="M770,1590 L780,1590" class="arrow"/>
+  <path d="M930,1590 L940,1590" class="arrow"/>
+  <path d="M1090,1590 L1100,1590" class="arrow"/>
+  <path d="M1250,1590 L1260,1590" class="arrow"/>
+  <path d="M1410,1590 L1420,1590" class="arrow"/>
+  <path d="M1570,1590 L1580,1590" class="arrow"/>
+
+  <!-- Ladder 500 -->
+  <text x="540" y="1655" class="text" font-weight="bold">500 Hz</text>
+  <rect x="620" y="1630" width="150" height="40" class="box"/>
+  <text x="695" y="1648" text-anchor="middle" class="small">MFSK_N32 (floor)</text>
+  <text x="695" y="1664" text-anchor="middle" class="tiny">no threshold</text>
+  <rect x="780" y="1630" width="150" height="40" class="box"/>
+  <text x="855" y="1648" text-anchor="middle" class="small">DATAC15</text>
+  <text x="855" y="1664" text-anchor="middle" class="tiny">-7 dB</text>
+  <rect x="940" y="1630" width="150" height="40" class="box"/>
+  <text x="1015" y="1648" text-anchor="middle" class="small">DATAC4</text>
+  <text x="1015" y="1664" text-anchor="middle" class="tiny">-6 dB</text>
+  <rect x="1100" y="1630" width="150" height="40" class="box"/>
+  <text x="1175" y="1648" text-anchor="middle" class="small">DATAC3</text>
+  <text x="1175" y="1664" text-anchor="middle" class="tiny">-1 dB</text>
+  <rect x="1260" y="1630" width="150" height="40" class="box"/>
+  <text x="1335" y="1648" text-anchor="middle" class="small">DATAN1</text>
+  <rect x="1420" y="1630" width="150" height="40" class="box"/>
+  <text x="1495" y="1648" text-anchor="middle" class="small">QAM16N1</text>
+  <rect x="1580" y="1630" width="150" height="40" class="box"/>
+  <text x="1655" y="1648" text-anchor="middle" class="small">QAM16N2</text>
+  <path d="M770,1650 L780,1650" class="arrow"/>
+  <path d="M930,1650 L940,1650" class="arrow"/>
+  <path d="M1090,1650 L1100,1650" class="arrow"/>
+  <path d="M1250,1650 L1260,1650" class="arrow"/>
+  <path d="M1410,1650 L1420,1650" class="arrow"/>
+  <path d="M1570,1650 L1580,1650" class="arrow"/>
+  <text x="540" y="1690" class="tiny">SNR thresholds shown are examples; floor has none.</text>
+
+  <rect x="540" y="1710" width="600" height="110" class="box"/>
+  <text x="550" y="1730" class="small">Receiver chooses the rung from best measured goodput,</text>
+  <text x="550" y="1748" class="small">excluding rungs that lost 4 frames in a row and rungs whose</text>
+  <text x="550" y="1766" class="small">SNR threshold is more than 3 dB above the smoothed SNR;</text>
+  <text x="550" y="1784" class="small">it probes upward and falls back. It names the rung in its POLL;</text>
+  <text x="550" y="1802" class="small">both ends bind to it, and the payload plane follows (peer_tx_mode).</text>
+
+  <rect x="1160" y="1710" width="600" height="110" class="box"/>
+  <text x="1170" y="1730" class="small">Smoothed SNR (EMA of each decoded frame's SNR) travels back</text>
+  <text x="1170" y="1748" class="small">to the peer inside every control frame. The peer uses it for its</text>
+  <text x="1170" y="1766" class="small">own start rung and to choose the control frame's mode:</text>
+  <text x="1170" y="1784" class="small">PSKC when the peer reports hearing it at &gt;= 3 dB,</text>
+  <text x="1170" y="1802" class="small">otherwise DATAC16.</text>
+
+  <!-- AFTER FRAME -->
+  <rect x="40" y="1950" width="1720" height="180" class="box"/>
+  <text x="60" y="1980" class="header">After a frame decodes</text>
+
+  <rect x="60" y="2000" width="800" height="100" class="box"/>
+  <text x="70" y="2020" class="text">Seeded CRC (this session's frame)</text>
+  <text x="70" y="2038" class="small">-> the carousel (ARQ) with its SNR and age.</text>
+  <text x="70" y="2056" class="small">The frame's SNR updates the smoothed SNR -> rung choice</text>
+  <text x="70" y="2074" class="small">and the SNR reported to the peer.</text>
+
+  <rect x="880" y="2000" width="860" height="100" class="box"/>
+  <text x="890" y="2020" class="text">Plain CRC -> parsed:</text>
+  <text x="890" y="2038" class="small">CALL, CQ, ARQ control/data, broadcast, station.</text>
+  <text x="890" y="2056" class="small">Monitor frames go to the display only.</text>
+
+  <!-- LEGEND -->
+  <rect x="40" y="2150" width="1720" height="200" class="legend-box"/>
+  <text x="60" y="2180" class="header">Legend</text>
+
+  <rect x="60" y="2200" width="40" height="24" class="box"/>
+  <text x="110" y="2217" class="small">Always-on stock step</text>
+
+  <rect x="60" y="2235" width="40" height="24" class="optional"/>
+  <text x="110" y="2252" class="small">Optional switch (switch name in monospace)</text>
+
+  <rect x="60" y="2270" width="50" height="20" class="badge"/>
+  <text x="85" y="2284" text-anchor="middle" class="badge-text">NEW</text>
+  <text x="120" y="2284" class="small">Newest pieces: PSKC, OSD gate, hypotheses through MFSK loop</text>
+
+  <text x="60" y="2310" class="tiny">Trial switch rx_improvements / MERCURY_RX_ALL groups: rx_notch, rx_blanker, rx_bandstop, rx_chanest, rx_cp_recycle, rx_profile_track,</text>
+  <text x="60" y="2326" class="tiny">rx_noise_weight, rx_decision_directed, rx_early_stop, rx_ldpc_fast, rx_mfsk_iterative. rx_known_bits, rx_osd, rx_osd_gate, rx_mfsk_kb_loop are not in it.</text>
+  <text x="60" y="2342" class="tiny">HARQ is ON by default (MERCURY_HARQ=0 turns it off). All other switches OFF by default unless noted.</text>
+</svg>

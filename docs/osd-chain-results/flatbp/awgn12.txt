@@ -1,0 +1,37 @@
+chain chan awgn x -12.00 type ACCEPT seed 1012 trials 500 meanSNR3k -12.00 | acquired 252  stock 183 (36.6%)  failed packets 68 (garbage 11, real 57)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 216 (43.2%)  kb+chain 241 (48.2%)  osd0 214 (42.8%)  full 241 (48.2%) | real failed packets recovered: kb 33  kb+chain 56  osd0 31  full 56 | by the chain: from hypotheses 58, only from osd0 0, hypotheses but not osd0 27
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 33  kb+chain 98  osd0 179  full 138 | the chain receiver: 544 calls, 13600 BP iterations, 513 OSD runs, delivered from BP 31, from OSD 58
+  CPU ms per failed packet (all 68): kb 4.59  kb+chain 1.02  osd0 3.43  full 1.61 | per hypothesis tried: kb 4.59 (68)  chain 1.02 (68) | per osd0 3.43
+  CPU ms per failed packet, distribution over 68: known bits min 2.52 median 3.39 p95 8.70 max 9.21 | full chain min 0.14 median 1.50 p95 6.14 max 6.27
+  controls: wrong hypotheses through the chain: 408 decodes, 1632 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 272 decodes, 1088 CRC checks, accepted 0; the right hypothesis 272 decodes, 1088 CRC checks, accepted 0
+chain chan awgn x -12.00 type STATUS seed 1012 trials 500 meanSNR3k -12.00 | acquired 238  stock 177 (35.4%)  failed packets 61 (garbage 14, real 47)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 202 (40.4%)  kb+chain 228 (45.6%)  osd0 203 (40.6%)  full 228 (45.6%) | real failed packets recovered: kb 25  kb+chain 47  osd0 26  full 47 | by the chain: from hypotheses 51, only from osd0 0, hypotheses but not osd0 25
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 25  kb+chain 131  osd0 306  full 211 | the chain receiver: 437 calls, 10912 BP iterations, 416 OSD runs, delivered from BP 21, from OSD 56
+  CPU ms per failed packet (all 61): kb 9.74  kb+chain 1.50  osd0 3.55  full 2.17 | per hypothesis tried: kb 6.13 (97)  chain 1.29 (71) | per osd0 3.55
+  CPU ms per failed packet, distribution over 61: known bits min 1.10 median 12.02 p95 17.93 max 18.32 | full chain min 0.11 median 1.45 p95 8.62 max 9.04
+  controls: wrong hypotheses through the chain: 305 decodes, 1220 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 244 decodes, 1952 CRC checks, accepted 0; the right hypothesis 488 decodes, 1952 CRC checks, accepted 0
+chain chan awgn x -12.00 type DISCONNECT seed 1012 trials 500 meanSNR3k -12.00 | acquired 261  stock 188 (37.6%)  failed packets 73 (garbage 14, real 59)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 217 (43.4%)  kb+chain 240 (48.0%)  osd0 220 (44.0%)  full 240 (48.0%) | real failed packets recovered: kb 29  kb+chain 52  osd0 32  full 52 | by the chain: from hypotheses 52, only from osd0 0, hypotheses but not osd0 20
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 29  kb+chain 428  osd0 392  full 596 | the chain receiver: 657 calls, 16406 BP iterations, 634 OSD runs, delivered from BP 23, from OSD 61
+  CPU ms per failed packet (all 73): kb 13.02  kb+chain 3.30  osd0 3.42  full 4.44 | per hypothesis tried: kb 6.51 (146)  chain 1.65 (146) | per osd0 3.42
+  CPU ms per failed packet, distribution over 73: known bits min 6.59 median 12.01 p95 18.49 max 20.23 | full chain min 1.74 median 3.62 p95 8.75 max 9.25
+  controls: wrong hypotheses through the chain: 438 decodes, 1752 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 292 decodes, 2336 CRC checks, accepted 0; the right hypothesis 584 decodes, 2336 CRC checks, accepted 0
+chain chan awgn x -12.00 type POLL seed 1012 trials 500 meanSNR3k -12.00 | acquired 239  stock 171 (34.2%)  failed packets 68 (garbage 9, real 59)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 205 (41.0%)  kb+chain 223 (44.6%)  osd0 202 (40.4%)  full 223 (44.6%) | real failed packets recovered: kb 34  kb+chain 52  osd0 31  full 52 | by the chain: from hypotheses 52, only from osd0 0, hypotheses but not osd0 21
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 34  kb+chain 180  osd0 327  full 308 | the chain receiver: 492 calls, 12300 BP iterations, 464 OSD runs, delivered from BP 28, from OSD 55
+  CPU ms per failed packet (all 68): kb 9.74  kb+chain 1.84  osd0 3.41  full 2.79 | per hypothesis tried: kb 6.49 (102)  chain 1.49 (84) | per osd0 3.41
+  CPU ms per failed packet, distribution over 68: known bits min 2.76 median 11.67 p95 18.50 max 21.46 | full chain min 0.14 median 1.74 p95 9.25 max 9.62
+  controls: wrong hypotheses through the chain: 340 decodes, 1360 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 272 decodes, 2176 CRC checks, accepted 0; the right hypothesis 544 decodes, 2176 CRC checks, accepted 0
+chain chan awgn x -12.00 type REQ seed 1012 trials 500 meanSNR3k -12.00 | acquired 243  stock 186 (37.2%)  failed packets 57 (garbage 15, real 42)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 209 (41.8%)  kb+chain 228 (45.6%)  osd0 207 (41.4%)  full 228 (45.6%) | real failed packets recovered: kb 23  kb+chain 40  osd0 21  full 40 | by the chain: from hypotheses 42, only from osd0 0, hypotheses but not osd0 21
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 23  kb+chain 164  osd0 309  full 284 | the chain receiver: 414 calls, 10350 BP iterations, 391 OSD runs, delivered from BP 23, from OSD 40
+  CPU ms per failed packet (all 57): kb 10.74  kb+chain 1.82  osd0 3.48  full 2.93 | per hypothesis tried: kb 6.73 (91)  chain 1.44 (72) | per osd0 3.48
+  CPU ms per failed packet, distribution over 57: known bits min 2.66 median 12.44 p95 18.72 max 20.43 | full chain min 0.14 median 1.55 p95 9.06 max 9.14
+  controls: wrong hypotheses through the chain: 285 decodes, 1140 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 228 decodes, 1824 CRC checks, accepted 0; the right hypothesis 456 decodes, 1824 CRC checks, accepted 0
+chain chan awgn x -12.00 type CALL seed 1012 trials 500 meanSNR3k -12.00 | acquired 268  stock 204 (40.8%)  failed packets 64 (garbage 12, real 52)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 220 (44.0%)  kb+chain 238 (47.6%)  osd0 232 (46.4%)  full 238 (47.6%) | real failed packets recovered: kb 16  kb+chain 34  osd0 28  full 34 | by the chain: from hypotheses 34, only from osd0 0, hypotheses but not osd0 6
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 16  kb+chain 154  osd0 172  full 274 | the chain receiver: 512 calls, 12800 BP iterations, 506 OSD runs, delivered from BP 6, from OSD 56
+  CPU ms per failed packet (all 64): kb 8.04  kb+chain 2.68  osd0 3.56  full 4.60 | per hypothesis tried: kb 8.04 (64)  chain 2.68 (64) | per osd0 3.56
+  CPU ms per failed packet, distribution over 64: known bits min 3.23 median 9.45 p95 10.75 max 11.47 | full chain min 0.14 median 3.00 p95 7.92 max 10.74
+  controls: wrong hypotheses through the chain: 384 decodes, 1536 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 256 decodes, 1024 CRC checks, accepted 0; the right hypothesis 256 decodes, 1024 CRC checks, accepted 0
+done

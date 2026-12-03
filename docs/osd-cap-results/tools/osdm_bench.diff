@@ -1,0 +1,426 @@
+--- osdm_bench.orig.c	2026-12-02 04:47:48.463374941 +0000
++++ osdm_bench.c	2026-12-02 04:50:24.605506891 +0000
+@@ -19,6 +19,21 @@
+  *       Most-reliable-basis error counts for every variant, and real OSD
+  *       (orders 0..maxorder) on the first osd_frames frames for timing and
+  *       for "is the best candidate the codeword sent".
++ *   osdm_bench collect2 CHAN X TRIALS SEED OUT.frm
++ *       As collect (same RNG use, same frames), but writes every capture:
++ *       class 0 = the trial's best capture with raw BER <= 35 % (a frame
++ *       that reaches LDPC), 1 = best capture but garbage, 2 = another
++ *       capture of the same trial.  Channel LLRs and payload only.
++ *   osdm_bench resumecheck IN.frm
++ *       Resumable BP (the library's init_c_v_nodes + SumProduct, node state
++ *       kept between calls) against the stock run_ldpc_decoder_post: 10+10+10,
++ *       5x6, 15+15 and 30 vs stock at 30 iterations, 50+50 vs stock at 100;
++ *       decisions, accumulated posteriors, parity count, iterations.
++ *   osdm_bench sched IN.frm MASKFILE MASKNAME|none NCTRL
++ *       Runs every decode schedule (BP cap + OSD-2, BP resumed + OSD
++ *       repeated) on every capture, and NCTRL sign-randomised controls per
++ *       class-0 frame; one TSV line per (capture, schedule) with outcome,
++ *       iterations, OSD runs, CRC checks and CPU time.
+  *
+  * Positive LLR means bit 0 (interldpc.c, mpdecode_core.c).
+  */
+@@ -691,13 +706,400 @@
+   return 0;
+ }
+ 
++
++/* ======== osdcap: BP iteration cap, resumed BP, OSD-2 schedules ======== */
++
++/* Node structures of mpdecode_core.c (not in its header), copied verbatim so
++ * the library's own init_c_v_nodes and SumProduct can be driven with state
++ * kept between calls. */
++struct c_sub_node { uint16_t index; uint16_t socket; float message; };
++struct c_node { int degree; struct c_sub_node *subs; };
++struct v_sub_node { uint16_t index; uint16_t socket; float message; uint8_t sign; };
++struct v_node { int degree; float initial_value; struct v_sub_node *subs; };
++void init_c_v_nodes(struct c_node *c_nodes, int shift, int NumberParityBits, int max_row_weight, uint16_t *H_rows,
++                    int H1, int CodeLength, struct v_node *v_nodes, int NumberRowsHcols, uint16_t *H_cols,
++                    int max_col_weight, int dec_type, float *input);
++int SumProduct(int *parityCheckCount, char DecodedBits[], struct c_node c_nodes[], struct v_node v_nodes[],
++               int CodeLength, int NumberParityBits, int max_iter, float r_scale_factor, float q_scale_factor,
++               int data[]);
++
++typedef struct {
++  struct c_node *c;
++  struct v_node *v;
++  char dec[768];
++  float acc[768];   /* sum of the posteriors over every iteration run so far (no decay) */
++  int pcc, iters, converged;
++} bps_t;
++static int zero_data[256];
++
++/* exactly what run_ldpc_decoder_post does before SumProductStall */
++static void bps_begin(bps_t *s, float *full) {
++  int CL = L.CodeLength, NPB = L.NumberParityBits, NR = L.NumberRowsHcols;
++  int shift = (NPB + NR) - CL, H1 = 1;
++  if (NR == CL) { H1 = 0; shift = 0; }
++  s->c = calloc((size_t)NPB, sizeof(struct c_node));
++  s->v = calloc((size_t)CL, sizeof(struct v_node));
++  init_c_v_nodes(s->c, shift, NPB, L.max_row_weight, L.H_rows, H1, CL, s->v, NR, L.H_cols, L.max_col_weight,
++                 L.dec_type, full);
++  memset(s->dec, 0, sizeof(s->dec));
++  memset(s->acc, 0, sizeof(s->acc));
++  s->pcc = 0; s->iters = 0; s->converged = 0;
++}
++/* n more iterations from where the last call stopped (messages kept) */
++static int bps_more(bps_t *s, int n) {
++  osdm_post_accum = s->acc;
++  int r = SumProduct(&s->pcc, s->dec, s->c, s->v, L.CodeLength, L.NumberParityBits, n, (float)L.r_scale_factor,
++                     (float)L.q_scale_factor, zero_data);
++  osdm_post_accum = NULL;
++  s->iters += r;
++  s->converged = s->pcc == L.NumberParityBits;
++  return r;
++}
++static void bps_end(bps_t *s) {
++  for (int i = 0; i < L.NumberParityBits; i++) free(s->c[i].subs);
++  for (int i = 0; i < L.CodeLength; i++) free(s->v[i].subs);
++  free(s->c); free(s->v);
++}
++
++/* 640 channel LLRs (+ optional pins on payload bits) -> 768 decoder inputs */
++static void full_input(const float *llr, const int8_t *pin, float *full) {
++  for (int i = 0; i < KD; i++) full[i] = llr[i];
++  for (int i = KD; i < 256; i++) full[i] = -100.0f;
++  for (int i = 256; i < 768; i++) full[i] = llr[i - 128];
++  if (pin)
++    for (int i = 0; i < KP; i++)
++      if (pin[i] >= 0) full[i] = pin[i] ? -100.0f : 100.0f;
++}
++
++static int crc_ok_bits(const uint8_t *b128) {
++  uint8_t pk[16];
++  memset(pk, 0, 16);
++  for (int j = 0; j < KD; j++) if (b128[j]) pk[j / 8] |= (uint8_t)(0x80 >> (j % 8));
++  return freedv_gen_crc16(pk, 14) == (uint16_t)(pk[14] << 8 | pk[15]);
++}
++
++typedef struct {
++  float snr, rawber;
++  int32_t cls, trial, stock_got, bp_ok;
++  uint8_t payload[16];
++  float llr[N];
++} frm_t;
++
++static int collect2(const char *chan_name, double x, int trials, unsigned long long seed, const char *out) {
++  int chan = chanutil_preset_from_name(chan_name);
++  if (chan < 0) { fprintf(stderr, "bad channel\n"); return 1; }
++  bench_rng rng;
++  bench_rng_seed(&rng, seed);
++  struct freedv *tx = freedv_open(FREEDV_MODE_DATAC16), *rx = freedv_open(FREEDV_MODE_DATAC16);
++  freedv_set_frames_per_burst(tx, 1);
++  freedv_set_frames_per_burst(rx, 1);
++  int nbytes = freedv_get_bits_per_modem_frame(tx) / 8;
++  if (nbytes != 16) { fprintf(stderr, "nbytes %d\n", nbytes); return 1; }
++  int nburst = freedv_get_n_tx_preamble_modem_samples(tx) + freedv_get_n_tx_modem_samples(tx) +
++               freedv_get_n_tx_postamble_modem_samples(tx);
++  int lead = (int)(0.4 * FS), tail = nburst, ntot = lead + nburst + tail;
++  short *burst = malloc(sizeof(short) * (size_t)(nburst + 4)), *buf = malloc(sizeof(short) * (size_t)ntot);
++  uint8_t payload[16], outb[32];
++  chanutil_t *ch = chan != CHAN_AWGN ? chanutil_open(chan, (float)x, (unsigned)(1234u + seed)) : NULL;
++  FILE *fo = fopen(out, "wb");
++  if (!fo) { perror(out); return 1; }
++  osdm_llr_hook = hook;
++  int n_noldpc = 0, n_garbage = 0, n_ok = 0, n_fail = 0, n_stock = 0, n_mismatch = 0, n_acq = 0, n_extra = 0,
++      n_extra_near = 0, hist[MAXCAP + 1] = {0};
++  double snr_sum = 0.0;
++  frm_t *fr = calloc(1, sizeof(frm_t));
++  for (int t = 0; t < trials; t++) {
++    bench_fill_payload(payload, nbytes, &rng);
++    int n = bench_make_burst(tx, burst, payload);
++    double ps = 0.0, pk = 0.0;
++    for (int i = 0; i < n; i++) {
++      ps += (double)burst[i] * burst[i];
++      if (fabs((double)burst[i]) > pk) pk = fabs((double)burst[i]);
++    }
++    ps /= n;
++    double gn = HEADROOM_PEAK / pk;
++    for (int i = 0; i < n; i++) burst[i] = (short)lrint(burst[i] * gn);
++    ps *= gn * gn;
++    double snr = x;
++    if (ch) {
++      float m = 0.0f;
++      chanutil_run(ch, (int16_t *)burst, n, &m);
++      snr = m;
++    }
++    snr_sum += snr;
++    double sigma = sqrt(ps / (pow(10.0, snr / 10.0) * (3000.0 / (FS / 2.0))));
++    for (int i = 0; i < ntot; i++) {
++      double s = 0.0;
++      int bi = i - lead;
++      if (bi >= 0 && bi < n) s = burst[bi];
++      if (!ch || bi < 0 || bi >= n) s += sigma * bench_rng_gauss(&rng);
++      else (void)bench_rng_gauss(&rng);
++      if (s > 32767.0) s = 32767.0;
++      if (s < -32768.0) s = -32768.0;
++      buf[i] = (short)lrint(s);
++    }
++    ncap = 0;
++    int ss = 0, got = 0;
++    bench_run_burst(rx, buf, ntot, 0, 0.0, outb, zero_noise, NULL, &ss, &got, NULL, NULL);
++    if (got && memcmp(outb, payload, 14)) got = 0;
++    n_stock += got;
++    n_acq += ss;
++    hist[ncap]++;
++    uint8_t cw[N];
++    encode_payload(payload, cw);
++    if (!ncap) { n_noldpc++; continue; }
++    int best = -1, be = N + 1, ek[MAXCAP];
++    for (int k = 0; k < ncap; k++) {
++      int e = 0;
++      for (int i = 0; i < N; i++) e += (cap[k][i] < 0) != cw[i];
++      ek[k] = e;
++      if (e < be) { be = e; best = k; }
++    }
++    for (int k = 0; k < ncap; k++) {
++      int garbage = ek[k] > 0.35 * N;
++      fr->cls = k == best ? (garbage ? 1 : 0) : 2;
++      fr->snr = (float)snr;
++      fr->rawber = (float)ek[k] / N;
++      fr->trial = t;
++      fr->stock_got = got;
++      memcpy(fr->payload, payload, 16);
++      memcpy(fr->llr, cap[k], sizeof(float) * N);
++      uint8_t bits[KD];
++      int it, pcc;
++      bp_decode(cap[k], NULL, bits, NULL, NULL, &it, &pcc);
++      fr->bp_ok = bits_match(bits, cw);
++      fwrite(fr, sizeof(frm_t), 1, fo);
++      if (k != best) { n_extra++; n_extra_near += !garbage; }
++      else if (garbage) n_garbage++;
++      else {
++        if (fr->bp_ok != got) n_mismatch++;
++        if (fr->bp_ok) n_ok++; else n_fail++;
++      }
++    }
++  }
++  fclose(fo);
++  if (ch) chanutil_close(ch);
++  printf("chan %s x %.2f seed %llu trials %d meanSNR3k %.2f | acq(full sync) %d  no-LDPC %d  garbage %d  "
++         "LDPC-attempted %d  BP-ok %d (%.1f%% of attempted, %.1f%% of trials)  BP-fail %d  stock-delivered %d  "
++         "bp/stock-mismatch %d  extra captures %d (raw BER <= 35%%: %d)  captures/trial:",
++         chan_name, x, seed, trials, snr_sum / trials, n_acq, n_noldpc, n_garbage, n_ok + n_fail, n_ok,
++         100.0 * n_ok / (n_ok + n_fail > 0 ? n_ok + n_fail : 1), 100.0 * n_ok / trials, n_fail, n_stock, n_mismatch,
++         n_extra, n_extra_near);
++  for (int k = 0; k <= MAXCAP; k++) if (hist[k]) printf(" %d:%d", k, hist[k]);
++  printf("\n");
++  free(fr); free(burst); free(buf);
++  freedv_close(tx); freedv_close(rx);
++  return 0;
++}
++
++static frm_t *load_frm(const char *in, int *nout) {
++  FILE *f = fopen(in, "rb");
++  if (!f) { perror(in); exit(1); }
++  fseek(f, 0, SEEK_END);
++  long sz = ftell(f);
++  fseek(f, 0, SEEK_SET);
++  int n = (int)(sz / (long)sizeof(frm_t));
++  frm_t *R = malloc(sizeof(frm_t) * (size_t)(n ? n : 1));
++  if (fread(R, sizeof(frm_t), (size_t)n, f) != (size_t)n) { fprintf(stderr, "short read\n"); exit(1); }
++  fclose(f);
++  *nout = n;
++  return R;
++}
++
++static double tnow(void) {
++  struct timespec t;
++  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
++  return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec;
++}
++
++/* run the library decoder uninterrupted for max_iter, with the sum hook */
++static void stock_run(float *full, int max_iter, uint8_t *dec, float *acc, int *pcc, int *it) {
++  int keep = L.max_iter;
++  L.max_iter = max_iter;
++  memset(acc, 0, sizeof(float) * 768);
++  osdm_post_accum = acc;
++  *it = run_ldpc_decoder_post(&L, dec, full, pcc, NULL);
++  osdm_post_accum = NULL;
++  L.max_iter = keep;
++}
++
++/* resumed: `rounds` calls of `step` iterations, stopping once converged */
++static void resumed_run(float *full, int step, int rounds, uint8_t *dec, float *acc, int *pcc, int *it) {
++  bps_t s;
++  bps_begin(&s, full);
++  for (int r = 0; r < rounds; r++) {
++    bps_more(&s, step);
++    if (s.converged) break;
++  }
++  for (int i = 0; i < 768; i++) dec[i] = (uint8_t)s.dec[i];
++  memcpy(acc, s.acc, sizeof(float) * 768);
++  *pcc = s.pcc;
++  *it = s.iters;
++  bps_end(&s);
++}
++
++static int resumecheck(const char *in) {
++  int n;
++  frm_t *R = load_frm(in, &n);
++  struct { int step, rounds, total; const char *name; } tests[] = {
++      {10, 3, 30, "10+10+10"}, {5, 6, 30, "5x6"}, {15, 2, 30, "15+15"}, {30, 1, 30, "30 (one call)"},
++      {50, 2, 100, "50+50"}, {100, 1, 100, "100 (one call)"}, {1, 30, 30, "1x30"}};
++  int nt = (int)(sizeof(tests) / sizeof(tests[0]));
++  int mism[8][4] = {{0}}, ntested = 0, nconv30 = 0;
++  double t_stock = 0.0, t_res = 0.0;
++  for (int i = 0; i < n; i++) {
++    for (int ctl = 0; ctl < 2; ctl++) {
++      float llr[N], full[768], acc_s[768], acc_r[768];
++      uint8_t dec_s[768], dec_r[768];
++      int pcc_s, pcc_r, it_s, it_r;
++      memcpy(llr, R[i].llr, sizeof(llr));
++      if (ctl) {
++        bench_rng cr;
++        bench_rng_seed(&cr, 4242ULL + (unsigned long long)i);
++        for (int j = 0; j < N; j++) llr[j] = (bench_rng_uniform(&cr) < 0.5 ? -1.0f : 1.0f) * fabsf(llr[j]);
++      }
++      full_input(llr, NULL, full);
++      ntested++;
++      for (int k = 0; k < nt; k++) {
++        double t0 = tnow();
++        stock_run(full, tests[k].total, dec_s, acc_s, &pcc_s, &it_s);
++        double t1 = tnow();
++        resumed_run(full, tests[k].step, tests[k].rounds, dec_r, acc_r, &pcc_r, &it_r);
++        double t2 = tnow();
++        if (tests[k].total == 100 && tests[k].rounds == 1) { t_stock += t1 - t0; t_res += t2 - t1; }
++        if (k == 0 && pcc_s == L.NumberParityBits) nconv30++;
++        mism[k][0] += memcmp(dec_s, dec_r, 768) != 0;
++        mism[k][1] += memcmp(acc_s, acc_r, sizeof(acc_s)) != 0;
++        mism[k][2] += pcc_s != pcc_r;
++        mism[k][3] += it_s != it_r;
++      }
++    }
++  }
++  printf("resumecheck %s: %d inputs (%d captures + as many sign-randomised), %d converged within 30\n", in, ntested,
++         n, nconv30);
++  for (int k = 0; k < nt; k++)
++    printf("  %-16s vs uninterrupted %3d: decisions differ %d, accumulated posteriors differ (bitwise) %d, "
++           "parity count differs %d, iterations differ %d\n",
++           tests[k].name, tests[k].total, mism[k][0], mism[k][1], mism[k][2], mism[k][3]);
++  printf("  CPU, 100 iterations: stock run_ldpc_decoder_post %.3f ms, resumable %.3f ms per input\n",
++         1e3 * t_stock / ntested, 1e3 * t_res / ntested);
++  free(R);
++  return 0;
++}
++
++typedef struct { const char *name; int step, rounds, osd; } sched_t;
++static const sched_t SCHED[] = {
++    {"BP100", 100, 1, 0}, {"C5+OSD", 5, 1, 1},   {"C10+OSD", 10, 1, 1}, {"C20+OSD", 20, 1, 1},
++    {"C30+OSD", 30, 1, 1}, {"C50+OSD", 50, 1, 1}, {"C100+OSD", 100, 1, 1}, {"(15+OSD)x2", 15, 2, 1},
++    {"(10+OSD)x3", 10, 3, 1}, {"(5+OSD)x6", 5, 6, 1}};
++#define NSCHED ((int)(sizeof(SCHED) / sizeof(SCHED[0])))
++
++typedef struct {
++  char outcome;   /* B: right by BP, O: right by OSD, b/o: wrong but CRC passed (BP/OSD), X: nothing */
++  int stage;      /* round (1-based) that delivered, 0 if none */
++  int iters, osd, crc;
++  double secs;
++} sres_t;
++
++/* One schedule on one input.  truth: the codeword sent (NULL: control). */
++static void run_sched(const sched_t *sc, const float *llr, const int8_t *pin, uint8_t rows[][N], int K,
++                      const uint8_t *cst, const uint8_t *truth, sres_t *res) {
++  float full[768], acc640[N];
++  uint8_t bcw[N];
++  static const uint8_t zero_truth[N];
++  res->outcome = 'X'; res->stage = 0; res->iters = 0; res->osd = 0; res->crc = 0;
++  double t0 = tnow();
++  bps_t s;
++  full_input(llr, pin, full);
++  bps_begin(&s, full);
++  for (int r = 0; r < sc->rounds; r++) {
++    bps_more(&s, sc->step);
++    res->crc++;
++    uint8_t d[KD];
++    for (int i = 0; i < KD; i++) d[i] = (uint8_t)s.dec[i];
++    if (crc_ok_bits(d)) {
++      int right = truth && !memcmp(d, truth, KD);
++      res->outcome = right ? 'B' : 'b';
++      res->stage = r + 1;
++      break;
++    }
++    if (sc->osd) {
++      for (int i = 0; i < KD; i++) acc640[i] = s.acc[i];
++      for (int i = 256; i < 768; i++) acc640[i - 128] = s.acc[i];
++      int found;
++      float db, d2;
++      double secs;
++      (void)osd_run(rows, K, cst, acc640, llr, truth ? truth : zero_truth, 2, &found, &db, &d2, &secs, bcw);
++      res->osd++;
++      res->crc++;
++      if (crc_ok_bits(bcw)) {
++        int right = truth && !memcmp(bcw, truth, KD);
++        res->outcome = right ? 'O' : 'o';
++        res->stage = r + 1;
++        break;
++      }
++    }
++    if (s.converged) break;   /* converged to a word that fails the CRC: more BP changes nothing */
++  }
++  res->iters = s.iters;
++  bps_end(&s);
++  res->secs = tnow() - t0;
++}
++
++static int sched_main(const char *in, const char *maskfile, const char *maskname, int nctrl) {
++  int n;
++  frm_t *R = load_frm(in, &n);
++  uint8_t masks[8][KP], *mask = NULL;
++  char names[8][32];
++  if (strcmp(maskname, "none")) {
++    int nm = read_mask(maskfile, masks, names, 8);
++    for (int m = 0; m < nm; m++) if (!strcmp(names[m], maskname)) mask = masks[m];
++    if (!mask) { fprintf(stderr, "mask %s not found\n", maskname); return 1; }
++  }
++  int K = build_rows(0, mask, RW);
++  printf("# sched %s mask %s K %d frames %d nctrl %d\n", in, maskname, K, n, nctrl);
++  printf("kind\tidx\tcls\ttrial\tsnr\tsched\toutcome\tstage\titers\tosd\tcrc\tus\n");
++  for (int i = 0; i < n; i++) {
++    uint8_t cw[N], cst[N];
++    encode_payload(R[i].payload, cw);
++    affine_const(0, mask, R[i].payload, cst);
++    int8_t pin[KP];
++    unsigned char bits[KD];
++    freedv_unpack(bits, R[i].payload, KD);
++    for (int j = 0; j < KP; j++) pin[j] = mask && mask[j] ? (int8_t)bits[j] : -1;
++    for (int c = 0; c <= (R[i].cls == 0 ? nctrl : 0); c++) {
++      float llr[N];
++      memcpy(llr, R[i].llr, sizeof(llr));
++      if (c) {   /* the previous tool's control: same magnitudes, random signs */
++        bench_rng cr;
++        bench_rng_seed(&cr, 7777ULL + 100000ULL * (unsigned long long)(c - 1) + (unsigned long long)i);
++        for (int j = 0; j < N; j++) llr[j] = (bench_rng_uniform(&cr) < 0.5 ? -1.0f : 1.0f) * fabsf(llr[j]);
++      }
++      for (int t = 0; t < NSCHED; t++) {
++        int k = (i + t) % NSCHED;   /* rotate the order, so no schedule always runs first */
++        sres_t r;
++        run_sched(&SCHED[k], llr, mask ? pin : NULL, RW, K, cst, c ? NULL : cw, &r);
++        printf("%s\t%d\t%d\t%d\t%.2f\t%s\t%c\t%d\t%d\t%d\t%d\t%.1f\n", c ? "C" : "R", i, R[i].cls, R[i].trial,
++               R[i].snr, SCHED[k].name, r.outcome, r.stage, r.iters, r.osd, r.crc, 1e6 * r.secs);
++      }
++    }
++  }
++  free(R);
++  return 0;
++}
++
+ int main(int argc, char **argv) {
+   setup_code();
+   if (argc >= 2 && !strcmp(argv[1], "selftest")) return selftest();
+   if (argc >= 7 && !strcmp(argv[1], "collect"))
+     return collect(argv[2], atof(argv[3]), atoi(argv[4]), strtoull(argv[5], NULL, 10), argv[6]);
++  if (argc >= 7 && !strcmp(argv[1], "collect2"))
++    return collect2(argv[2], atof(argv[3]), atoi(argv[4]), strtoull(argv[5], NULL, 10), argv[6]);
++  if (argc >= 3 && !strcmp(argv[1], "resumecheck")) return resumecheck(argv[2]);
++  if (argc >= 6 && !strcmp(argv[1], "sched")) return sched_main(argv[2], argv[3], argv[4], atoi(argv[5]));
+   if (argc >= 4 && !strcmp(argv[1], "analyze"))
+     return analyze(argv[2], argv[3], argc > 4 ? atoi(argv[4]) : 0, argc > 5 ? atoi(argv[5]) : 2);
+-  fprintf(stderr, "usage: osdm_bench selftest | collect CHAN X TRIALS SEED OUT | analyze IN MASKFILE [osd_frames] [maxorder]\n");
++  fprintf(stderr, "usage: osdm_bench selftest | collect CHAN X TRIALS SEED OUT | analyze IN MASKFILE [osd_frames] [maxorder]"
++                  " | collect2 CHAN X TRIALS SEED OUT | resumecheck IN | sched IN MASKFILE MASKNAME|none NCTRL\n");
+   return 1;
+ }

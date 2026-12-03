@@ -24,6 +24,7 @@
 #include "arq_protocol.h"
 #include "modem.h"
 #include "modem_freedv.h"
+#include "modem_mfsk.h"
 #include "broadcast.h"
 #include "defines_modem.h"
 #include "audioio/audioio.h"
@@ -33,6 +34,7 @@
 #include "cfg_utils.h"
 #include "ui_communication.h"
 #include "mercury_engine.h"
+#include "arq_crypto.h"
 #include "virtual_clock.h"
 #include "message_store.h"
 #include "mercury_version.h"
@@ -207,8 +209,17 @@ int mercury_engine_init(const mercury_config *cfg,
     modem_set_rx_notch(cfg->rx_notch);
     modem_set_rx_bandstop(cfg->rx_bandstop);
     modem_freedv_set_early_stop(cfg->rx_early_stop ? 1 : 0);
+    modem_freedv_set_ldpc_fast(cfg->rx_ldpc_fast ? 1 : 0);
+    modem_freedv_set_known_bits(cfg->rx_known_bits ? 1 : 0);
+    modem_freedv_set_osd(cfg->rx_osd ? 1 : 0);
+    modem_freedv_set_osd_gate(cfg->rx_osd_gate ? 1 : 0);
     modem_freedv_set_chanstats(cfg->chanstats ? 1 : 0);
     modem_freedv_set_rx_all(cfg->rx_improvements ? 1 : 0);
+    /* The MFSK loop is one of the trial switch's features too.  modem_mfsk.c
+     * does not link the OFDM backend, where the trial switch is resolved, so
+     * the two are combined here, once, before the instances are opened. */
+    modem_mfsk_set_iterative((cfg->rx_mfsk_iterative || modem_freedv_rx_all()) ? 1 : 0);
+    modem_mfsk_set_kb_loop(cfg->rx_mfsk_kb_loop ? 1 : 0);
     modem_set_busy_cfg((float)cfg->busy_threshold_db,
                        (float)cfg->busy_hysteresis_db,
                        (uint32_t)cfg->busy_on_debounce_ms,
@@ -279,6 +290,24 @@ int mercury_engine_init(const mercury_config *cfg,
     else
     {
         fprintf(stderr, "mercury_engine: async logger unavailable\n");
+    }
+
+    /* ---- ARQ session encryption ----
+     * Before any audio or radio is touched: an operator who configured
+     * encryption and cannot have it (no libsodium, no readable station key)
+     * gets a refusal to start, never a station quietly transmitting clear. */
+    {
+        arq_crypto_mode_t crypto_mode = ARQ_CRYPTO_OFF;
+
+        if (arq_crypto_mode_from_name(cfg->crypto_mode, &crypto_mode) != 0 ||
+            arq_crypto_configure(crypto_mode, cfg->crypto_key_file,
+                                 cfg->crypto_peers_dir) != 0)
+        {
+            fprintf(stderr, "mercury_engine: [crypto] mode = %s cannot be honoured; "
+                            "not starting\n", cfg->crypto_mode);
+            hermes_log_shutdown();
+            return -1;
+        }
     }
 
     /* ---- audio I/O ---- */

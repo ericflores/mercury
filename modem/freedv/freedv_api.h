@@ -361,14 +361,10 @@ int freedv_get_rx_frame_stats(struct freedv *freedv,
 /* Keep the per-carrier noise profile for telemetry without the weighted
  * decode attempt (freedv_set_noise_weight keeps it too). */
 void freedv_set_noise_stats(struct freedv *freedv, int on);
-/* Stop an LDPC decode that is going nowhere: once the count of satisfied
- * parity checks has not improved for 10 iterations and sits below 97 %, the
- * decode is abandoned instead of running to its 100-iteration limit.  That
- * limit is where the time of a frame that fails goes, and every optional
- * decode attempt pays it again.  0 = off (the default).
- * docs/improvements/23-rx-effort.md. */
-void freedv_set_ldpc_early_stop(struct freedv *freedv, int on);
-int freedv_get_ldpc_early_stop(struct freedv *freedv);
+/* Flat-array LDPC decoder, bit-identical to the stock one (proposal 39). */
+void freedv_set_ldpc_fast(struct freedv *freedv, int on);
+int freedv_get_ldpc_fast(struct freedv *freedv);
+int freedv_ldpc_flat_built(struct freedv *freedv);
 /* Noise-aware soft bits for the OFDM data modes: a per-carrier noise profile
  * is kept from the pilots of each burst; when a packet fails and the profile
  * singles out carriers (a CW carrier, an FSK signal on part of the band), it
@@ -379,6 +375,61 @@ void freedv_set_noise_weight(struct freedv *freedv, int on);
 int freedv_get_noise_weight(struct freedv *freedv);
 int freedv_get_noise_profile(struct freedv *freedv, float *per_carrier, int max);
 int freedv_get_rx_decode_path(struct freedv *freedv);
+/* Known bits, for the OFDM data modes (docs/improvements/05 and 38): a
+ * receiver that knows some payload bits of a frame before it decodes it
+ * (most of a control frame's, from its own state) decodes a packet that
+ * failed every attempt again with those bits pinned.
+ *
+ * freedv_set_known_bits: keep the channel soft bits of a packet that failed
+ * every decode attempt.  0 = off (the default): nothing is kept, and the
+ * other calls below find nothing.
+ * freedv_failed_available: the last freedv_rawdatarx() call completed a
+ * packet that failed every decode attempt, and its soft bits are kept.
+ * freedv_get_failed_llrs: those soft bits, in the decoder's order (the data
+ * bits, payload first and MSB first, then the parity bits), positive meaning
+ * 0; returns how many were written (0: none kept, or max too small).
+ * freedv_redecode_known: decode that packet again with the payload bits set
+ * in mask (packed like the payload, MSB first; nbytes of them) pinned to
+ * their value in known.  Accepted only if the decode is a codeword, every
+ * pinned bit came out as pinned, and the CRC16 is of crc_class (1 plain, 2
+ * seeded with this instance's seed) and of a class the instance accepts.
+ * Returns the class and writes the packed frame (payload and CRC,
+ * bits_per_modem_frame / 8 bytes) to out, or returns 0.  The kept soft bits
+ * are not consumed: several hypotheses may be tried on one packet. */
+void freedv_set_known_bits(struct freedv *freedv, int on);
+int freedv_get_known_bits(struct freedv *freedv);
+int freedv_failed_available(struct freedv *freedv);
+int freedv_get_failed_llrs(struct freedv *freedv, float *llr, int max);
+int freedv_redecode_known(struct freedv *freedv, const uint8_t *known,
+                          const uint8_t *mask, int nbytes, int crc_class,
+                          uint8_t *out);
+/* The decode chain (docs/OSD-CHAIN-FINDINGS.md, proposal 38): with it on,
+ * the instance keeps a failed packet's soft bits as for known bits (without
+ * the known-bits switch having to be on), and the decode again is the chain
+ * of decode_chain.h instead of a plain re-decode: the pins (if any), a
+ * sum-product capped at 25 iterations, then OSD order 2 on the posteriors
+ * summed over the iterations, the CRC of a class the instance accepts the
+ * only judge.  freedv_redecode_known() uses it when it is on;
+ * freedv_redecode_osd() is the case where nothing but the code's own unused
+ * bits is known: both CRC classes the instance accepts are asked for.
+ * freedv_redecode_osd returns the class (1 plain, 2 seeded) and the packed
+ * frame in out, or 0.  freedv_get_osd_counts: the sums since the switch was
+ * set, for the benches (calls of the chain, sum-product iterations, OSD
+ * runs, calls of the CRC function, frames delivered from the BP decisions
+ * and from the OSD list).  Only the OFDM data modes whose code the chain
+ * takes (the 2020 and equal protection); the switch stays off for others. */
+void freedv_set_osd(struct freedv *freedv, int on);
+int freedv_get_osd(struct freedv *freedv);
+int freedv_redecode_osd(struct freedv *freedv, uint8_t *out);
+void freedv_get_osd_counts(struct freedv *freedv, long *calls, long *bp_iters,
+                           long *osd_runs, long *crc_checks, long *hit_bp,
+                           long *hit_osd);
+/* The chain's OSD gate (decode_chain.h, DCHAIN_OSD_GATE): with it on, a
+ * failed packet whose capped sum-product left more than about half the
+ * parity checks unsatisfied gets no OSD.  0 = off (default: the chain as it
+ * was), 1 = on.  Kept across freedv_set_osd(). */
+void freedv_set_osd_gate(struct freedv *freedv, int on);
+int freedv_get_osd_gate(struct freedv *freedv);
 void freedv_set_timing_mx_thresh(struct freedv *freedv, float val);
 void freedv_set_bad_uw_errors(struct freedv *freedv, int val);
 float freedv_get_timing_mx_thresh(struct freedv *freedv);
@@ -516,6 +567,17 @@ int freedv_get_protocol_bits(struct freedv *freedv);
 // dump OFDM modem config
 void freedv_ofdm_print_info(struct freedv *freedv);
 float freedv_get_modem_bandwidth_hz(struct freedv *freedv);
+
+/* Stop an LDPC decode that is going nowhere: once 15 iterations have run,
+ * the count of satisfied parity checks has not improved for 10 and sits
+ * below 70 %, the decode is abandoned instead of running to its iteration
+ * limit.  That limit is where the time of a frame that fails goes.  Applies
+ * to every decode of this instance, but only on DATAC1's code
+ * (H_4096_8192_3d); on any other code the flag changes nothing.  0 = off
+ * (the default): every decode runs as it always has.
+ * docs/LDPC-EARLY-STOP-FINDINGS.md. */
+void freedv_set_ldpc_early_stop(struct freedv *freedv, int on);
+int freedv_get_ldpc_early_stop(struct freedv *freedv);
 
 #ifdef __cplusplus
 }

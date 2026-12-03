@@ -180,6 +180,25 @@ void arq_modem_crc_seed(uint16_t seed)
         g_crc_seed_fn(seed);
 }
 
+/* Known bits (see arq_modem.h): NULL unless the modem asked for them. */
+static void (*g_known_bits_fn)(const arq_kb_set_t *set) = NULL;
+
+void arq_modem_set_known_bits_fn(void (*fn)(const arq_kb_set_t *set))
+{
+    g_known_bits_fn = fn;
+}
+
+bool arq_modem_known_bits_wanted(void)
+{
+    return g_known_bits_fn != NULL;
+}
+
+void arq_modem_known_bits(const arq_kb_set_t *set)
+{
+    if (g_known_bits_fn)
+        g_known_bits_fn(set);
+}
+
 static void (*g_floor_mode_fn)(int mode) = NULL;
 
 void arq_modem_set_floor_mode_fn(void (*fn)(int mode))

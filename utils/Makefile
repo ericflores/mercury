@@ -34,7 +34,7 @@ endif
 # for profiling the RX path, so there is nothing to gain from porting them to
 # the Windows build -- just exclude them and keep the cross-compile green.
 ifneq ($(OS),Windows_NT)
-OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe
+OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe kb_bench ldpc_speed osd_real osd_speed
 
 # bcast_file_tool talks to Mercury's broadcast port with BSD sockets
 # (<arpa/inet.h>, <netinet/tcp.h>, unistd read/write), which mingw-w64 does not
@@ -42,6 +42,12 @@ OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe
 # driving a broadcast file transfer without the UI, so there is nothing to gain
 # from porting it; the UI on Windows uses the same code in-process over CGo.
 OUT += bcast_file_tool
+endif
+
+# Keys for the optional encryption: only where this build found libsodium
+# (config.mk, ARQ_CRYPTO).
+ifneq ($(findstring ARQ_HAVE_CRYPTO,$(CRYPTO_CFLAGS)),)
+OUT += mercury_keygen
 endif
 
 # Default target
@@ -63,9 +69,12 @@ broadcast_diag_rx: broadcast_diag_rx.c ../datalink_broadcast/kiss.c ../modem/fra
 watterson_test: watterson_test.c ../common/watterson.c ../common/mercury_prng.c
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
+mercury_keygen: mercury_keygen.c
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) $(CRYPTO_LDFLAGS)
+
 # Clean up build artifacts
 clean:
-	rm -f $(OUT) $(addsuffix .exe, $(OUT)) *.d
+	rm -f $(OUT) mercury_keygen $(addsuffix .exe, $(OUT)) *.d
 
 # Run the program
 run: broadcast_test
@@ -78,6 +87,17 @@ acquire_vs_decode: acquire_vs_decode.c bench_common.c chanutil.c ../common/watte
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
 # Several receiver variants on the same samples (docs/improvements/00-bench.md).
+# Known bits on DATAC16 control frames (docs/improvements/38, docs/KNOWN-BITS-FINDINGS.md)
+kb_bench: kb_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
+          ../datalink_arq/arq_known_bits.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c \
+          ../datalink_arq/arq_protocol.c ../datalink_arq/arith.c ../modem/framer.c ../common/virtual_clock.c \
+          ../common/hermes_log.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c \
+          ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c ../modem/mfsk/mfsk_logmap.c \
+          ../modem/mfsk/mfsk_ldpc_sp.c ../modem/mfsk/mfsk_ldpc_1_16.c \
+          ../modem/mfsk/mfsk_ldpc_2_16.c ../modem/mfsk/mfsk_ldpc_3_16.c ../modem/mfsk/mfsk_ldpc_5_16.c \
+          ../modem/mfsk/mfsk_ldpc_8_16.c ../modem/mfsk/mfsk_known_bits.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -Wno-sign-compare -I../datalink_arq -I../data_interfaces -I../audioio/ffaudio -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+
 rx_bench: rx_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/rx_blanker.c ../modem/rx_notch.c ../modem/rx_bandstop.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
@@ -155,6 +175,23 @@ resampler_bench: resampler_bench.c ../audioio/resampler.c
 rxcost_bench: rxcost_bench.c
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
+# LDPC decoder CPU per code, failing and converging (proposal 39's baseline)
+# Regenerates modem/freedv/ldpc_phi0_lut.c from phi0.c (not part of the build):
+#   make -C utils gen_phi0_lut && utils/gen_phi0_lut > modem/freedv/ldpc_phi0_lut.c
+gen_phi0_lut: gen_phi0_lut.c ../modem/freedv/phi0.c
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ $^
+
+ldpc_speed: ldpc_speed.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# ldpc_osd: the scalar path against the SIMD one (NEON, AVX2, AVX-512), same inputs
+osd_speed: osd_speed.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# OSD on DATAC16's code after a failed BP (modem/freedv/ldpc_osd.c)
+osd_real: osd_real.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
 # Idle-listen CPU per acquisition threshold (PR #455 merge condition): noise
 # in, CPU seconds / false syncs / decode attempts out, per audio second so a
 # Pi 4 and a desktop make directly comparable tables.
@@ -168,7 +205,8 @@ modem_cpu_probe: modem_cpu_probe.c bench_common.c ../modem/freedv/libfreedvdata.
 
 # MFSK waveform sweeps (pure DSP; no modem vtable, no ARQ)
 MFSK_DSP_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c \
-               ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c \
+               ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c ../modem/mfsk/mfsk_logmap.c ../modem/mfsk/mfsk_ldpc_sp.c \
+               ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c \
                ../modem/mfsk/mfsk_ldpc_3_16.c ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c
 
 # Both link libfreedvdata.a: they exercise the MFSK waveform against the
@@ -186,16 +224,24 @@ hail_suffix_sweep: hail_suffix_sweep.c ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_o
 	$(CC) $(CFLAGS) -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The pattern detector's curves, false alarms and CPU (the NAV header's basis).
-pattern_probe: pattern_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+pattern_probe: pattern_probe.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The MFSK receiver as a listening station runs it: decodes against SNR, and
 # idle CPU on noise.  A cheaper receiver must keep the first.
-mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# The MFSK demodulator-decoder loop (MERCURY_MFSK_ITERATIVE) against the bench
+# measurement it implements, end to end, and on noise
+# (docs/MFSK-ITERATIVE-FINDINGS.md).  Built on demand:
+# `make -C utils mfsk_iter_bench`.
+mfsk_iter_bench: mfsk_iter_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
+                 ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # One MFSK burst through a channel tool by file (utils/mfsk_channel_sweep.sh).
-mfsk_burst_file: mfsk_burst_file.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+mfsk_burst_file: mfsk_burst_file.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 mfsk_puncture_sweep: mfsk_puncture_sweep.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_ldpc_8_16.c
@@ -217,9 +263,11 @@ deep_floor_sim: deep_floor_sim.c ../common/watterson.c ../common/mercury_prng.c 
 # Broadcast a file to Mercury, or receive one, over the broadcast TCP/KISS port.
 BCAST_RQ_SRC = $(wildcard ../datalink_broadcast/raptorq/lib/*.c) \
                $(wildcard ../datalink_broadcast/raptorq/deps/obl/*.c)
-bcast_file_tool: bcast_file_tool.c ../datalink_broadcast/bcast_file.c $(BCAST_RQ_SRC)
+bcast_file_tool: bcast_file_tool.c ../datalink_broadcast/bcast_file.c \
+                 ../datalink_broadcast/bcast_aead.c $(BCAST_RQ_SRC)
 	$(CC) $(CFLAGS) -I../datalink_broadcast -I../datalink_broadcast/raptorq/include \
-	      -I../datalink_broadcast/raptorq/deps -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+	      -I../datalink_broadcast/raptorq/deps -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) \
+	      $(CRYPTO_LDFLAGS) -lm
 
 # Pull in the header dependencies generated by -MMD (see config.mk).  Each tool
 # is compiled+linked in one step, so -MMD writes a .d named after the binary;

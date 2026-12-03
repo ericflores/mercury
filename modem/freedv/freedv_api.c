@@ -46,6 +46,7 @@
 #include "codec2_ofdm.h"
 #include "comp_prim.h"
 #include "debug_alloc.h"
+#include "decode_chain.h"
 #include "fdmdv_internal.h"
 #include "fmfsk.h"
 #include "freedv_api_internal.h"
@@ -211,9 +212,14 @@ struct freedv *freedv_open_advanced(int mode, struct freedv_advanced *adv) {
 void freedv_close(struct freedv *freedv) {
   assert(freedv != NULL);
 
+  /* the flat LDPC decoder, if this instance built one (proposal 39) */
+  if (freedv->ldpc != NULL) ldpc_flat_release(freedv->ldpc);
+
   FREE(freedv->tx_payload_bits);
   FREE(freedv->rx_payload_bits);
   FREE(freedv->harq_llr);
+  FREE(freedv->kb_llr);
+  decode_chain_free(freedv->osd_chain);
   FREE(freedv->rx_syms_alt);
   FREE(freedv->rx_amps_alt);
   FREE(freedv->rx_syms_cp);
@@ -1765,6 +1771,18 @@ float freedv_get_modem_bandwidth_hz(struct freedv *freedv) {
   return (float)c->nc * c->rs;
 }
 
+/* Early termination of LDPC decodes that are going nowhere
+ * (docs/LDPC-EARLY-STOP-FINDINGS.md).  Set it before the instance receives:
+ * the decoder reads the flag at the start of each decode, and acts on it on
+ * DATAC1's code only. */
+void freedv_set_ldpc_early_stop(struct freedv *f, int on) {
+  if (f != NULL && f->ldpc != NULL) f->ldpc->early_stop = on ? 1 : 0;
+}
+
+int freedv_get_ldpc_early_stop(struct freedv *f) {
+  return (f != NULL && f->ldpc != NULL) ? f->ldpc->early_stop : 0;
+}
+
 void freedv_set_acq_fft_enable(struct freedv *f, bool val) {
   if (f != NULL && f->ofdm != NULL) ofdm_set_acq_fft_enable(f->ofdm, val);
 }
@@ -1916,15 +1934,20 @@ int freedv_get_rx_frame_stats(struct freedv *f,
   return 1;
 }
 
-/* Early termination of LDPC decodes that are going nowhere
- * (docs/improvements/23-rx-effort.md).  Applies to every decode of this
- * instance: the stock attempt and each fallback. */
-void freedv_set_ldpc_early_stop(struct freedv *f, int on) {
-  if (f != NULL && f->ldpc != NULL) f->ldpc->early_stop = on ? 1 : 0;
+/* The flat-array LDPC decoder (docs/improvements/39-ldpc-speed.md): the same
+ * results bit for bit, faster.  The decoder is built on the first decode
+ * with this on and freed with the instance. */
+void freedv_set_ldpc_fast(struct freedv *f, int on) {
+  if (f != NULL && f->ldpc != NULL) f->ldpc->fast = on ? 1 : 0;
 }
 
-int freedv_get_ldpc_early_stop(struct freedv *f) {
-  return (f != NULL && f->ldpc != NULL) ? f->ldpc->early_stop : 0;
+int freedv_get_ldpc_fast(struct freedv *f) {
+  return (f != NULL && f->ldpc != NULL) ? f->ldpc->fast : 0;
+}
+
+/* 1 once this instance has built its flat decoder (test hook). */
+int freedv_ldpc_flat_built(struct freedv *f) {
+  return (f != NULL && f->ldpc != NULL && f->ldpc->flat != NULL) ? 1 : 0;
 }
 
 /* Noise-aware soft bits (docs/improvements/07-noise-aware-llr.md): keep a

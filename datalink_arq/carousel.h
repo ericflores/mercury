@@ -144,8 +144,14 @@ typedef struct {
     uint8_t  k;                     /* continuation slots after the response slot */
     uint8_t  done;                  /* slots I heard S's keydown in, end to end */
     uint8_t  mk;                    /* its id */
-    bool     pat;                   /* a pattern: S's answers name no id */
+    uint8_t  flags;                 /* CAR_LOG_*, below */
 } car_mlog_t;
+#define CAR_LOG_PAT         1u      /* a pattern: S's answers name no id */
+#define CAR_LOG_AFTER_ROUND 2u      /* keyed after a round of S's heard since my keydown
+                                       before it: S is mid-stream (m_watch) */
+#define CAR_LOG_KEPT        4u      /* m_watch has kept its continuation slots (said once) */
+#define CAR_LOG_WATCHED     8u      /* m_watch freed its slots on silence alone: a guess
+                                       a round of S's in one of them proves wrong */
 
 typedef struct {
     car_io_t io;
@@ -291,6 +297,7 @@ typedef struct {
     int      stale_rounds;          /* floor rounds in a row that carried nothing new */
     const char *failed;             /* car_failed() */
     bool     peer_hi_known;
+    bool     opened_any;            /* I have opened a block this session (car_opened_block) */
     car_rblock_t rb[CAR_WIN];
     uint8_t  rbase;
     int      done_in_round;
@@ -475,18 +482,21 @@ uint64_t car_drain_budget_ms(const car_t *c);
  * over, for an answer not heard yet -- it may be on the air until then.  0
  * when no such answer is due (only to a later keydown, or none). */
 uint64_t car_answer_due_ms(const car_t *c, uint64_t keyed_by);
-/* Either end: how long after my last keydown the round it asked for may be
- * on the air unsensed -- a PSK rung's, whose decoder finds a frame only
- * once it has ended and reports no sync (modem_psk.c).  0 for any other
- * rung, or when I asked for nothing.  The caller's poll fills poll_level and
- * poll_n as the callee's does (send_poll_ex): without it the caller's ABORT
- * DISCONNECT keyed over a PSK3 round it had asked for (sim, -2/-1 dB, 2 of
- * 60 ABORT moments each, #628 review). */
+/* Either end: how long after my last keydown the peer's next one may be
+ * on the air unsensed -- a PSK frame's decoder finds it only once it has
+ * ended and reports no sync (modem_psk.c).  The round my keydown asked for
+ * on a PSK rung, and the short control frame in front of it from a peer
+ * that hears me well; 0 when neither can come.  The caller's poll fills
+ * poll_level and poll_n as the callee's does (send_poll_ex): without it the
+ * caller's ABORT DISCONNECT keyed over a PSK3 round it had asked for (sim,
+ * -2/-1 dB, 2 of 60 ABORT moments each, #628 review); without the short
+ * frame the callee's keyed over the caller in 4-12 of 60 at 3-12 dB (#629
+ * review). */
 uint32_t car_unsensed_round_ms(const car_t *c);
-/* The caller, with its control on the floor: the time by which a floor poll
- * of mine has had a chance to reach a callee that heard my last frame before
- * my silence moved it there, and falls back to the floor only after its own
- * silence (#623).  0 when my control is not on the floor.
+/* The caller: the time by which my silence has moved my control to the
+ * floor and a floor poll of mine has had a chance to reach a callee that
+ * heard my last frame before the move, and falls back to the floor only
+ * after its own silence (#623), whether the move has come yet or not.
  * The callee: the time by which the caller's silence has moved its control
  * to the floor, counted from my last keydown, and a floor poll of its has
  * had a chance to reach me listening there.  0 before I have keyed. */
@@ -494,6 +504,28 @@ uint64_t car_recover_by_ms(const car_t *c);
 /* The caller has heard the callee say its application has hung up (M_END),
  * whether or not everything of the callee's has arrived since. */
 bool     car_peer_ending(const car_t *c);
+/* Known bits (docs/improvements/38): the bits of a control frame of the
+ * peer's that are fixed once its type is assumed -- what a receiver whose
+ * decode of the frame failed may pin to decode it again (the CRC stays the
+ * judge).  Fills value and mask (CAR_POLL_BYTES each, the frame as
+ * encode_ctl lays it out); false when the type fixes nothing.
+ *   CAR_KNOWN_STATUS  a STATUS: 92 bits (send_status sets only the poll id,
+ *                     has-data, control-deaf, SNR, highest block, unopened
+ *                     and the backlog hint);
+ *   CAR_KNOWN_REQ     a REQ: 81 bits (send_req: no loss, base, needs, gap,
+ *                     handover rung or handover frames);
+ *   CAR_KNOWN_POLL_UNSEEN  a POLL to an end that has never opened a block
+ *                     (car_opened_block false): 64 bits, every need "none
+ *                     seen" and no gap.  Its type (0, or 3 from an ending
+ *                     peer) is not fixed.
+ * A frame on the floor (to a control-deaf peer) has another layout: the
+ * byte CAR_CTL_FLOOR_MARK, these CAR_POLL_BYTES, then zeros to the end of
+ * the floor's frame (put_ctl in carousel.c). */
+enum { CAR_KNOWN_STATUS = 1, CAR_KNOWN_REQ, CAR_KNOWN_POLL_UNSEEN };
+#define CAR_CTL_FLOOR_MARK 0x07
+bool   car_ctl_known(int kind, uint8_t value[CAR_POLL_BYTES], uint8_t mask[CAR_POLL_BYTES]);
+/* I have opened a block in this session: the peer may know of it. */
+bool   car_opened_block(const car_t *c);
 /* Bytes taken from the application that the peer has not confirmed yet. */
 size_t car_tx_inflight(const car_t *c);
 /* ...of them, those no floor BREAK has said are in: what BUFFER shows. */

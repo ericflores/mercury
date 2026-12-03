@@ -112,6 +112,12 @@ typedef enum
     ARQ_EV_RX_CAROUSEL,             /* a frame with the session's CRC seed */
     ARQ_EV_TIMER_CAROUSEL,          /* the carousel's next deadline  */
     ARQ_EV_RX_PATTERN,              /* a pattern heard (pattern_break) */
+    ARQ_EV_RX_RIVAL,                /* a CALL/ACCEPT between other stations
+                                     * (rival_accept, car_called_crc,
+                                     * rival_caller_crc, remote_call) */
+
+    /* An ACCEPT for us from a protocol minor we do not connect to */
+    ARQ_EV_RX_ACCEPT_OLD,
 
     ARQ_EV__COUNT
 } arq_event_id_t;
@@ -157,6 +163,12 @@ typedef struct
     /* RX_CAROUSEL: how long ago the frame ended when it was decoded. */
     uint32_t rx_age_ms;
 
+    /* RX_RIVAL: an ACCEPT from car_called_crc to rival_caller_crc, or a CALL
+     * to car_called_crc from rival_caller_crc (0: unknown), remote_call its
+     * callsign ("" unknown).  arq_protocol_rival_heard. */
+    bool     rival_accept;
+    uint16_t rival_caller_crc;
+
     /* RX_PATTERN: the BREAK kind, else the session ACK. */
     bool     pattern_break;
 
@@ -171,7 +183,19 @@ typedef struct
      * when not applicable; the callee reports this as the connection's local
      * address so a station listening on multiple SSIDs shows the dialed one. */
     char     local_call[CALLSIGN_MAX_SIZE];
+
+    /* RX_CALL / RX_ACCEPT: the frame's encryption bit (arq_crypto.h). */
+    bool     crypto;
 } arq_event_t;
+
+/* The steps of a connect's encryption negotiation (crypto_negotiate). */
+typedef enum {
+    ARQ_NEG_CALL_OUT,     /* a CONNECT picks its session id (low bit
+                             clear): offer?  The offer is its low bit.     */
+    ARQ_NEG_CALL_IN,      /* we take a CALL: what it offered               */
+    ARQ_NEG_ACCEPT_OUT,   /* our ACCEPT is built: take the offer?          */
+    ARQ_NEG_ACCEPT_IN,    /* the ACCEPT of our CALL: what it took          */
+} arq_neg_step_t;
 
 /* ======================================================================
  * Session structure — replaces arq_ctx_t
@@ -401,6 +425,14 @@ typedef struct
     /** The session's MFSK floor (arq_floor_mode), set with its seed: the
      *  geometry patterns are keyed and detected at.  Optional. */
     void (*set_floor_mode)(int mode);
+    /** The connect's encryption bit (arq_crypto.h), at each step of it: the
+     *  offer as a CONNECT picks its session id, the answer as an ACCEPT is
+     *  built, and what the peer's said
+     *  (peer_bit) as we take its CALL or hear its ACCEPT.  The bits are kept
+     *  there, by session id, not in the session.  Optional: NULL never
+     *  encrypts. */
+    bool (*crypto_negotiate)(arq_neg_step_t step, const char *remote_call,
+                             uint8_t session_id, bool peer_bit);
     /** Stop what the modem is keying: a session that ends with no peer left
      *  to hear it does not play its keydown out.  Optional. */
     void (*cut_tx)(const char *why);

@@ -16,6 +16,7 @@
 #define MERCURY_MODEM_MFSK_H
 
 #include "modem_backend.h"
+#include "mfsk/mfsk_known_bits.h"   /* the known-bits types of the test API below */
 
 /* Mode integer for the MFSK fringe mode.  Chosen well clear of the FreeDV
  * mode enum (which currently tops out at QAM16C2=25) so it can never collide
@@ -41,6 +42,50 @@ static inline int mercury_mode_is_mfsk(int mode)
 }
 
 extern const modem_backend_t modem_backend_mfsk;
+
+/* ---- The demodulator-decoder loop (BICM-ID) on a failed read ----
+ * When a payload read fails its CRC, the same read goes round a loop: an
+ * exact log-MAP demapper on the Rayleigh likelihood, a sum-product decoder,
+ * the decoder's extrinsic output back to the demapper as priors, the CRC after
+ * every round (modem/mfsk/mfsk_iter.h; docs/MFSK-ITERATIVE-FINDINGS.md).
+ * Receiver only, no wire change.  Off by default; with it off nothing of it
+ * runs or is allocated. */
+
+/* The ini value (audio:rx_mfsk_iterative), set at start-up before the
+ * instances are opened.  MERCURY_MFSK_ITERATIVE, when set, wins: 1 on,
+ * anything else off.  An instance reads the setting once, when it is opened. */
+void modem_mfsk_set_iterative(int on);
+
+/* One instance's loop on or off, whatever the setting (tests and bench
+ * tools; not while the instance decodes).  Switching it on allocates its
+ * workspace.  Returns whether it is on. */
+int mfsk_be_set_iterative(void *ctx, int on);
+
+/* The known-bits hypotheses through the loop as well (mfsk_known_bits.h,
+ * mfsk_kb_after_loop), on a read every other decode failed: the ini value
+ * (audio:rx_mfsk_kb_loop), MERCURY_MFSK_KB_LOOP=1 wins when set.  Nothing
+ * unless the instance has the loop and known bits on too.  Off by default.
+ * mfsk_be_set_kb_loop: one instance, whatever the setting (tests, bench). */
+void modem_mfsk_set_kb_loop(int on);
+int mfsk_be_set_kb_loop(void *ctx, int on);
+int mfsk_be_get_iterative(void *ctx);
+
+/* How the last frame the instance delivered was decoded: 0 its stock decode,
+ * 1 the HARQ combination, MFSK_DECODE_PATH_ITERATIVE the loop.  The number
+ * follows the OFDM receiver's decode paths (2-6), so a timing log's
+ * "rx decode path" lines name it the same way. */
+#define MFSK_DECODE_PATH_ITERATIVE 7
+int mfsk_be_rx_decode_path(void *ctx);
+
+/* For tests and bench tools: called after the stock decode of every payload
+ * read with its bins (nsym x nc mfsk_cplx, as mfsk_demod takes them), its N
+ * de-interleaved LLRs and the stock verdict, before the loop.  Non-zero
+ * reports the read as failed (no loop, nothing delivered), so a tool can
+ * have the receiver make every read a failing frame gets.  NULL (the
+ * default) for none. */
+typedef int (*mfsk_read_hook_fn)(void *user, const void *rb, int nsym, int nc,
+                                 const float *llr, int n, int stock_pass);
+void mfsk_be_set_read_hook(void *ctx, mfsk_read_hook_fn fn, void *user);
 
 /* ---- Pattern ACK (Welch-Costas tone burst) helpers ----
  * A pattern ACK is a short tone burst — no preamble, no LDPC.  The datalink
@@ -161,5 +206,30 @@ void mfsk_pattern_window_reset(mfsk_pattern_window_t *w);
 
 /* Free the window's buffer (safe on a zeroed or already-freed window). */
 void mfsk_pattern_window_free(mfsk_pattern_window_t *w);
+
+/* ---- Known bits on the floor (docs/KNOWN-BITS-FLOOR-FINDINGS.md) ----
+ * The receive path is kb_set / kb_hit in the backend's vtable.  These two
+ * are for the tests and the bench (utils/kb_bench floor).
+ *
+ * modem_mfsk_set_read_tap: call fn after every payload read the instance
+ * makes, with the read's soft bits (n of them, in code order: payload bits
+ * first, MSB first, then the parity; positive meaning 0), its stock verdict
+ * (the CRC of the plain decode), before any hypothesis is tried, and the
+ * depadded FFT bins mfsk_demod demapped them from (nsym symbols of ncar
+ * bins, each bin its real and imaginary part).  fn NULL: none (the
+ * default).  It changes nothing the receiver does.
+ *
+ * modem_mfsk_kb_decode: decode llr (soft bits as a read tap gets them)
+ * under the hypothesis h exactly as a failed read is decoded again, with the
+ * instance's seed and decoder; bytes_out gets the decode's frame (payload
+ * and CRC16) whatever the verdict.  Returns 1 if the frame would be taken:
+ * the decode converged (its hard decisions are a codeword), every pinned
+ * bit came out as pinned, and the CRC16 is of h's class.  r, if not NULL,
+ * gets each of the three apart, for the bench's alternative rules. */
+typedef mfsk_kb_read_tap_fn modem_mfsk_read_tap_fn;
+void modem_mfsk_set_read_tap(void *ctx, modem_mfsk_read_tap_fn fn, void *arg);
+typedef mfsk_kb_result_t modem_mfsk_kb_result_t;
+int  modem_mfsk_kb_decode(void *ctx, const float *llr, const modem_kb_hyp_t *h, uint8_t *bytes_out,
+                          modem_mfsk_kb_result_t *r);
 
 #endif /* MERCURY_MODEM_MFSK_H */

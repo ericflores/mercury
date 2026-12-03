@@ -32,7 +32,11 @@
 extern int arq_test_session_bw_hz;   /* arq_test_stubs.c: the negotiated BW */
 
 void setUp(void)    { }
-void tearDown(void) { arq_test_session_bw_hz = ARQ_BANDWIDTH_FULL_HZ; }
+void tearDown(void)
+{
+    arq_test_session_bw_hz = ARQ_BANDWIDTH_FULL_HZ;
+    atomic_store(&arq_silence_fallback_s, ARQ_SILENCE_FALLBACK_S_DEFAULT);
+}
 
 static sim_t *make_sim(uint64_t seed, double per)
 {
@@ -857,7 +861,10 @@ static int ctl_loss_abort_told(int n, uint64_t seed0) { return ctl_loss_abort_to
  * to a round, then the one DISCONNECT on DATAC16.  That one DISCONNECT now
  * goes twice in its keydown to a caller that hears the control mode below
  * -3 dB (unretried_disconnect_copies): 28 (115 of 120 from seed 1000,
- * against 105). */
+ * against 105).  The short control frame's hold in an idle session put
+ * the DISCONNECT into the caller's idle poll: 27 (#629 review; 314 of 360
+ * from seeds 300, 1000 and 5000); held only where the caller answers
+ * (car_unsensed_round_ms), 341 of 360, as without it. */
 void test_car_ctl_loss_callee_abort_tells_the_caller(void)
 {
     int told = ctl_loss_abort_told(30, 300);
@@ -1025,6 +1032,22 @@ void test_car_caller_abort_keeps_off_a_psk_round(void)
     abort_sweep(false, 60, -1.0, &untold, &cases);
     TEST_ASSERT_TRUE_MESSAGE(cases > 0, "no case reached the ABORT with the DISCONNECT still held");
     TEST_ASSERT_EQUAL_INT(0, untold);
+}
+
+/* ...and over the short control frame's SNRs: a caller that hears the
+ * callee well opens its keydown with it, and it raises no sync either, so
+ * nothing senses the keydown until its round.  The callee keyed its
+ * DISCONNECT over the caller in 4, 12 and 7 of 60 ABORT moments at 3, 6
+ * and 12 dB (#629 review); it waits out a short control frame too. */
+void test_car_callee_abort_keeps_off_a_short_control_frame(void)
+{
+    static const double db[] = { 3.0, 9.0, 12.0, 15.0 };
+    for (size_t i = 0; i < sizeof db / sizeof db[0]; i++) {
+        int untold, cases;
+        abort_sweep(true, 60, db[i], &untold, &cases);
+        TEST_ASSERT_TRUE_MESSAGE(cases > 0, "no case reached the ABORT with the DISCONNECT still held");
+        TEST_ASSERT_EQUAL_INT(0, untold);
+    }
 }
 
 /* Request and reply, as UUCP talks: A's request arrives, B's application
@@ -1377,6 +1400,26 @@ void test_car_callee_watchdog_waits_for_the_floor_poll(void)
     arq_conn.bw = bw;
 }
 
+/* silence_fallback_s at 230: the caller's silence moves its control at the
+ * first keydown end at or after 230 s, which may be past its 240 s
+ * watchdog, and car_recover_by_ms counted only once the move had come.  The
+ * caller ended the session with the floor never tried: at 2300 Hz, the last
+ * frame heard at 225.46 s, the last keydown before the mark ended 0.2 s
+ * short of the rule (seed 1173); at BW500 seed 2473.  14 of 3000 sessions
+ * over the cells measured, none with the bound held before the move. */
+void test_car_watchdog_waits_for_a_late_silence(void)
+{
+    int bw = arq_conn.bw;
+    atomic_store(&arq_silence_fallback_s, 230);
+    TEST_ASSERT_TRUE_MESSAGE(script_completes(1173, 1, "B90/A120/B6/A600/B45/A5/B400/A3/B3"),
+                             "silence 230 fade:-5 seed 1173");
+    arq_conn.bw = ARQ_BANDWIDTH_NARROW_HZ;
+    arq_test_session_bw_hz = ARQ_BANDWIDTH_NARROW_HZ;
+    bool ok = script_completes(2473, 1, "B90/A85/B5/A300/B3/A3");
+    arq_conn.bw = bw;
+    TEST_ASSERT_TRUE_MESSAGE(ok, "silence 230 BW500 fade:-5 seed 2473");
+}
+
 /* On air, 2026-11-16 18:32 (KG9NI calling K7EK, 1.9.24): K7EK sent its BBS's
  * last 3 bytes, KG9NI's BPQ32 hung up as they arrived, and KG9NI's one
  * DISCONNECT went unheard.  Its retry waited for K7EK's answer slot until
@@ -1470,6 +1513,7 @@ int main(void)
     RUN_TEST(test_car_step_drop_watchdog_waits_for_the_floor_answer);
     RUN_TEST(test_car_watchdog_waits_for_the_callee_at_the_floor);
     RUN_TEST(test_car_callee_watchdog_waits_for_the_floor_poll);
+    RUN_TEST(test_car_watchdog_waits_for_a_late_silence);
     RUN_TEST(test_car_disconnect_quiet_peer_one_try);
     RUN_TEST(test_car_disconnect_after_reply_is_prompt);
     RUN_TEST(test_car_winlink_tail_ends_cleanly);
@@ -1494,6 +1538,7 @@ int main(void)
     RUN_TEST(test_car_callee_abort_tells_the_caller_whole_sweep);
     RUN_TEST(test_car_callee_abort_keeps_off_a_psk_round);
     RUN_TEST(test_car_caller_abort_keeps_off_a_psk_round);
+    RUN_TEST(test_car_callee_abort_keeps_off_a_short_control_frame);
     RUN_TEST(test_car_reply_during_final_poll);
     RUN_TEST(test_car_fuzz);
     RUN_TEST(test_car_bandwidth_caps_the_rungs);

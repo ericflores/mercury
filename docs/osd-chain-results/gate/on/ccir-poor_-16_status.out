@@ -1,0 +1,6 @@
+chain chan ccir-poor x -16.00 type STATUS seed 2016 trials 500 meanSNR3k -13.28 | acquired 132  stock 24 (4.8%)  failed packets 107 (garbage 35, real 72)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 50 (10.0%)  kb+chain 105 (21.0%)  osd0 40 (8.0%)  full 105 (21.0%) | real failed packets recovered: kb 26  kb+chain 72  osd0 16  full 72 | by the chain: from hypotheses 81, only from osd0 0, hypotheses but not osd0 65
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 26  kb+chain 270  osd0 704  full 446 | the chain receiver: 775 calls, 19369 BP iterations, 666 OSD runs, delivered from BP 20, from OSD 77
+  CPU ms per failed packet (all 107): kb 11.66  kb+chain 1.72  osd0 3.10  full 2.46 | per hypothesis tried: kb 6.64 (188)  chain 1.38 (133) | per osd0 3.10
+  CPU ms per failed packet, distribution over 107: known bits min 1.39 median 12.63 p95 17.72 max 19.86 | full chain min 0.11 median 1.46 p95 7.38 max 9.43
+  controls: wrong hypotheses through the chain: 535 decodes, 1824 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 428 decodes, 3424 CRC checks, accepted 0; the right hypothesis 856 decodes, 3424 CRC checks, accepted 0

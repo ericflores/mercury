@@ -219,6 +219,34 @@ void ldpc_decode_frame(struct LDPC *ldpc, int *parityCheckCount, int *iter,
   }
 }
 
+/* A decode's hard decisions are a codeword when the parity the encoder
+ * computes from their data part is their parity part: the parity part of
+ * these codes is a staircase, so a codeword's parity follows from its data.
+ * This is the test of convergence the decoder's own count is not: that count
+ * is taken from the extrinsic signs of the iteration before, and near a
+ * cliff it can stay a check or two short with every bit right, or, after an
+ * iteration that moved bits, be complete for decisions that are not a
+ * codeword (docs/improvements/README.md, pitfall 21). */
+int ldpc_codeword_ok(struct LDPC *ldpc, const uint8_t out_char[]) {
+  int K = ldpc->ldpc_data_bits_per_frame;
+  int P = ldpc->NumberParityBits;
+  int i;
+
+  if (ldpc->protection_mode == LDPC_PROT_2020) {
+    for (i = ldpc->data_bits_per_frame; i < K; i++)
+      if ((out_char[i] & 1) != 1) return 0;
+  } else if (ldpc->protection_mode != LDPC_PROT_EQUAL) {
+    return 0;
+  }
+  unsigned char ibits[K];
+  unsigned char pbits[P];
+  for (i = 0; i < K; i++) ibits[i] = out_char[i] & 1;
+  encode(ldpc, ibits, pbits);
+  for (i = 0; i < P; i++)
+    if (pbits[i] != (out_char[K + i] & 1)) return 0;
+  return 1;
+}
+
 /* Count uncoded (raw) bit errors over frame, note we don't include UW
    of txt bits as this is done after we dissassemmble the frame */
 

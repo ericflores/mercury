@@ -8,9 +8,13 @@
 #include "freedv_api.h"
 #include "codec2_ofdm.h"
 #include "../common/hermes_log.h"
+#include "../datalink_arq/arq_protocol.h" /* ARQ_CONTROL_MODE */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <stdatomic.h>
+#include <stdlib.h>
 
 /* ctx is the struct freedv *. */
 #define FDV(ctx) ((struct freedv *)(ctx))
@@ -142,26 +146,123 @@ static int noise_weight_setting(void)
 }
 
 /* Early termination of LDPC decodes that are going nowhere
- * (docs/improvements/23): a frame that fails spends 100 iterations finding
- * that out, and every optional decode attempt pays that again.  With this on
- * a decode whose count of satisfied parity checks has stalled below 80 % is
- * abandoned.  OFF unless asked for: audio:rx_early_stop in the ini
+ * (docs/LDPC-EARLY-STOP-FINDINGS.md): a frame that fails spends the decoder's
+ * whole iteration limit finding that out.  With this on a DATAC1 decode whose
+ * count of satisfied parity checks has stalled below 70 % is abandoned; the
+ * flag reaches every instance, and the decoder ignores it on the other codes.
+ * OFF unless asked for: audio:rx_early_stop in the ini
  * (modem_freedv_set_early_stop(), before the instances are opened) or
- * MERCURY_RX_EARLY_STOP=1, which wins when set (any other value switches it
- * off). */
-static int g_early_stop = 0;
+ * MERCURY_RX_EARLY_STOP, which wins when set ("1" switches it on, any other
+ * value off).  Both are read here, when an instance is opened, never while
+ * decoding. */
+static atomic_int g_early_stop = 0;
 
 void modem_freedv_set_early_stop(int on)
 {
-    g_early_stop = on ? 1 : 0;
+    atomic_store(&g_early_stop, on ? 1 : 0);
 }
 
 static int early_stop_setting(void)
 {
     const char *e = getenv("MERCURY_RX_EARLY_STOP");
     if (!e || !*e)
-        return g_early_stop || modem_freedv_rx_all();
+        return atomic_load(&g_early_stop) || modem_freedv_rx_all();
     return e[0] == '1';
+}
+
+/* The flat-array LDPC decoder (docs/improvements/39-ldpc-speed.md): bit
+ * for bit the stock decoder's results (tests/modem/test_ldpc_flat.c), 1.3-1.8x
+ * faster on x86 and 2.6-2.8x on a Pi 3 for the long codes.  Nothing decoded
+ * changes, only CPU, so it is part of MERCURY_RX_ALL like the other receiver
+ * switches.  OFF unless asked for: audio:rx_ldpc_fast in the ini
+ * (modem_freedv_set_ldpc_fast(), before the instances are opened) or
+ * MERCURY_LDPC_FAST=1, which wins when set (any other value switches it
+ * off). */
+static int g_ldpc_fast = 0;
+
+void modem_freedv_set_ldpc_fast(int on)
+{
+    g_ldpc_fast = on ? 1 : 0;
+}
+
+static int ldpc_fast_setting(void)
+{
+    const char *e = getenv("MERCURY_LDPC_FAST");
+    if (!e || !*e)
+        return g_ldpc_fast || modem_freedv_rx_all();
+    return e[0] == '1';
+}
+
+/* Known bits (docs/improvements/38, first stage): the control decoder keeps
+ * the soft bits of a frame that failed every attempt, so that it can decode
+ * it again with the bits the ARQ says it knows pinned (modem.c,
+ * rx_decoder_consume_chunk).  Only the control mode's instances keep them:
+ * the ARQ predicts control frames only.  Receiver only.  OFF unless asked
+ * for: audio:rx_known_bits in the ini (modem_freedv_set_known_bits(), before
+ * the instances are opened) or MERCURY_KNOWN_BITS=1, which wins when set
+ * (any other value switches it off).  The same switch hands the
+ * hypotheses to the MFSK floor's decoders, which try them on a failed read
+ * themselves (modem.c, known_bits_floor_sync; docs/KNOWN-BITS-FLOOR-
+ * FINDINGS.md).  Not part of MERCURY_RX_ALL: its measurements are its own
+ * (docs/KNOWN-BITS-FINDINGS.md). */
+static int g_known_bits = 0;
+
+void modem_freedv_set_known_bits(int on)
+{
+    g_known_bits = on ? 1 : 0;
+}
+
+int modem_freedv_known_bits(void)
+{
+    const char *e = getenv("MERCURY_KNOWN_BITS");
+    if (e && *e)
+        return e[0] == '1';
+    return g_known_bits;
+}
+
+/* The decode chain (docs/OSD-CHAIN-FINDINGS.md, proposal 38): on the control
+ * mode's instances, a packet that failed every attempt is decoded again with
+ * a capped sum-product and OSD order 2 behind the CRC: under each of the
+ * ARQ's known-bits hypotheses (when that switch is on too) and once with
+ * nothing known but the code's own unused bits.  Receiver only.  OFF unless
+ * asked for: audio:rx_osd in the ini (modem_freedv_set_osd(), before the
+ * instances are opened) or MERCURY_OSD=1, which wins when set (any other
+ * value switches it off).  Read once at open, never in the decode path.  Not
+ * part of MERCURY_RX_ALL until measured in sessions. */
+static int g_osd = 0;
+
+void modem_freedv_set_osd(int on)
+{
+    g_osd = on ? 1 : 0;
+}
+
+int modem_freedv_osd(void)
+{
+    const char *e = getenv("MERCURY_OSD");
+    if (e && *e)
+        return e[0] == '1';
+    return g_osd;
+}
+
+/* The chain's OSD gate (docs/OSD-CHAIN-FINDINGS.md, "The OSD gate"): no OSD
+ * on a failed packet whose capped sum-product left more than about half the
+ * parity checks unsatisfied.  In the bench it saved about a tenth of the
+ * chain's CPU and lost 1 recovery in 1,300 to 1,500.  OFF unless asked for: audio:rx_osd_gate
+ * in the ini (modem_freedv_set_osd_gate()) or MERCURY_OSD_GATE=1, which wins
+ * when set.  Read once at open. */
+static int g_osd_gate = 0;
+
+void modem_freedv_set_osd_gate(int on)
+{
+    g_osd_gate = on ? 1 : 0;
+}
+
+int modem_freedv_osd_gate(void)
+{
+    const char *e = getenv("MERCURY_OSD_GATE");
+    if (e && *e)
+        return e[0] == '1';
+    return g_osd_gate;
 }
 
 /* Channel telemetry (docs/improvements/10, first part): one "chanstats:"
@@ -196,6 +297,7 @@ static void *fdv_open(int mode)
     {
         char codename[80] = "H_256_768_22";
         struct freedv_advanced adv = {0, 4, 50, 8000, 750, 250, codename};
+        /* no early-stop setting: the rule applies to DATAC1's code only */
         return freedv_open_advanced(mode, &adv);
     }
     struct freedv *f = freedv_open(mode);
@@ -206,6 +308,14 @@ static void *fdv_open(int mode)
         freedv_set_profile_track(f, profile_track_setting());
         freedv_set_noise_weight(f, noise_weight_setting());
         freedv_set_ldpc_early_stop(f, early_stop_setting());
+        freedv_set_ldpc_fast(f, ldpc_fast_setting());
+        if (mode == ARQ_CONTROL_MODE && modem_freedv_known_bits())
+            freedv_set_known_bits(f, 1);
+        if (mode == ARQ_CONTROL_MODE && modem_freedv_osd())
+        {
+            freedv_set_osd_gate(f, modem_freedv_osd_gate());
+            freedv_set_osd(f, 1);
+        }
         g_chanstats_on = chanstats_setting();
         freedv_set_noise_stats(f, g_chanstats_on);
     }
@@ -310,6 +420,24 @@ static void fdv_set_crc_seed(void *ctx, uint16_t seed, int accept_plain)
 static int  fdv_rx_crc_seeded(void *ctx)      { return freedv_get_rx_crc_seeded(FDV(ctx)); }
 static void fdv_unsync(void *ctx)             { freedv_set_sync(FDV(ctx), FREEDV_SYNC_UNSYNC); }
 static int  fdv_get_freq_offset(void *ctx, float *hz) { return freedv_get_freq_offset(FDV(ctx), hz); }
+static int  fdv_kb_failed(void *ctx)          { return freedv_failed_available(FDV(ctx)); }
+static int  fdv_kb_redecode(void *ctx, const uint8_t *known, const uint8_t *mask, int nbytes,
+                            int crc_class, uint8_t *bytes_out)
+{
+    if (!freedv_redecode_known(FDV(ctx), known, mask, nbytes, crc_class, bytes_out))
+        return 0;
+    return freedv_get_bits_per_modem_frame(FDV(ctx)) / 8;
+}
+
+static int  fdv_kb_osd(void *ctx, uint8_t *bytes_out, int *crc_class)
+{
+    int cls = freedv_redecode_osd(FDV(ctx), bytes_out);
+    if (!cls)
+        return 0;
+    if (crc_class)
+        *crc_class = cls;
+    return freedv_get_bits_per_modem_frame(FDV(ctx)) / 8;
+}
 
 const modem_backend_t modem_backend_freedv = {
     .name             = "freedv",
@@ -337,4 +465,7 @@ const modem_backend_t modem_backend_freedv = {
     .set_crc_seed     = fdv_set_crc_seed,
     .rx_crc_seeded    = fdv_rx_crc_seeded,
     .get_freq_offset  = fdv_get_freq_offset,
+    .kb_failed        = fdv_kb_failed,
+    .kb_redecode      = fdv_kb_redecode,
+    .kb_osd           = fdv_kb_osd,
 };

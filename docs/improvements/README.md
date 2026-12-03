@@ -12,12 +12,6 @@ Read this file first, then the spec of the proposal you are working on.
 Work top to bottom unless told otherwise. "Depends on" lists what must exist
 first.
 
-**This branch is the subset proposed upstream.** Two things that were built
-and measured on the development branch (`claude/mercury-adaptive-modem-o5hsi7`) are not in
-it, and their rows below say why: the decision-directed attempt of proposal
-20 and the classification of proposal 10. Their code, tests, findings and
-bench tokens are on that branch.
-
 **Merged with upstream 1.9.26 on 2026-11-30** (448 commits since the
 1.9.23 base). What that changes for this table:
 
@@ -58,13 +52,13 @@ bench tokens are on that branch.
 | 5 | [07-noise-aware-llr.md](07-noise-aware-llr.md) | #7 | receiver only | 00, 09 (shares the fallback path) | implemented: weights behind `MERCURY_NOISE_WEIGHT` and the automatic carrier notch behind `MERCURY_NOTCH`; findings in `docs/NOISE-WEIGHT-FINDINGS.md`: the notch for unmodulated carriers, the weights for a modulated narrow signal inside a wide mode (DATAC1 0 → 39 of 40 with an RTTY-like signal 3 dB under the burst); time weights, fading with an FSK interferer, on-air to do |
 | 6 | [08-impulse-blanker.md](08-impulse-blanker.md) | #8 | receiver only | 00 | implemented behind `MERCURY_BLANKER`, findings in `docs/BLANKER-FINDINGS.md`; MFSK bench, periodic mode, real static to do |
 | 7 | [02-qam16c2-tx-clip.md](02-qam16c2-tx-clip.md) | #2 | transmitter only | nothing | **done upstream** (1.9.25): QAM16C2 is clipped by default at the drive this proposal measured (2.0, gain 1.0), tried on the air there (`docs/CLIPPED-QAM16C2-FINDINGS.md`, "On the air"). This fork's switch `MERCURY_QAM16C2_CLIP` and its test were removed in the merge of 2026-11-30 |
-| 8 | [20-decision-directed.md](20-decision-directed.md) | #20 | receiver only | 09, 19, 23 | first phase implemented and measured on branch `claude/mercury-adaptive-modem-o5hsi7`, not part of this proposal: about 0.3 dB on the long codes on top of 09 + 19, nothing on NVIS, up to half as much CPU again on frames that fail (`docs/DECISION-DIRECTED-FINDINGS.md` on that branch) |
+| 8 | [20-decision-directed.md](20-decision-directed.md) | #20 | receiver only | 09, 19, 23 | first phase implemented behind `MERCURY_DD`, findings in `docs/DECISION-DIRECTED-FINDINGS.md`; the genie as a bench variant, the NVIS phase to do |
 | 9 | [03-directed-acquisition.md](03-directed-acquisition.md) | #3 | receiver only | 00 | not measured |
 | 10 | [21-full-frame-acquisition.md](21-full-frame-acquisition.md) | #21 | receiver only | 00; complements 03 | arithmetic only |
-| 11 | [10-channel-telemetry.md](10-channel-telemetry.md) | #10 | receiver only, logging | 07 (residuals) | telemetry implemented behind `MERCURY_CHANSTATS` (a line per packet: mode, ok, path, SNR, offset, parity, iterations, noisiest carrier, Doppler, delay, EVM), findings in `docs/CHANSTATS-FINDINGS.md`; the first classification was implemented and measured on branch `claude/mercury-adaptive-modem-o5hsi7`, not part of this proposal: labels disturbed NVIS as noise (58 of 58); gap statistics, blanker fraction, round line, status snapshot, `onair_logs.py` to do |
+| 11 | [10-channel-telemetry.md](10-channel-telemetry.md) | #10 | receiver only, logging | 07 (residuals) | implemented behind `MERCURY_CHANSTATS` (a line per packet: mode, ok, path, SNR, offset, parity, iterations, noisiest carrier, Doppler, delay, EVM, first classification), findings in `docs/CHANSTATS-FINDINGS.md`: AWGN, tone, flutter and a clipped transmitter named in 97-100 % of frames, the 7 ms disturbed NVIS case is not detected; gap statistics, blanker fraction, round line, status snapshot, `onair_logs.py` to do |
 | 12 | [06-mfsk-metrics.md](06-mfsk-metrics.md) | #6 | receiver only | 00 | not measured |
-| 13 | [05-apriori-redecode.md](05-apriori-redecode.md) | #5 | receiver only | 09 (fallback path) | not measured |
-| 14 | [12-osd.md](12-osd.md) | #12 | receiver only | nothing | not measured |
+| 13 | [05-apriori-redecode.md](05-apriori-redecode.md) | #5 | receiver only | 09 (fallback path) | phase 3 (control frames) implemented behind `MERCURY_KNOWN_BITS` with proposal 38's first stage (row 34): the modem side (`freedv_redecode_known`) is the API phases 1-2 need. First measurement in `docs/OSD-KNOWN-BITS-FINDINGS.md`; the built feature in `docs/KNOWN-BITS-FINDINGS.md`; the same on the MFSK floor's control frames in `docs/KNOWN-BITS-FLOOR-FINDINGS.md`. Payload frames (phases 1-2) to do |
+| 14 | [12-osd.md](12-osd.md) | #12 | receiver only | nothing | first measurement on DATAC16 (`docs/OSD-KNOWN-BITS-FINDINGS.md`): OSD-2 ordered by accumulated BP posteriors recovers 45-56 % of BP failures (AWGN) and 24-42 % (CCIR Poor), 80-96 % with known bits, ~1 ms; the CRC must stay the check (as parity it let wrong decodes through); end to end only 0.1-1 dB because acquisition dominates |
 | 15 | [11-diversity.md](11-diversity.md) | #11 | receiver only, needs hardware | nothing | not measured |
 | 16 | [22-neural-receiver.md](22-neural-receiver.md) | #22 | research (GPU for training) | 00, 20 as the baseline to beat | not started; yardsticks measured |
 | 17 | [27-impairment-classifier.md](27-impairment-classifier.md) | #27 | research (GPU for training); receiver only if it wins | 10 (features and the rules to beat), 00, 23; 07 and 08 for most of its actions | not started; design only |
@@ -83,6 +77,9 @@ bench tokens are on that branch.
 | 30 | [33-shadow-decoder.md](33-shadow-decoder.md) | #33 | receiver side, test instrument | 00 (`rx_replay` is its offline form) | design only: a second decoder on the same audio with the switches under test on, logging what it would have decoded, for A/B on the air |
 | 31 | [36-scanning-gateways.md](36-scanning-gateways.md) | #36 | call element; station and host side | 00 | design only: a short knock repeated for a scan cycle so that a scanning gateway stops after a dwell of about a second, then hops both ends compute from the gateway's callsign and the time (NTP, WWV or CHU, or the time in a gateway's own frames; no beacon). Phase 0, how short a knock can be at the floor's SNR, is the next measurement. Answers upstream's 527 |
 | 32 | [35-parallel-narrow-sessions.md](35-parallel-narrow-sessions.md) | #35 | receiver and station side; phase 3 a turn rule | 00, 16, the BW500 ladder | looked at, not built: one 500 Hz decoder costs 1.3 % of a core; a session is one process (global state); a neighbour 10 dB stronger takes DATAN1 from 40 to 0 of 40 without a slot filter (24 with one), 20 dB stronger to 0; the hard part is that one radio transmits to one slot at a time |
+| 33 | [37-calibrated-parameters.md](37-calibrated-parameters.md) | #37 | tooling and process | 00; upstream PR 702 | design only: receiver parameters such as the early-termination thresholds measured per mode and switch set, every run stored, each value chosen statistically and compiled in as a generated table, regenerated and reviewed at each release; opt-in telemetry later. Prompted by upstream's review of PR 702, where values chosen with the fork's switches on lost frames on the stock receiver |
+| 34 | [38-decode-chain.md](38-decode-chain.md) | #38 | receiver only | 05, 12 | first stage (known bits on DATAC16 control frames, a BP run again after the stock decode failed) implemented behind `MERCURY_KNOWN_BITS`, findings in `docs/KNOWN-BITS-FINDINGS.md`: only bits certain from the station's state, at most two frame types a failed packet, a codeword and the CRC to accept; 0.2-0.4 dB on white noise and 0.5-0.75 dB on CCIR Poor at the 20 % point, frames delivered at the cliff 1.5-2.4 times, 0 wrong frames in 13,261 decodes that could only be wrong; the codeword rule takes 545 of the 747 right decodes (the 90 % gate would take 662): the owner's decision. Measured, not built: control frames (`docs/OSD-KNOWN-BITS-FINDINGS.md`): known bits pinned from the start, BP capped at 20-30 iterations, then OSD-2, the CRC the only judge, as many frames as 100 + OSD at under half the CPU; MFSK floor (`docs/MFSK-BICM-ID-FINDINGS.md`): known bits decode every padded control frame that reaches the decoder, the loop with a Rayleigh log-MAP demapper and sum-product +0.9 dB on CCIR Poor and NVIS, +0.36 dB on AWGN (+0.55 with the Rician metric), OSD not worth it there; **the loop implemented** behind `MERCURY_MFSK_ITERATIVE` (in `MERCURY_RX_ALL`), findings in `docs/MFSK-ITERATIVE-FINDINGS.md`: on the bench's reads it gives the bench's verdict on every one of 3,594 frames, +0.36 / +0.91 / +0.89 dB at the 50 % point among reached frames (AWGN / CCIR Poor / NVIS), end to end +0.15 / +0.77 / +0.65 dB at the 50 % point of bursts sent, no frame lost in 8,440 paired bursts, about 8 ms of x86 CPU per failed read; a metric with K estimated per read measured and not adopted. Known bits on the MFSK floor: the same on the MFSK floor's control frames, built behind the same switch (`docs/KNOWN-BITS-FLOOR-FINDINGS.md`; `modem/mfsk/mfsk_known_bits.c`): 695-776 of 784 payload bits pinned, the frames that reach the decoder delivered 97-100 % down to AWGN -12.5 dB and CCIR Poor -10.9 dB where stock takes 3-24 %; the 25 % point of bursts sent moves 0.5 dB on white noise and 2.7 dB on CCIR Poor; 0 wrong frames in 84,301 decodes that could only be wrong; in 100 sessions below the control mode's reach more connect on the 1 kHz floor (the CALL and the ACCEPT recovered), median time to complete 234 → 151 s on white noise and 243 → 212 s on CCIR Poor, completion unchanged; the codeword rule takes 95 % of the right decodes (removing the pins' disagreeing tones in the demapper would take most of the rest: measured, left to the loop). **The OSD chain implemented** behind `MERCURY_OSD` (not in `MERCURY_RX_ALL`), findings in `docs/OSD-CHAIN-FINDINGS.md`: pins, sum-product capped at 25 with the posteriors summed over the iterations, OSD-2 (list of 4), the CRC the only judge, on DATAC16 control frames that failed; of 1,634 real failed packets at the cliff (12,000 bursts, AWGN -12/-13 dB and CCIR Poor -11.2/-13.3 dB) the chain with the hypotheses recovers 87 % against 42 % for known bits alone, and with nothing known 39 %; bursts delivered 17.7 % stock, 23.5 % known bits, 30.1 % chain; about 0.15-0.3 dB (AWGN) and 0.5-1.1 dB (CCIR Poor) more than known bits at the 20 % point; 0 wrong frames; CPU per hypothesis 2.7-3.9 ms against 5-7 ms, a hopeless frame the same as today's; CRC checks a failed packet 4-6 on average, at most 20 (each 2^-16). Pi timing, on-air and the loop with the known bits pinned to do |
+| 35 | [39-ldpc-speed.md](39-ldpc-speed.md) | #39 | receiver only; stages 1-2 change nothing decoded | 23 | stage 1 built (`modem/freedv/ldpc_flat.c`, bit-identical) and wired to the modem behind `MERCURY_LDPC_FAST` (in `MERCURY_RX_ALL`): 1.3-1.8x on x86, on a Pi 3 B+ 2.8x for DATAC1 and 2.7x for DATAC17 (`docs/pi-results/`). Stage 2 built, bit-identical, x86 measured (`docs/LDPC-SIMD-FINDINGS.md`): SSE2, AVX2 and AVX-512 kernels with an exact phi0 table, 5-8x, 8-11x and 9-14x faster than stock on the long codes; the NEON kernel compiles for aarch64 and passes the identity test through an x86 emulation of its intrinsics, not yet run on a Pi (`utils/pi_ldpc_simd.sh`); then stopping rule, layered schedule and fixed point to do |
 
 Update the status column and tick the task list in the issue as work lands.
 
@@ -221,10 +218,17 @@ is in `[audio]`. "Token" is the name in `utils/rx_bench` and
 | 19 | `MERCURY_CP_RECYCLE=4` | `rx_cp_recycle = 4` | attempt from rows with the cyclic prefix averaged in (path 3) | `cpN` |
 | 26 | `MERCURY_PROFILE_TRACK=1` | `rx_profile_track = true` | the burst demodulated again with the FFT window following the delay profile (path 4) | `pt` |
 | 07 | `MERCURY_NOISE_WEIGHT=1` | `rx_noise_weight = true` | attempt with interfered carriers' soft bits scaled down (path 5) | `nw` |
+| 20 | `MERCURY_DD=1` | `rx_decision_directed = true` | attempt from a channel estimate that also uses the decoder's belief about the data (path 6) | `dd` |
 | 07 | `MERCURY_NOTCH=1` | `rx_notch = true` | automatic notch for steady carriers on the captured audio, every decoder | `nt` |
 | 30 | `MERCURY_BANDSTOP=1` | `rx_bandstop = true` | finds a narrow keyed foreign signal (RTTY, FT8) from the spectrum and cuts its stretch out of the audio of DATAC1, DATAC17 and QAM16C2's payload decoder only | `bd` (`bs` is the probe with the place given by hand) |
 | 08 | `MERCURY_BLANKER=8` | `rx_blanker = 8` | impulse blanker on the captured audio, every decoder | `bK` |
 | 23 | `MERCURY_RX_EARLY_STOP=1` | `rx_early_stop = true` | abandon LDPC decodes that are going nowhere (cheaper, not better) | `es` |
+| 39 | `MERCURY_LDPC_FAST=1` | `rx_ldpc_fast = true` | flat-array LDPC decoder, bit-identical results, less CPU (in `MERCURY_RX_ALL`) | none (changes nothing decoded) |
+| 38 | `MERCURY_KNOWN_BITS=1` | `rx_known_bits = true` | a control frame that failed, on DATAC16 or on the MFSK floor, decoded again with the bits the ARQ knows of the frames it expects pinned; not part of `MERCURY_RX_ALL` | - (`utils/kb_bench`, `floor` mode for the MFSK floor) |
+| 38 | `MERCURY_OSD=1` | `rx_osd = true` | a control frame that failed, on DATAC16, decoded again by a capped sum-product (25 iterations, posteriors summed) and OSD-2 behind the CRC, under each known-bits hypothesis when `rx_known_bits` is on and once with nothing known; not part of `MERCURY_RX_ALL` | - (`utils/kb_bench chain`) |
+| 38 | `MERCURY_OSD_GATE=1` | `rx_osd_gate = true` | with `rx_osd`: no OSD on a failed packet whose capped sum-product left more than 270 of the 512 checks unsatisfied (about a tenth less CPU, 1 frame lost in 3,617; docs/OSD-CHAIN-FINDINGS.md, "The OSD gate"); not part of `MERCURY_RX_ALL` | - (`KB_OSD_GATE=1 utils/kb_bench chain`) |
+| 38 | `MERCURY_MFSK_ITERATIVE=1` | `rx_mfsk_iterative = true` | MFSK modes: a read whose decode failed goes round a demodulator-decoder loop (log-MAP Rayleigh demapper with the decoder's extrinsic as priors, sum-product, 3 rounds of 25 iterations, the CRC after each; path 7) | `it25` in `utils/mfsk_iter_bench` |
+| 38 | `MERCURY_MFSK_KB_LOOP=1` | `rx_mfsk_kb_loop = true` | with `rx_mfsk_iterative` and `rx_known_bits`: a floor read every other decode failed goes round the loop under each known-bits hypothesis, pinned in its demapper too (+2.7 % frames over known bits; docs/KNOWN-BITS-FLOOR-FINDINGS.md, "Through the loop"); not part of `MERCURY_RX_ALL` | - (`MERCURY_MFSK_KB_LOOP=1 utils/kb_bench floor`) |
 
 For a trial, `MERCURY_RX_ALL=1` (or `[audio] rx_improvements = true`) turns
 on every receiver-only switch of this table at the setting shown. A
@@ -235,13 +239,17 @@ The order of the decode attempts on a packet whose stock decode failed:
 HARQ combine (where enabled), noise-weighted (only when the profile singles
 out a carrier), alternative estimate, recycled prefix, profile replay.
 Each stops the list when its CRC passes. Every attempt
-after the stock one is behind the same parity gate.
+after the stock one is behind the same parity gate. On the MFSK modes the
+loop (38) runs on each payload read whose stock decode failed, before the
+receiver tries its next read of the burst; the HARQ combination comes after
+every read of the burst has failed.
 
 To see them act in a session, the timing log (`-L file`) has one line per
 frame an optional attempt delivered (`rx decode path N`), a line when a
 notch engages or is released (`carrier notch: 1650.0 Hz`), a line when the
 band-stop's stretches change (`band-stop: 1938-2250 Hz`, `band-stop: none`),
-and one every 10 s in which the blanker removed anything.
+one every 10 s in which the blanker removed anything, and one per control
+frame the known bits recovered (`rx known-bits recovered ACCEPT`).
 
 ## Measurement method
 
@@ -304,6 +312,17 @@ far is bench only.
 | Icom IC-7300 | HF and 50 MHz transceiver with a USB audio codec and CAT on one cable (Hamlib model 3073) | the station for every on-air test of the HF proposals. For 24: Hamlib can tune it, and its band-scope over CAT is the one case Hamlib's spectrum code was tested on (Hamlib's own notes), so a coarse occupancy map needs no extra hardware. For 02: clipping and ALC measured on a real transmitter | one transceiver: a two-way session needs a second Mercury station somewhere |
 | SDRplay RSP1B | receive-only SDR, 1 kHz to 2 GHz, up to 10 MHz of spectrum at once | a second, independent receiver. Recordings of local noise (inverters, power lines) and of the IC-7300's own signal for 00-bench, 07, 08 and 22; the second receiver 11 needs; a wideband view of the neighbouring channels for 24 | cannot transmit. Mercury has no backend for it: feed Mercury from an SDR program's audio output, or record and replay |
 | Alinco DJ-MD5FXT | VHF/UHF handheld (DMR and analog FM) | nothing for now | the owner judges it a poor platform to test with; proposal 25 is on hold for that reason |
+| Raspberry Pi 3 | 4 × Cortex-A53 (ARMv8, NEON), 1 GB | timing on the smallest target class (below) | stated 2026-12-02; not yet used |
+
+**Smallest target (owner's decision, 2026-12-02): the Raspberry Pi Zero 2 W
+and later.** The original Pi Zero (ARMv6, no NEON) is out of scope. The
+Zero 2 W is 4 × Cortex-A53 at 1 GHz with 512 MB; the owner's Pi 3 is the
+same core at 1.2-1.4 GHz, so its timings stand in for the Zero 2 W scaled
+by clock (memory is half on the Zero 2 W: keep workspaces small). NEON can
+be assumed on every target, 32-bit (armhf) or 64-bit, but guard it with
+`__ARM_NEON` and keep a portable C path: x86, armhf without NEON flags and
+the other CI builds use it, and it is the reference the NEON path must
+match. Speed work is measured on the Pi 3 first.
 
 What one operator can test alone with this:
 

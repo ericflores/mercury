@@ -1,0 +1,6 @@
+chain chan ccir-poor x -16.00 type DISCONNECT seed 2016 trials 500 meanSNR3k -13.28 | acquired 135  stock 17 (3.4%)  failed packets 117 (garbage 46, real 71)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 40 (8.0%)  kb+chain 73 (14.6%)  osd0 39 (7.8%)  full 73 (14.6%) | real failed packets recovered: kb 23  kb+chain 56  osd0 22  full 56 | by the chain: from hypotheses 56, only from osd0 0, hypotheses but not osd0 34
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 23  kb+chain 713  osd0 718  full 1137 | the chain receiver: 1053 calls, 26325 BP iterations, 923 OSD runs, delivered from BP 13, from OSD 65
+  CPU ms per failed packet (all 117): kb 14.87  kb+chain 3.25  osd0 2.92  full 4.78 | per hypothesis tried: kb 7.43 (234)  chain 1.62 (234) | per osd0 2.92
+  CPU ms per failed packet, distribution over 117: known bits min 6.09 median 16.26 p95 18.35 max 21.50 | full chain min 0.43 median 3.80 p95 7.40 max 8.65
+  controls: wrong hypotheses through the chain: 702 decodes, 2440 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 468 decodes, 3744 CRC checks, accepted 0; the right hypothesis 936 decodes, 3744 CRC checks, accepted 0

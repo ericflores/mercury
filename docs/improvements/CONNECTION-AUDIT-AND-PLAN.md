@@ -1087,6 +1087,10 @@ What it costs and where it is hard:
 - **The rules** on automatically controlled stations (section 12) apply to
   each frequency.
 
+Proposal 24 (a negotiated move to a clear frequency nearby, for two
+stations) already has the move itself; the calling frequency is that move
+ordered by a gateway.
+
 Order: the single-frequency scheme first (it needs nobody outside the
 modem, and its pieces are the ones the calling frequency uses: knock,
 public queue, grant); then the grant gains a "go to" field and the model

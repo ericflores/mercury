@@ -33,13 +33,14 @@ and #19 to #42, except #34, which is a pull request). The working specifications
 8. **`docs/improvements/CONNECTION-AUDIT-AND-PLAN.md`**: where a user's
    seconds go from the call to the hang-up, what other systems did about
    each stage, and the plan behind proposals 36 and 40 to 42 (scanning
-   gateways, coordinated access under load, the link contract, turn
+   gateways, the access protocol for many callers, the link contract, turn
    economy). Raw results in `docs/connection-audit-results/`.
 
 Work one proposal at a time, in the order of the handbook's table, unless
 the user says otherwise. Start with `00-bench.md`. Since 2026-12-02 the
 owner's order for the fork is the connection plan first: 36, then 42's
-local items, 40's first step, 41.
+local items, 40's model, 41, then 40 itself (one access protocol: a
+calling frequency, identified knocks, grants; no intermediate scheme).
 
 **Current work (since 2026-12-01): upstream accepted the improvements as
 small pull requests.** Read `docs/improvements/UPSTREAM-PRS-PLAN.md` first:

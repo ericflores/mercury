@@ -136,13 +136,14 @@ Order of work (section 8.3):
 - **Phase 0, now, no behaviour change**: the instruments (this change), the
   measurements still owed (section 11).
 - **Phase 1, works with today's stations**: the knock for scanning gateways
-  (proposal 36); the asymmetric start; the gateway that remembers the calls
-  it decoded while busy; telling the operator about a station on another
-  revision instead of ignoring it; the Windows build run in CI.
+  (proposal 36); the asymmetric start; telling the operator about a
+  station on another revision instead of ignoring it; the Windows build
+  run in CI; the model of the access protocol with several gateways.
 - **Phase 2, negotiated**: the link contract (proposal 41) first, since
   everything after it depends on it; then turn economy (42), the missing
-  rung, soft combining in sessions (04, 28), and coordinated access with
-  priority, one-frame messages and broadcast (40).
+  rung, soft combining in sessions (04, 28), and the access protocol: a
+  calling frequency, identified knocks, grants that name a gateway and a
+  working frequency, priority, one-frame messages and broadcast (40).
 - **Phase 3, research**: several narrow sessions at once at the gateway
   (35), the deep floor (31), compression of the mail protocol's fixed
   lines, a rung above 16-QAM.
@@ -660,9 +661,9 @@ elements work together instead of side by side.
 
 | piece | what it is | used by |
 |---|---|---|
-| M1. The public pattern layer | the knock, its answer, the gateway's keydown header and "window open": the existing 0.64 s patterns, given public meanings | scanning (A), access (F), discovery (H) |
+| M1. The public pattern layer | the knock, with an identifier where it asks for service, and its answer: the existing patterns, given public meanings | scanning (A), access (F), discovery (H) |
 | M2. The link contract | capabilities in the CALL's tail, answered in the ACCEPT; a short list of things that never change | every negotiated item of C, D, E and F |
-| M3. The gateway as coordinator | the gateway's public frames (type 7, sub-types) and its memory of who asked | access (F), one-frame messages, bulletins |
+| M3. The gateway as coordinator | the grant (a public coded frame with the gateway's callsign), its memory of who asked, and the modem tuning the radio | access (F), one-frame messages, bulletins |
 | M4. The soft stores | a failed frame's soft values kept and named, so that a repeat or more parity can be added to them | combining (04), instalments (28), search over stored audio (32) |
 | M5. The harness | scan bench, session bench with its trace, access model, pattern probe; next an open modem as a yardstick and a test with several real callers | every claim |
 
@@ -725,19 +726,24 @@ between two stations; needs M2).
 | E4. A short control frame for the floor: 14 bytes at the floor's energy per bit in about 3 s, not in a 98-byte frame of 13.5 s | negotiated; modem work | arithmetic: 15 frames of 13.5 s are 202 s of the 372 s session; at 3 s each, 45 s |
 | E5. A bandwidth ceiling per direction | negotiated | not measured; the rungs already differ per direction |
 
-**F. Many callers: coordinated access (proposal 40)**
+**F. Many callers: the access protocol (proposal 40)**
 
-| item | kind | basis (section 9) |
+One design (section 9.6): a calling frequency, identified knocks, grants
+that name the gateway and a working frequency close by.
+
+| item | kind | basis |
 |---|---|---|
-| F1. The gateway remembers the CALLs it decoded while busy and answers them in turn | local at the gateway | model: little alone (17.5 against 13.3 messages an hour); it is the bridge for today's callers |
-| F2. The gateway's keydowns carry the public header; a station that hears one does not call until the session it belongs to is over | both ends | the existing NAV patterns; today's callers ignore it |
-| F3. Knocks in windows the gateway opens, in slots and in parts of the passband | both ends | model: 27 against 13 messages an hour, 1 % of airtime lost against 55 % |
-| F4. A public queue frame: who was heard, the order, how long the queue is | both ends | model: weak and strong stations wait alike |
-| F5. Priority: its own slots first in each window; served first; a limit per callsign and a public record | both ends | model: priority median 225 s against 705 s |
-| F6. When the queue is long, only priority may knock | both ends | cellular barring |
-| F7. A message that fits one frame is delivered in the access exchange itself | both ends, and software at the gateway | model: 32 against 19 an hour with half the messages short; 50 against 17 at twice the load |
-| F8. Bulletins by the broadcast carousel in the gateway's idle time | both ends | nothing to acknowledge; removes sessions that only fetch what everyone fetches |
-| F9. A calling frequency shared by the gateways of a region, and working frequencies: the grant says "go to" | both ends, and whoever tunes the radio | section 9.6; trunking gain, not modelled yet |
+| F1. The model with several gateways and a calling frequency: the pool's gain, the back-off, the collecting time | measurement | owed; the one-gateway model is section 9.3 |
+| F2. The knock with an 8-symbol identifier, and how well a gateway reads it | both ends | upstream's measurement of the geometry for a known identifier; reading an unknown one not measured |
+| F3. The grant (gateway callsign, identifier as read, offset), recognition by 6 of 8, the move, the return | both ends; the modem tunes the radio | section 9.6; proposal 24 for the move |
+| F4. Order of service: priority by its own pattern, then the identifier known longest | gateway | model: priority median 225 s against 705 s; weak and strong stations wait alike |
+| F5. Mercury's own host commands for this mode; an open-source client and gateway host | host software | the legacy interface has no notion of a move |
+| F6. A message that fits one frame sent in place of the CALL | both ends, and software at the gateway | model: 32 against 19 an hour with half the messages short; 50 against 17 at twice the load |
+| F7. Bulletins by the broadcast carousel on a working frequency | both ends | nothing to acknowledge |
+
+Not pursued (reasons in proposal 40): the gateway's memory of calls
+decoded while busy, knock windows on the session's own frequency, a
+"busy" header on session keydowns.
 
 **G. Staying up**
 
@@ -776,8 +782,9 @@ gateway operator (section 11), B4, G1.
    session's time for low-power stations in the simulator, nothing on the
    air changes. Needs a switch, a test, and one check on real modems (the
    SNR an MFSK frame reports at a high level).
-3. **B3, never silence**, and **F1, the gateway's memory of calls**: both
-   local, both small, both visible to operators.
+3. **B3, never silence**: local, small, visible to operators. And **F1**,
+   the model of the access protocol with several gateways, which costs
+   no code in the modem and fixes the protocol's three times.
 4. **G1**, because a restart undoes everything else.
 
 **Phase 2: negotiated.**
@@ -786,8 +793,8 @@ gateway operator (section 11), B4, G1.
    it. It also ends the breaks between releases, the third complaint.
 6. **C1, C2, C3**: the empty check from 41.6 s towards 24 s.
 7. **D1**, the missing rung, then **D2** (04, then 28).
-8. **F2 to F6**, coordinated access; **F7** and **F8** after it; then
-   **F9**, the calling frequency, once the model has several gateways.
+8. **F2 to F5**, the access protocol, as one piece of work with no
+   intermediate scheme; **F6** and **F7** on top of it.
 9. **E3, E4, C4, C5, C6.**
 
 **Phase 3: research.** A6, C7, D4, proposal 35 (a gateway that hears
@@ -798,8 +805,9 @@ Why this order: the first two steps are the largest measured or
 geometry-certain gains for the least code and need no agreement with
 anyone; the contract is cheap, and everything that changes frames waits
 behind it, so it comes before the first of them; coordinated access gives
-the most under load but only as stations adopt it (section 9), so its
-gateway-only bridge (F1) goes early and the rest after the contract.
+the most under load but only between stations that have it (section 9),
+so it is built once, as the owner decided: one protocol, after the
+contract, with its model first.
 
 ### 8.4 Targets
 
@@ -816,8 +824,8 @@ lands.
 | low-power client (floor one way, +15 dB the other), receive 5 kB | 372 s | 245 s (E1, measured in the simulator), then under 150 s | E1 to E4 |
 | 8 kB at 1 to 4 dB | 1,350 to 1,400 bytes a minute | 2,000 | D1 |
 | 8 kB on flat fading, mean 10 dB | 2,790 bytes a minute | 4,000 (an estimate from upstream's combining figures, to be measured) | D2 |
-| messages an hour, 16 stations that do not hear each other, one gateway | 13 (model) | 25 | F2 to F6 |
-| priority message's median wait, same load | 705 s (model) | under 240 s | F5 |
+| messages an hour, 16 stations that do not hear each other, one gateway | 13 (model) | 25 | F2 to F4 |
+| priority message's median wait, same load | 705 s (model) | under 240 s | F4 |
 | two stations of different releases | silence | a session, or a reason shown on both sides | B1 to B4 |
 | restarts in a three-day soak, Linux and Windows | not measured | none | G1, G2 |
 | the factor to VARA and PACTOR at a given SNR | unknown within a factor of four | known within 2 dB of SNR axis | H1 |
@@ -849,7 +857,10 @@ Cellular networks, HFDL, satellite networks and voice nets all have that
 shape, and all solve it the same way: the station everybody hears says who
 may transmit and when.
 
-### 9.2 The design in one page
+### 9.2 The idea on one frequency
+
+The form that was modelled. The form to build is section 9.6, which
+moves the requests to a frequency of their own; the roles are the same.
 
 The gateway becomes an automatic net control. In the order a station meets
 it:
@@ -1027,74 +1038,80 @@ priority message, and the weak station served like the strong one. No
 amateur HF mail system known to the author coordinates access at the
 gateway (HFDL does, for aircraft). That is the opening.
 
-### 9.6 A calling frequency and working frequencies
+### 9.6 The design chosen: a calling frequency and working frequencies
 
-The owner's proposal, made while this section was being written: the
-gateways of a region keep their own frequencies (B, C, D, E) for sessions
-and all listen on one more, A, where stations ask. A station calls on A; a
-gateway answers it by name, "go to C"; both move, finish the exchange on
-C, and the gateway returns to A for the next.
+The owner's proposal and decision (2026-12-03), and the form proposal 40
+now specifies. Sections 9.2 to 9.4 describe and model the same idea
+confined to one frequency; that form is not built as a stage of its own.
 
-This is the oldest answer of all, and the right frame for several
-gateways: a control channel and traffic channels. Maritime digital
-selective calling (a call on the calling frequency names a working
-frequency), trunked land mobile radio, every cellular system, third
-generation ALE (calling channels and traffic channels; from memory) and
-HFDL are built this way. Section 9.2 is the special case of one gateway
-on one frequency, where requests and sessions take turns on the same
-channel.
+The gateways of a region share a calling frequency A in each band. An
+idle gateway listens on A only. A client knocks on A with an identifier;
+a gateway answers with its callsign and says where to go; both move to a
+working frequency a few kilohertz away, connect there with full
+callsigns, exchange the traffic, and the gateway returns to A. It is
+never on two frequencies. One design, with no menu of modes.
 
-What it adds to 9.2:
+This is the oldest answer of all: a control channel and traffic channels.
+Maritime digital selective calling (a call on the calling frequency names
+a working frequency), trunked land mobile radio, every cellular system,
+third generation ALE (from memory) and HFDL are built this way.
 
-- **Requests never wait for a session to end.** The calling frequency
-  carries only short things (knocks, grants, the queue), so it stays
-  usable when every working frequency is busy for minutes.
-- **The gateways become one pool.** A caller no longer guesses which
-  gateway is free: whichever gateway is free and hears the knock answers.
-  For the same traffic, a pool of servers behind one queue waits far less
-  than the same servers each with its own queue (the trunking gain of
-  telephone engineering). This is the largest gain on offer here, and it
-  is not in the model yet.
-- **A session's frequency is known to be quiet**, since stations ask on A
-  and go to C only when sent.
+What it gives beyond 9.2:
 
-What it costs and where it is hard:
+- **Requests never wait for a session to end.** A carries only knocks and
+  grants, a second or a few each, so it stays usable when every working
+  frequency is busy for minutes.
+- **The gateways become one pool.** Whichever gateway is free and hears
+  the knock answers. A pool of servers behind one request channel waits
+  far less than the same servers each with its own callers (the trunking
+  gain of telephone engineering). Not in the model yet.
+- **Nobody calls over a session**, since stations with the protocol go to
+  a working frequency only when sent.
 
-- **A gateway with one receiver is not on A while it is in a session.**
-  The pool covers for it when another gateway is free. When all are busy,
-  nobody answers on A, and callers there need what 9.2 gives: a short
-  public announcement when a gateway returns ("back, queue is n"), and
-  knock windows. A gateway with a wide receiver (one SDR sees the whole
-  band) hears A during its sessions whenever it is not transmitting and
-  can queue knocks without leaving C. That is the better option when the
-  hardware is there.
-- **A and the working frequencies must propagate alike**: the same band,
-  tens of kilohertz apart. A calling frequency per band, not one for all.
-- **Stations that do not hear each other still collide on A.** The knock
-  is 0.64 s, so a collision costs a second, not a session; the slots and
-  the public queue of 9.2 apply on A as they are.
-- **Who moves the radio.** Today the mail software tunes the radio, not
-  the modem, at both ends. Either the host software learns the move
-  (Pat is open; the others need their authors), or Mercury drives the
-  radio through Hamlib, which it links for keying already, and tells the
-  host. Proposal 36's phase 2 has the same dependency.
-- **Two gateways that answer the same knock.** They do not hear each
-  other either, in general. The grant carries the caller's callsign hash
-  and the gateway's; the caller follows the first it decodes; a gateway
-  whose caller does not appear on its frequency within one turn returns
-  to A. Gateways with Internet between them can share the queue there;
-  the design must not need it.
-- **The rules** on automatically controlled stations (section 12) apply to
-  each frequency.
+The points the owner fixed, and how the design meets them:
 
-Proposal 24 (a negotiated move to a clear frequency nearby, for two
-stations) already has the move itself; the calling frequency is that move
-ordered by a gateway.
+- **The knock identifies the client.** The pattern is followed by 8
+  symbols hashed from the callsign: 0.96 s. Upstream measured that
+  geometry for a receiver that knows what to expect (150 of 150 at
+  −10 dB, none accepted by another station; `docs/MFSK-PORT.md`), and
+  found the 4-symbol form in the code today unusable. A gateway does not
+  know the identifier beforehand and has to read it, which is not
+  measured; so the grant returns the symbols as read and the client,
+  which knows its own, accepts 6 of 8. A misreading costs nothing.
+- **The grant identifies the gateway**, by its callsign in full, in a
+  coded frame. The client then calls that gateway by name on the working
+  frequency, so both callsigns are on the air before any traffic.
+- **Working frequencies are close to A**: the grant carries an offset of
+  at most ±16 kHz, so that antenna tuning and propagation are the same.
+- **Two gateways that answer the same knock.** Each waits before it
+  answers, less the better it heard the knock, and keeps quiet if it
+  decodes the other's grant. If both answer, the stronger is decoded or
+  neither is; the client calls one gateway by name; the other gets no
+  CALL and returns to A within one call slot.
+- **The modem tunes the radio.** Today the mail software does. Mercury
+  already links Hamlib for keying and reads the frequency; it gains the
+  call that sets it, and its own host commands for this mode. The first
+  users are an open-source client and an open-source gateway host, to
+  which this fork contributes the code. A closed host that tunes the
+  radio itself keeps today's mode.
+- **A wide-band receiver** at a gateway (hearing A during a session) is
+  an improvement for later and is not required.
 
-Order: the single-frequency scheme first (it needs nobody outside the
-modem, and its pieces are the ones the calling frequency uses: knock,
-public queue, grant); then the grant gains a "go to" field and the model
-gains several gateways. Item F9.
+What remains hard, plainly:
+
+- When every gateway is in a session nobody is on A. Clients back off and
+  knock again; a returning gateway listens a moment, then serves priority
+  first and the identifier it has known longest. Whether a grant should
+  also tell the others to stop knocking until it returns is for the model
+  to decide.
+- A caller of today finds such a gateway only on A and its session then
+  occupies A. Proposal 40 answers it there by default during a
+  transition; the owner and the operators decide.
+- A calling frequency per band and region has to be agreed among
+  operators, and the rules on automatically controlled stations
+  (section 12) apply on each frequency.
+- None of this is measured beyond the one-gateway model. The first task
+  is the model with several gateways (proposal 40, step 1).
 
 ## 10. What not to do
 

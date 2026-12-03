@@ -222,10 +222,61 @@ knock carries no callsign, so:
   own grant and returns on its own disconnect, and tells the host each
   change.
 - The host interface gains the commands a client needs (call by this
-  protocol; here is A) in Mercury's own interface, next to the legacy one.
+  protocol; here is A) in Mercury's own interface, next to the legacy one
+  (the next section).
 - An open-source client and an open-source gateway host are the first to
   use it; the fork contributes the code to them. A closed host that tunes
   the radio itself cannot run this mode, and keeps today's.
+
+### The host interface of Mercury mode (owner's decision, 2026-12-03)
+
+Facts first. Today the modem listens on four fixed TCP ports: ARQ control
+8300 and data 8301 (`-p`), broadcast 8100 (`-b`), the UI WebSocket 10000
+(`-U`). By the README they listen on every interface, none is
+authenticated, and the control port can key the transmitter. A second
+instance, or another program on one of those numbers, fails with
+"Address already in use". The integration harness finds a free port by
+opening one and closing it, then hands the number to the binary, and
+another process can take it in between: that failed a CI run on
+2026-12-03 (`TestMercuryARQExitSaysGoodbyeCallerFloor`). No operating
+system's own bus is common to the platforms Mercury builds for (D-Bus on
+Linux, COM and named pipes on Windows, XPC on macOS and iOS, Binder on
+Android), so none is used.
+
+The design, for Mercury mode only; legacy keeps 8300 and 8301 as they
+are:
+
+- **One connection.** Control, data and events travel as framed messages
+  on one stream, each with a type and a length; no second socket for
+  data.
+- **A name on the same machine, not a number.** A Unix-domain socket at a
+  path of the instance (`mercury/<name>.sock` under the user's runtime
+  directory), which exists on Linux, macOS, Android, iOS and Windows 10
+  onward. Who may connect is decided by the file's permissions. A second
+  instance of the same name finds the lock held and says which process
+  holds it.
+- **Or no address.** A host that starts the modem itself talks to it over
+  a channel it hands down at start (a socket pair or the standard
+  streams). Nothing to configure, nothing to collide.
+- **Over the network** (the operator's telephone to the Pi): the same
+  messages over the WebSocket server the modem already has
+  (`gui_interface/websocket/`, flat JSON commands), announced by
+  mDNS/DNS-SD as a service so the client finds it by name, and
+  authenticated, which it is not today. With authentication it may bind
+  port 0 and let the system choose.
+- **On a Pi, socket activation.** The modem accepts a listening socket
+  handed down by systemd (and by launchd on macOS): no bind at start, and
+  a restart of the modem does not refuse a host that is connecting.
+- **One vocabulary** for the three carriers: the commands of this mode
+  (call by this protocol; the calling frequency; priority) and its events
+  (knocking, granted, moved to a frequency, returned, identified, a
+  caller of today reported) are defined once.
+- **Rejected:** gRPC and a message broker (a heavy dependency or one more
+  process on a Pi Zero, for nothing the above lacks).
+
+For the tests, whatever the mode: the binary accepts port 0, lets the
+system choose and reports the port, so the harness never guesses one.
+Default behaviour does not change.
 
 ### The reference station (owner's decision, 2026-12-03)
 
@@ -288,7 +339,11 @@ carousel on a working frequency, announced in grants.
 4. Grant frame; recognition; `radio_io` set-frequency; the move, in the
    protocol simulator with a frequency per station and a hearing matrix,
    then in the integration harness with three and more binaries.
-5. Host interface commands; the client and gateway host integration.
+5. The host interface of Mercury mode: port 0 in the binary and the
+   harness first; then the framed messages on a Unix-domain socket and on
+   a channel handed down by the host; then the WebSocket carrier with
+   authentication and the mDNS announcement; socket activation; the
+   client and gateway host integration.
 6. Specification and TLA+ (a model of knock, grant, move, return with two
    gateways and two clients: no state where two sessions share a working
    frequency by this protocol's own moves, none where a gateway waits

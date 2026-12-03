@@ -737,7 +737,7 @@ that name the gateway and a working frequency close by.
 | F2. The knock with a short random number (10 bits), and how well a gateway reads it | both ends | arithmetic for the length; reading a symbol at the floor not measured |
 | F3. The grant (gateway callsign, the number, offset, who else waits), the move, the return | both ends; the modem tunes the radio | section 9.6; proposal 24 for the move |
 | F4. Order of service: priority by its own pattern, then the shortest session with a credit for waiting; a poorly heard client left a while to a better-placed gateway | gateway | model: priority median 225 s against 705 s; weak and strong stations wait alike |
-| F5. Mercury's own host commands for this mode; an open-source client and gateway host | host software | the legacy interface has no notion of a move |
+| F5. Mercury's own host interface for this mode: one connection of framed messages, reached by a name (a Unix-domain socket) or handed down by the host that starts the modem, and over the network by the existing WebSocket, announced by mDNS and authenticated; no fixed port numbers; an open-source client and gateway host | host software | the legacy interface has no notion of a move, and its four fixed, unauthenticated ports collide (proposal 40, "The host interface of Mercury mode") |
 | F6. A message that fits one frame sent in place of the CALL | both ends, and software at the gateway | model: 32 against 19 an hour with half the messages short; 50 against 17 at twice the load |
 | F7. Bulletins by the broadcast carousel on a working frequency | both ends | nothing to acknowledge |
 

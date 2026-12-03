@@ -38,6 +38,7 @@
 #include <string.h>
 
 #include "freedv_api.h"   /* freedv_gen_crc16 -- codec-independent CRC16 */
+#include "mfsk_iter.h"
 
 #define MFSK_KB_PIN_LLR 100.0f
 
@@ -105,6 +106,81 @@ int mfsk_kb_after_read(mfsk_kb_t *kb, const mfsk_ldpc_code_t *code, mfsk_ldpc_ws
         pass = 1;
         *rx_seeded = kb->h[i].crc_class == 2;
         kb->hit_tag = kb->h[i].tag;
+        kb->hit_bits = kb->bits[i];
+    }
+    return pass;
+}
+
+/* The frame of K info bits packed into out; whether its CRC16 is of the
+ * class asked for, as mfsk_kb_decode checks it. */
+static int kb_crc_class_ok(const int *bits, size_t frame_bytes, int crc_class, uint16_t crc_seed,
+                           int crc_accept_plain, uint8_t *out)
+{
+    for (size_t by = 0; by < frame_bytes; by++)
+    {
+        uint8_t v = 0;
+        for (int bit = 0; bit < 8; bit++)
+            v = (uint8_t)((v << 1) | (bits[by * 8 + bit] & 1));
+        out[by] = v;
+    }
+    uint16_t crc = freedv_gen_crc16(out, (int)(frame_bytes - 2));
+    uint16_t got = (uint16_t)((out[frame_bytes - 2] << 8) | out[frame_bytes - 1]);
+    if (crc_class == 2)
+        return crc_seed && (uint16_t)(crc ^ crc_seed) == got;
+    return (!crc_seed || crc_accept_plain) && crc == got;
+}
+
+typedef struct {
+    struct mfsk_iter *it;
+    const modem_kb_hyp_t *hy;
+    size_t frame_bytes;
+    uint16_t crc_seed;
+    int crc_accept_plain;
+    uint8_t *out;
+} kb_loop_ctx_t;
+
+/* The loop's check under a hypothesis: converged, every pin held, the CRC. */
+static int kb_loop_check(void *user, const int *info)
+{
+    kb_loop_ctx_t *c = (kb_loop_ctx_t *)user;
+    if (!mfsk_iter_converged(c->it))
+        return 0;
+    const modem_kb_hyp_t *hy = c->hy;
+    for (int i = 0; i < hy->nbytes * 8; i++)
+    {
+        int sh = 7 - (i & 7);
+        if (((hy->mask[i >> 3] >> sh) & 1) && info[i] != ((hy->known[i >> 3] >> sh) & 1))
+            return 0;
+    }
+    return kb_crc_class_ok(info, c->frame_bytes, hy->crc_class, c->crc_seed, c->crc_accept_plain, c->out);
+}
+
+int mfsk_kb_after_loop(mfsk_kb_t *kb, struct mfsk_iter *it, const mfsk_cplx *rb, const mfsk_ldpc_code_t *code,
+                       int rounds, int iters, int pass, uint16_t crc_seed, int crc_accept_plain,
+                       uint8_t *bytes_out, int *rx_seeded)
+{
+    if (pass || !it || !rb)
+        return pass;
+    kb_loop_ctx_t c = { it, NULL, (size_t)code->K / 8, crc_seed, crc_accept_plain, bytes_out };
+    for (int i = 0; i < kb->n && !pass; i++)
+    {
+        const modem_kb_hyp_t *hy = &kb->h[i];
+        if ((size_t)hy->nbytes > c.frame_bytes - 2)
+            continue;
+        /* kb->llr holds the pins here, per code position (mfsk_iter_decode) */
+        memset(kb->llr, 0, (size_t)code->N * sizeof(float));
+        for (int b = 0; b < hy->nbytes * 8; b++)
+        {
+            int sh = 7 - (b & 7);
+            if ((hy->mask[b >> 3] >> sh) & 1)
+                kb->llr[b] = ((hy->known[b >> 3] >> sh) & 1) ? -MFSK_ITER_PIN : MFSK_ITER_PIN;
+        }
+        c.hy = hy;
+        if (mfsk_iter_decode(it, rb, kb->llr, rounds, iters, kb_loop_check, &c, NULL) <= 0)
+            continue;
+        pass = 1;
+        *rx_seeded = hy->crc_class == 2;
+        kb->hit_tag = hy->tag;
         kb->hit_bits = kb->bits[i];
     }
     return pass;

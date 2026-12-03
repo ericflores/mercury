@@ -356,6 +356,14 @@ rx_osd_gate = false
 ; MERCURY_MFSK_ITERATIVE=1 overrides it.
 rx_mfsk_iterative = false
 
+; With rx_mfsk_iterative and rx_known_bits both on: a floor read that every
+; other decode failed goes round that loop once more under each known-bits
+; hypothesis, its bits pinned in the loop's demapper as well as in the
+; decoder (which removes the tones that disagree with them).  The same rule
+; takes the frame: converged, every pinned bit held, the CRC.  Receiver
+; only.  true or false (default false).  MERCURY_MFSK_KB_LOOP=1 overrides it.
+rx_mfsk_kb_loop = false
+
 ; For a trial: every receiver-only improvement above on at once, at its
 ; recommended setting (rx_chanest auto, rx_cp_recycle 4, rx_profile_track,
 ; rx_noise_weight, rx_decision_directed, rx_notch, rx_bandstop, rx_blanker 8,

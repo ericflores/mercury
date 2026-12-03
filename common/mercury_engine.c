@@ -219,6 +219,7 @@ int mercury_engine_init(const mercury_config *cfg,
      * does not link the OFDM backend, where the trial switch is resolved, so
      * the two are combined here, once, before the instances are opened. */
     modem_mfsk_set_iterative((cfg->rx_mfsk_iterative || modem_freedv_rx_all()) ? 1 : 0);
+    modem_mfsk_set_kb_loop(cfg->rx_mfsk_kb_loop ? 1 : 0);
     modem_set_busy_cfg((float)cfg->busy_threshold_db,
                        (float)cfg->busy_hysteresis_db,
                        (uint32_t)cfg->busy_on_debounce_ms,

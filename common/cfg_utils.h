@@ -87,6 +87,7 @@
 #define CFG_KEY_RX_OSD              "audio:rx_osd"
 #define CFG_KEY_RX_OSD_GATE         "audio:rx_osd_gate"
 #define CFG_KEY_RX_MFSK_ITERATIVE   "audio:rx_mfsk_iterative"
+#define CFG_KEY_RX_MFSK_KB_LOOP     "audio:rx_mfsk_kb_loop"
 #define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
 #define CFG_KEY_TNC_BUFFER_REPORT_MS "tnc:buffer_report_ms"
@@ -225,6 +226,10 @@ typedef struct {
     bool     rx_mfsk_iterative;     /* A demodulator-decoder loop on an MFSK
                                     * read whose decode failed (issue #38).
                                     * false (default) off. */
+    bool     rx_mfsk_kb_loop;       /* With rx_mfsk_iterative and
+                                    * rx_known_bits: the known-bits
+                                    * hypotheses through that loop too, pinned
+                                    * in its demapper.  false (default) off. */
     float    tx_gain_db;            /* Linear-equivalent gain on the modulator
                                     * TX samples, in dB. 0.0 = no change.
                                     * Range -20.0 .. +20.0 (clamped). */

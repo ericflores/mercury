@@ -20,7 +20,10 @@
  *    hypotheses, to the frame sent;
  *  - every other type's hypothesis, the right type of another session, the
  *    wrong CRC class, noise alone and reads of nothing but noise never
- *    deliver a frame.
+ *    deliver a frame;
+ *  - the hypotheses through the demapper-decoder loop (mfsk_be_set_kb_loop)
+ *    only add frames to the loop and known bits, none wrong, nothing without
+ *    the loop, and no frame from reads of nothing.
  *
  * Lighter under ThreadSanitizer (fewer bursts, the same assertions): the
  * single-threaded DSP tests run 9 to 17 times slower there (handbook,
@@ -34,6 +37,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "unity.h"
 #include "freedv_api.h"
@@ -751,6 +755,127 @@ static void test_garbage_never_accepts(void)
     TEST_ASSERT_TRUE(gb.reads > 0);
 }
 
+/* ---- the hypotheses through the demapper-decoder loop (rx_mfsk_kb_loop) ---- */
+
+static double cpu_s(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+}
+
+/* Bursts faded over 55 % of their payload, where the pins in the decoder
+ * alone leave some right decodes unconverged (recover()'s comment), to
+ * three receivers on the same samples, each with the hypotheses: the loop
+ * and known bits; the same and the hypotheses through the loop; and the
+ * hypotheses through the loop switched on without the loop, which must
+ * decode exactly what an instance with known bits alone does. */
+static void test_kb_loop(void)
+{
+    static const int T[] = { ARQ_KB_CALL, ARQ_KB_ACCEPT, ARQ_KB_DISCONNECT, ARQ_KB_STATUS, ARQ_KB_REQ, ARQ_KB_POLL };
+    int nb = KB_TSAN ? 1 : 4, loop_only = 0, pins = 0, both = 0, wrong = 0, bursts = 0, lost = 0, noloop_diff = 0;
+    double cpu[2] = {0.0, 0.0};
+    for (size_t i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
+        rng_s = 9300ULL + (uint64_t)i;
+        for (int b = 0; b < nb; b++) {
+            world_t w;
+            random_world(&w);
+            static uint8_t f[FB];
+            arq_kb_in_t in;
+            floor_frame(T[i], &w, f, &in);
+            uint16_t rx_seed = in.seeded ? w.seed : 0;
+            double from = 0.2 + 0.2 * uni();
+            int16_t *buf;
+            int ntot = make_burst(f, -6.0, from, from + 0.55, &buf);
+            arq_kb_set_t set;
+            arq_kb_predict(&in, &set);
+            modem_kb_hyp_t hy[ARQ_KB_MAX_HYP];
+            int nh = floor_hyps(&set, hy);
+            void *rx[4];
+            uint8_t o[4][FB];
+            int n[4];
+            for (int k = 0; k < 4; k++) {
+                rx[k] = be->open(MERCURY_MODE_MFSK);
+                be->set_crc_seed(rx[k], rx_seed, 1);
+                TEST_ASSERT_EQUAL_INT(nh, be->kb_set(rx[k], hy, nh));
+            }
+            TEST_ASSERT_EQUAL_INT(1, mfsk_be_set_iterative(rx[0], 1));
+            TEST_ASSERT_EQUAL_INT(1, mfsk_be_set_iterative(rx[1], 1));
+            TEST_ASSERT_EQUAL_INT(1, mfsk_be_set_kb_loop(rx[1], 1));
+            TEST_ASSERT_EQUAL_INT(1, mfsk_be_set_kb_loop(rx[2], 1));    /* no loop: nothing */
+            for (int k = 0; k < 4; k++) {
+                double c0 = cpu_s();
+                n[k] = run_rx(rx[k], buf, ntot, o[k], NULL, NULL, 0);
+                if (k < 2) cpu[k] += cpu_s() - c0;
+            }
+            noloop_diff += n[2] != n[3] || (n[2] && memcmp(o[2], o[3], FB));
+            bool g0 = n[0] && !memcmp(o[0], f, FB), g1 = n[1] && !memcmp(o[1], f, FB);
+            wrong += (n[0] && !g0) + (n[1] && !g1);
+            pins += g0;
+            both += g1;
+            loop_only += g1 && !g0;
+            lost += g0 && !g1;
+            bursts++;
+            for (int k = 0; k < 4; k++) be->close(rx[k]);
+            free(buf);
+        }
+    }
+    printf("    %d bursts faded over 55 %%: the loop and the hypotheses in the decoder %d, with the hypotheses "
+           "through the loop too %d (%d more, %d lost), wrong %d; switched on without the loop: %d differences\n",
+           bursts, pins, both, loop_only, lost, wrong, noloop_diff);
+    printf("    CPU a burst (the receiver's whole work on it): %.1f ms without, %.1f ms with the hypotheses through the loop\n",
+           1e3 * cpu[0] / bursts, 1e3 * cpu[1] / bursts);
+    TEST_ASSERT_EQUAL_INT(0, wrong);
+    TEST_ASSERT_EQUAL_INT(0, lost);
+    TEST_ASSERT_EQUAL_INT(0, noloop_diff);
+    TEST_ASSERT_TRUE(both >= pins);
+
+    /* reads of nothing: a payload faded out entirely, every pair of
+     * hypotheses, the loop and the hypotheses through it on */
+    rng_s = 31338ULL;
+    world_t w;
+    random_world(&w);
+    arq_kb_hyp_t hs[8];
+    int nw = wrong_hyps(ARQ_KB_NONE, &w, hs);
+    modem_kb_hyp_t all[8];
+    for (int j = 0; j < nw; j++) TEST_ASSERT_EQUAL_INT(1, one_hyp(&hs[j], &all[j]));
+    int frames = 0, gruns = 0;
+    double gcpu[2] = {0.0, 0.0};
+    for (int b = 0; b < (KB_TSAN ? 1 : 3); b++) {
+        static uint8_t f[FB];
+        arq_kb_in_t in;
+        floor_frame(ARQ_KB_ACCEPT, &w, f, &in);
+        int16_t *buf;
+        int ntot = make_burst(f, -6.0, 0.0, 1.0, &buf);
+        for (int p = 0; p + 1 < nw; p += 2) {
+            void *rx = be->open(MERCURY_MODE_MFSK);
+            be->set_crc_seed(rx, w.seed, 1);
+            TEST_ASSERT_EQUAL_INT(2, be->kb_set(rx, &all[p], 2));
+            mfsk_be_set_iterative(rx, 1);
+            /* the worst case: every read fails every decode; without and with */
+            void *rx0 = be->open(MERCURY_MODE_MFSK);
+            be->set_crc_seed(rx0, w.seed, 1);
+            be->kb_set(rx0, &all[p], 2);
+            mfsk_be_set_iterative(rx0, 1);
+            mfsk_be_set_kb_loop(rx, 1);
+            uint8_t o[FB];
+            double c0 = cpu_s();
+            frames += run_rx(rx0, buf, ntot, o, NULL, NULL, 0);
+            double c1 = cpu_s();
+            frames += run_rx(rx, buf, ntot, o, NULL, NULL, 0);
+            gcpu[0] += c1 - c0;
+            gcpu[1] += cpu_s() - c1;
+            gruns++;
+            be->close(rx0);
+            be->close(rx);
+        }
+        free(buf);
+    }
+    printf("    payloads faded out, every pair of hypotheses through the loop: %d frames; CPU a burst %.1f ms "
+           "without, %.1f ms with\n", frames, 1e3 * gcpu[0] / gruns, 1e3 * gcpu[1] / gruns);
+    TEST_ASSERT_EQUAL_INT(0, frames);
+}
+
 int main(void)
 {
     init_model();
@@ -761,6 +886,7 @@ int main(void)
     RUN_TEST(test_off_identical_and_data_untouched);
     RUN_TEST(test_recovers_every_type);
     RUN_TEST(test_garbage_never_accepts);
+    RUN_TEST(test_kb_loop);
     if (g_tx) {
         be->close(g_tx);
         free(g_pre); free(g_dat); free(g_pst);

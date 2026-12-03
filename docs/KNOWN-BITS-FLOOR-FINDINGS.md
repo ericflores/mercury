@@ -50,8 +50,9 @@ session notice?
   where pins and CRC, or the CRC alone, would take 5,671, and neither looser
   rule took a wrong frame here. Removing the tones that disagree with a pin
   in the demapper too converts most of those (69 of 85 at two points, four
-  types), +3 % frames: measured, not built (it belongs in the BICM-ID
-  loop's demapper).
+  types), +3 % frames. Built since in the BICM-ID loop's demapper
+  (`rx_mfsk_kb_loop`, off by default; "Through the loop"): 2,193 -> 2,252
+  frames of 4,800 bursts (+2.7 %), every row up, none wrong.
 - **Sessions notice, through the connect.** 100 sessions below the control
   mode's reach (white noise in-burst -12.0 to -12.6 dB, CCIR Poor -9.0 to
   -10.5 dB), 20 seeds off and on per channel: the listener recovers the
@@ -322,6 +323,56 @@ rule. Not built: it is a second demapper over the same bins, and the
 BICM-ID loop being built in `modem_mfsk.c` has a demapper with priors where
 the pins belong (a pin is a prior of infinite weight); there it comes for
 free.
+
+### Through the loop (2026-12-03)
+
+Built: `[audio] rx_mfsk_kb_loop` / `MERCURY_MFSK_KB_LOOP=1` (off by
+default; nothing unless the instance also has the loop, `rx_mfsk_iterative`,
+and known bits). A read that failed the stock decode, the loop and every
+hypothesis in the decoder goes round the loop once more under each
+hypothesis (`mfsk_kb_after_loop`, `mfsk_known_bits.c`): its bits are priors
+of +-500 (`MFSK_ITER_PIN`), which removes the tones that disagree in the
+loop's log-MAP demapper, and pins in the sum-product's input; 3 rounds of 25
+iterations. A round's frame is taken under the rule above: the decode
+converged (`mfsk_iter_converged`), every pinned bit held, the CRC of the
+hypothesis's class.
+
+`utils/kb_bench floor`, the loop and known bits on in both receivers, the
+switch off and on, the same seeds, 400 bursts a row
+(`docs/known-bits-results/floor/loop/`):
+
+| channel | SNR3k | frame | receiver without known bits | known bits, switch off | switch on | added |
+|---|---|---|---|---|---|---|
+| AWGN | -12.50 | ACCEPT | 99 | 133 | 137 | +4 |
+| AWGN | -12.50 | CALL | 94 | 141 | 143 | +2 |
+| AWGN | -12.50 | DISCONNECT | 96 | 139 | 142 | +3 |
+| AWGN | -12.50 | POLL | 89 | 142 | 145 | +3 |
+| AWGN | -12.50 | REQ | 92 | 144 | 145 | +1 |
+| AWGN | -12.50 | STATUS | 86 | 143 | 145 | +2 |
+| CCIR Poor | -10.9 | ACCEPT | 61 | 208 | 215 | +7 |
+| CCIR Poor | -10.9 | CALL | 70 | 230 | 239 | +9 |
+| CCIR Poor | -10.9 | DISCONNECT | 72 | 240 | 243 | +3 |
+| CCIR Poor | -10.9 | POLL | 67 | 223 | 232 | +9 |
+| CCIR Poor | -10.9 | REQ | 69 | 226 | 233 | +7 |
+| CCIR Poor | -10.9 | STATUS | 58 | 224 | 233 | +9 |
+
+2,193 -> 2,252 frames of 4,800 bursts (+59, +2.7 % over known bits with
+the switch off, 1.2 % of the bursts sent), every row up, none down, no wrong
+frame. The bench's own model of the receiver does not know this path: its
+59 "bench/receiver disagree" with the switch on are exactly the 59 frames
+added (0 with it off). What it adds is the measurement above predicted
+(+3 % of frames with the max-log demapper): the right decodes the pins in
+the decoder left unconverged.
+
+CPU: only on a read every other decode failed. Over the whole bench run the
+difference is inside the run-to-run noise (two rows, twice each: 53.7/52.5 s
+off against 53.2/49.7 s on, and 85.8/87.2 against 86.9/90.3 s). In
+`test_known_bits_floor` (x86 VM, other work on the machine), bursts faded
+over 55 % of their payload took 103-106 ms of the receiver's CPU without it
+and 67-68 ms with it, because a burst it recovers is not read again; a
+burst whose payload is faded out entirely (every read fails everything,
+two hypotheses) 501 ms without and 569 ms with (+14 %). Not measured on a
+Pi.
 
 ### False accepts
 

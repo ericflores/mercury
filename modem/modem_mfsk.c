@@ -256,6 +256,7 @@ typedef struct {
     /* The demodulator-decoder loop on a read whose decode failed
      * (mfsk_be_set_iterative): its workspace while it is on, else NULL. */
     mfsk_iter_t *iter;
+    int      kb_loop;           /* known-bits hypotheses through the loop too (mfsk_be_set_kb_loop) */
     int      read_path;         /* how the last read that passed was decoded */
     int      rx_path;           /* ...and the last frame delivered (mfsk_be_rx_decode_path) */
     /* Observer of every payload read, for tests and bench tools
@@ -339,6 +340,37 @@ static int mfsk_iterative_setting(void)
     if (!e || !*e)
         return g_mfsk_iterative;
     return e[0] == '1';
+}
+
+/* The known-bits hypotheses through the loop (mfsk_kb_after_loop): a read
+ * that failed the stock decode, the loop and the hypotheses in the decoder
+ * goes round the loop once more under each hypothesis, its bits pinned in
+ * the demapper too (KNOWN-BITS-FLOOR-FINDINGS.md, "The demapper": +3 % of
+ * frames with the max-log demapper).  Needs both the loop and known bits on
+ * the instance.  OFF unless asked for: audio:rx_mfsk_kb_loop in the ini
+ * (modem_mfsk_set_kb_loop()) or MERCURY_MFSK_KB_LOOP=1, which wins when set.
+ * Read when an instance is opened. */
+static int g_mfsk_kb_loop = 0;
+
+void modem_mfsk_set_kb_loop(int on)
+{
+    g_mfsk_kb_loop = on ? 1 : 0;
+}
+
+static int mfsk_kb_loop_setting(void)
+{
+    const char *e = getenv("MERCURY_MFSK_KB_LOOP");
+    if (!e || !*e)
+        return g_mfsk_kb_loop;
+    return e[0] == '1';
+}
+
+int mfsk_be_set_kb_loop(void *ctx, int on)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (!h) return 0;
+    h->kb_loop = on ? 1 : 0;
+    return h->kb_loop;
 }
 
 static void *mfsk_be_open(int mode)
@@ -499,6 +531,7 @@ static void *mfsk_be_open(int mode)
     h->pstN = mfsk_sync_build_postamble_template(&h->m, &h->orx, h->pstT, h->pstE);
     if (mfsk_iterative_setting())
         (void)mfsk_be_set_iterative(h, 1);
+    h->kb_loop = mfsk_kb_loop_setting();
     return h;
 }
 
@@ -1080,6 +1113,10 @@ static int mfsk_decode_at(mfsk_modem_t *h, long key, const mfsk_read_t *rd, uint
     if (h->kb.n > 0 || h->kb.tap)
         pass = mfsk_kb_after_read(&h->kb, h->code, h->ldpc, h->llr_di, (const double *)h->rb, h->NPAY,
                                   MFSK_NCAR, pass, h->crc_seed, h->crc_accept_plain, bytes_out, &h->rx_seeded);
+    /* ...and through the loop, the pins in its demapper too */
+    if (!pass && h->kb_loop && h->iter && h->kb.n > 0)
+        pass = mfsk_kb_after_loop(&h->kb, h->iter, h->rb, h->code, MFSK_ITER_ROUNDS, MFSK_ITER_ITERS, pass,
+                                  h->crc_seed, h->crc_accept_plain, bytes_out, &h->rx_seeded);
     return pass;
 }
 

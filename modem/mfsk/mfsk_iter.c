@@ -23,6 +23,7 @@ struct mfsk_iter
     float *prior, *ls;        /* nb: slot order */
     float *lc, *post;         /* N: code order */
     int *info;                /* K */
+    int converged;            /* the last round's decode satisfied every check */
 };
 
 void mfsk_iter_free(mfsk_iter_t *w)
@@ -72,6 +73,11 @@ int mfsk_iter_switch(mfsk_iter_t **w, int on, const mfsk_t *m, const mfsk_ldpc_c
     return *w != NULL;
 }
 
+int mfsk_iter_converged(const mfsk_iter_t *w)
+{
+    return w ? w->converged : 0;
+}
+
 mfsk_logmap_t *mfsk_iter_demapper(mfsk_iter_t *w)
 {
     return w->dm;
@@ -103,7 +109,7 @@ int mfsk_iter_run(mfsk_iter_t *w, const float *pin, int rounds, int iters, mfsk_
             int j = ilv[t];
             if (j < N) w->lc[j] = w->ls[t] + (pin ? pin[j] : 0.0f);
         }
-        (void)mfsk_ldpc_sp_decode(w->dec, w->lc, w->post, iters, NULL);
+        w->converged = mfsk_ldpc_sp_decode(w->dec, w->lc, w->post, iters, NULL);
         for (int j = 0; j < K; j++) w->info[j] = w->post[j] < 0.0f;
         if (check(user, w->info))
         {

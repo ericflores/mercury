@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #include "mfsk_ldpc.h"
+#include "mfsk.h"           /* mfsk_cplx */
 #include "../modem_backend.h"   /* modem_kb_hyp_t, MODEM_KB_MAX_HYP */
 
 /* What one decode under a hypothesis came to (each of the three apart, for
@@ -70,5 +71,19 @@ int  mfsk_kb_decode(mfsk_kb_t *kb, const mfsk_ldpc_code_t *code, mfsk_ldpc_ws_t 
 int  mfsk_kb_after_read(mfsk_kb_t *kb, const mfsk_ldpc_code_t *code, mfsk_ldpc_ws_t *ws, const float *llr,
                         const double *bins, int nsym, int ncar, int pass, uint16_t crc_seed,
                         int crc_accept_plain, uint8_t *bytes_out, int *rx_seeded);
+
+/* The hypotheses through the demapper-decoder loop (mfsk_iter.h), for a read
+ * that failed every decode before (pass 0; with it set, nothing is done):
+ * each hypothesis's bits pinned as priors of +-MFSK_ITER_PIN, which removes
+ * the tones that disagree with them in the demapper, and in the decoder's
+ * input, then the loop's rounds on the read's bins rb.  A round's frame is
+ * taken under the same rule as mfsk_kb_decode's: the decode converged, every
+ * pinned bit held, the CRC of the hypothesis's class.  it is the instance's
+ * loop (an opaque struct mfsk_iter).  As mfsk_kb_after_read on a recovery.
+ * Returns the read's verdict. */
+struct mfsk_iter;
+int  mfsk_kb_after_loop(mfsk_kb_t *kb, struct mfsk_iter *it, const mfsk_cplx *rb, const mfsk_ldpc_code_t *code,
+                        int rounds, int iters, int pass, uint16_t crc_seed, int crc_accept_plain,
+                        uint8_t *bytes_out, int *rx_seeded);
 
 #endif /* MERCURY_MFSK_KNOWN_BITS_H */

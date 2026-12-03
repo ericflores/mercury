@@ -60,6 +60,14 @@ void modem_mfsk_set_iterative(int on);
  * tools; not while the instance decodes).  Switching it on allocates its
  * workspace.  Returns whether it is on. */
 int mfsk_be_set_iterative(void *ctx, int on);
+
+/* The known-bits hypotheses through the loop as well (mfsk_known_bits.h,
+ * mfsk_kb_after_loop), on a read every other decode failed: the ini value
+ * (audio:rx_mfsk_kb_loop), MERCURY_MFSK_KB_LOOP=1 wins when set.  Nothing
+ * unless the instance has the loop and known bits on too.  Off by default.
+ * mfsk_be_set_kb_loop: one instance, whatever the setting (tests, bench). */
+void modem_mfsk_set_kb_loop(int on);
+int mfsk_be_set_kb_loop(void *ctx, int on);
 int mfsk_be_get_iterative(void *ctx);
 
 /* How the last frame the instance delivered was decoded: 0 its stock decode,

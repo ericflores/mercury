@@ -87,4 +87,9 @@ int mfsk_iter_run(mfsk_iter_t *w, const float *pin, int rounds, int iters, mfsk_
                   int *info_out);
 mfsk_logmap_t *mfsk_iter_demapper(mfsk_iter_t *w);
 
+/* Whether the round just run (the one the check is called for) decoded to a
+ * word satisfying every parity check: the known-bits rule needs it
+ * (mfsk_known_bits.h). */
+int mfsk_iter_converged(const mfsk_iter_t *w);
+
 #endif /* MERCURY_MFSK_ITER_H */

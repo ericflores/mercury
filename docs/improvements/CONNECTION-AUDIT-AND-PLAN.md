@@ -1237,6 +1237,14 @@ is the licensee and should read the text. Other countries differ.
   which may not cover that. The design therefore has both stations
   identify on the calling frequency before they move (section 9.7), and a
   station that gives up knocking sends one frame with its callsign.
+  The ten-minute rule applies to a client that waits: one that keeps
+  knocking sends a frame with its callsign on the calling frequency every
+  9 minutes (proposal 40). It applies to sessions as well: a session's
+  frames cannot be read by a third station, and sessions at low SNR last
+  more than ten minutes in section 4.4's table (522 to 1,361 s at −8 dB).
+  A search of the session code for a periodic identification found none;
+  that search was a grep, not a proof, and the point should be checked
+  with upstream.
 - §97.101(c): priority to emergency communications is already the rule for
   every operator. The priority knock makes it something a gateway can act
   on; it does not create a right.

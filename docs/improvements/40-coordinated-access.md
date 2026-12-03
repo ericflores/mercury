@@ -126,6 +126,28 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
 - When every gateway is away nobody answers; the client's back-off is all
   there is, except for the clients a grant listed as waiting.
 
+### Identification while waiting (owner's requirement)
+
+A station must identify at least every ten minutes while it transmits. A
+knock carries no callsign, so:
+
+- A client that is still knocking 9 minutes after its last transmission
+  that carried its callsign sends one identifying frame on A (its
+  callsign, its number, whether its traffic is priority), and again every
+  9 minutes for as long as it knocks. The margin of a minute covers a
+  frame that has to wait for a quiet moment.
+- A client that gives up sends the same frame once, as its last
+  transmission on A.
+- A client that a grant listed as waiting, and that keeps silent, owes
+  nothing: it is not transmitting.
+- The frame is not wasted: a gateway that decodes it knows who is behind
+  a number and how long it has waited.
+- Cost on A: one control frame of 1.9 to 3.7 s per waiting client per
+  9 minutes. Sixteen clients knocking: 6 to 11 % of the calling
+  frequency. It is a reason more for the grant to list who is waiting, so
+  that they stop knocking.
+- The gateway identifies in every grant.
+
 ### Who tunes the radio
 
 - The modem: `radio_io` gains a set-frequency call; the modem moves on its
@@ -190,6 +212,9 @@ carousel on a working frequency, announced in grants.
   round and no session. Two clients with the same number: one session,
   the other back on A.
 - A grant nobody answers: the gateway never left A and grants the next.
+- A client kept knocking for 30 simulated minutes never goes more than
+  ten minutes without a frame that carries its callsign, and sends one
+  when it gives up.
 - A plain CALL on A to a gateway in Mercury mode: no transmission, a
   report to the host. Legacy mode: byte-identical to today.
 

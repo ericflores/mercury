@@ -388,7 +388,7 @@ static void tap(void *ctx, sim_endpoint_t *rx, int mode, bool seeded, const uint
         .dialed_call  = ss->local_call,
         .secondary    = NULL,
     };
-    if (mode != ARQ_CONTROL_MODE) {
+    if (!ARQ_MODE_IS_CONTROL(mode)) {   /* the short control frame carries the same 14 bytes */
         if (arq_kb_floor_mode(mode)) tap_floor(t, &in, seeded, b, len);
         return;                         /* the 2 kHz MFSK rung: data only */
     }

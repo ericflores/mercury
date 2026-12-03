@@ -168,6 +168,32 @@ static int ctl_get_freq_offset(void *ctx, float *hz)
     return h->last ? 0 : F->get_freq_offset(h->fdv, hz);
 }
 
+/* Known bits and the decode chain (docs/KNOWN-BITS-FINDINGS.md,
+ * docs/OSD-CHAIN-FINDINGS.md) act on a failed control-mode frame: they go to
+ * the control mode's decoder, which keeps its soft bits.  A failed short
+ * frame has no second decode here.  A frame they recover is a control-mode
+ * one, so rx_mode reports the control mode for it. */
+static int ctl_kb_failed(void *ctx)
+{
+    ctl_t *h = ctx;
+    return F->kb_failed ? F->kb_failed(h->fdv) : 0;
+}
+static int ctl_kb_redecode(void *ctx, const uint8_t *known, const uint8_t *mask, int nbytes,
+                           int crc_class, uint8_t *bytes_out)
+{
+    ctl_t *h = ctx;
+    int n = F->kb_redecode ? F->kb_redecode(h->fdv, known, mask, nbytes, crc_class, bytes_out) : 0;
+    if (n > 0) h->last = 0;
+    return n;
+}
+static int ctl_kb_osd(void *ctx, uint8_t *bytes_out, int *crc_class)
+{
+    ctl_t *h = ctx;
+    int n = F->kb_osd ? F->kb_osd(h->fdv, bytes_out, crc_class) : 0;
+    if (n > 0) h->last = 0;
+    return n;
+}
+
 const modem_backend_t modem_backend_ctl = {
     .name             = "control",
     .open             = ctl_open,
@@ -196,4 +222,7 @@ const modem_backend_t modem_backend_ctl = {
     .set_crc_seed     = ctl_set_crc_seed,
     .rx_crc_seeded    = ctl_rx_crc_seeded,
     .get_freq_offset  = ctl_get_freq_offset,
+    .kb_failed        = ctl_kb_failed,
+    .kb_redecode      = ctl_kb_redecode,
+    .kb_osd           = ctl_kb_osd,
 };

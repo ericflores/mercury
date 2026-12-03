@@ -81,6 +81,52 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
 - Each gateway has its own working frequency (or a short list), so that
   two sessions do not land on each other.
 
+### Calling sub-channels inside one passband (owner's proposal, 2026-12-03)
+
+Everything that travels on the calling frequency is narrow, or has a
+narrow form already (`docs/MODES.md`): the control frame that carries a
+grant or a CALL is DATAC16, 200 Hz wide; the tone pattern has a 500 Hz
+form (the MFSK500 family, whose symbols are twice as long, so a knock is
+about 1.3 s plus its number instead of 0.64 s). Four sub-channels of
+500 Hz at 600 Hz spacing fit the 300 to 2700 Hz of an SSB passband.
+
+- **A gateway hears all four at once with one receiver.** No scanning
+  inside a band: four pattern detectors and four control decoders run on
+  the same audio (a narrow decoder costs about 1.3 % of a core, proposal
+  35).
+- **A client picks a sub-channel at random**, so knocks collide a quarter
+  as often, and the sub-channel is part of what tells clients apart: the
+  number can be 8 bits (two symbols), with the two bits left over for
+  the move the client prefers (below).
+- **What it multiplies is requests, not sessions.** A gateway has one
+  transmitter and is deaf while it transmits; it grants one client at a
+  time and serves one session. The calling frequency stops being the
+  bottleneck of section 9.7's estimate; the ceiling stays the number of
+  gateways.
+- **Rules.** In the United States, as remembered and to be checked
+  (47 CFR 97.221(c)), an automatically controlled station may answer a
+  station under an operator's control anywhere in the data segments if
+  its emission is 500 Hz or less. Narrow sub-channels keep the gateway's
+  transmissions on the calling frequency inside that.
+- **Not measured:** the 500 Hz pattern's detection curve and false
+  alarms (this audit measured the 1 kHz form); a weak knock next to a
+  strong signal in the neighbouring sub-channel (one receiver, one gain
+  control, and the strong station's own distortion products).
+- Several bands are a different matter: a gateway with one radio is on
+  one band at a time, and a client reaches it on another band only by the
+  knock train of proposal 36.
+
+### The move the client prefers
+
+Owner's point: a station whose antenna covers a narrow range (a tuned
+loop, a mobile whip) can follow a move in one direction, or a small one,
+or none. The knock's two spare bits say: up, down, either, or stay. A
+gateway grants a working frequency on that side, or serves a "stay"
+client where it is. The owner suggested reading the preference from the
+sideband the client uses; the modem cannot rely on that, since both
+stations must use the same sideband for the tones to come out in order,
+so it is sent as bits.
+
 ### The exchange
 
 1. **Knock.** The client sends the pattern followed by a short
@@ -191,8 +237,9 @@ carousel on a working frequency, announced in grants.
 1. The model with several gateways, a calling frequency, the back-off and
    the collecting time: what the pool gains over one queue per gateway,
    and the values of the three times.
-2. `utils/pattern_probe`: a symbol after the pattern read right, against
-   SNR, sent once and sent twice; two knocks at once at a level
+2. `utils/pattern_probe`: the 500 Hz pattern's detection and false
+   alarms; a symbol after the pattern read right, against SNR, sent once
+   and sent twice; a weak knock beside a strong neighbour; two knocks at once at a level
    difference. This fixes the identifier's length and repetition.
 3. Knock with identifier and its reader (with 36).
 4. Grant frame; recognition; `radio_io` set-frequency; the move, in the

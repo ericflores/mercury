@@ -1170,6 +1170,14 @@ What the estimate leaves out, each of which takes something back:
   are work near their ceiling, and it lets a gateway take any clear
   frequency near A instead of a fixed one.
 
+The owner's further proposal: four calling sub-channels of 500 Hz side by
+side in one SSB passband. Everything on the calling frequency is narrow
+already (a 200 Hz control frame, a pattern with a 500 Hz form), so one
+receiver hears all four at once, knocks collide a quarter as often, and
+the calling frequency stops being the bottleneck above. It multiplies
+requests, not sessions: the ceiling stays one session per gateway.
+Proposal 40 has the details and what is not measured.
+
 No published figure for another system's gain was checked for this
 document; the systems of section 6 that work this way (maritime selective
 calling, trunked radio, HFDL, cellular) are evidence that the scheme is

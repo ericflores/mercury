@@ -12,6 +12,21 @@
 
 #include "ldpc_simd.h"
 
+/* Aligned blocks for the SIMD loads.  MinGW (the Windows build) has no
+ * posix_memalign; its _aligned_malloc must be freed with _aligned_free. */
+#ifdef _WIN32
+#include <malloc.h>
+static void *al_alloc(size_t align, size_t n) { return _aligned_malloc(n ? n : 1, align); }
+static void al_free(void *p) { _aligned_free(p); }
+#else
+static void *al_alloc(size_t align, size_t n)
+{
+  void *p = NULL;
+  return posix_memalign(&p, align, n ? n : 1) ? NULL : p;
+}
+static void al_free(void *p) { free(p); }
+#endif
+
 #define ALIGN 64
 
 static size_t up(size_t n) { return (n + ALIGN - 1) & ~(size_t)(ALIGN - 1); }
@@ -39,9 +54,9 @@ void ldpc_simd_destroy(struct ldpc_simd *s) {
   free(s->vstart);
   free(s->vcp);
   free(s->vperm);
-  free(s->gidx);
+  al_free(s->gidx);
   free(s->databits);
-  free(s->mem);
+  al_free(s->mem);
   free(s);
 }
 
@@ -132,7 +147,8 @@ struct ldpc_simd *ldpc_simd_create(const struct ldpc_graph *g, int W) {
   }
   s->P = qb;
   s->vperm = malloc(sizeof(int) * (size_t)qb);
-  if (posix_memalign((void **)&s->gidx, ALIGN, up(sizeof(int) * (size_t)(ib > 0 ? ib : 1)))) goto fail;
+  s->gidx = al_alloc(ALIGN, up(sizeof(int) * (size_t)(ib > 0 ? ib : 1)));
+  if (!s->gidx) goto fail;
   s->databits = calloc((size_t)(qb / W + 1), sizeof(unsigned));
   if (!s->vperm || !s->gidx || !s->databits) goto fail;
   for (int q = 0; q < qb; q++) s->vperm[q] = -1;
@@ -160,7 +176,8 @@ struct ldpc_simd *ldpc_simd_create(const struct ldpc_graph *g, int W) {
   size_t sz_cb = up(sizeof(float) * (size_t)((maxv > 0 ? maxv : 1) * W));
   size_t total = 2 * sz_vm + 2 * sz_q + sz_cb;
   void *mem = NULL;
-  if (posix_memalign(&mem, ALIGN, total)) goto fail;
+  mem = al_alloc(ALIGN, total);
+  if (!mem) goto fail;
   memset(mem, 0, total);
   s->mem = mem;
   char *p = mem;

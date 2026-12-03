@@ -124,7 +124,15 @@ static const struct ldpc_simd_ops *simd_variant(const char *name) {
   } else if (!strcmp(name, "neon")) {
     o = ldpc_simd_get_neon();
 #if defined(__linux__) && defined(__arm__) && !defined(__aarch64__)
+    /* 32-bit ARM: glibc names the bit HWCAP_ARM_NEON, the kernel's header
+     * HWCAP_NEON; it is bit 12 either way. */
+#if defined(HWCAP_ARM_NEON)
+    if (o && !(getauxval(AT_HWCAP) & HWCAP_ARM_NEON)) o = NULL;
+#elif defined(HWCAP_NEON)
     if (o && !(getauxval(AT_HWCAP) & HWCAP_NEON)) o = NULL;
+#else
+    if (o && !(getauxval(AT_HWCAP) & (1UL << 12))) o = NULL;
+#endif
 #endif
   }
   return o;

@@ -227,6 +227,40 @@ knock carries no callsign, so:
   use it; the fork contributes the code to them. A closed host that tunes
   the radio itself cannot run this mode, and keeps today's.
 
+### The reference station (owner's decision, 2026-12-03)
+
+No particular radio is required. The reference station is the radio the
+operator already owns, a Raspberry Pi bought for it, and free software:
+
+- **What the radio must offer:** frequency and PTT by CAT through Hamlib
+  (`-R`, `-A`; `rigctld` when another program shares the radio), and
+  audio in and out, from the radio's own USB sound device or from a
+  cheap USB audio interface. A radio with no CAT, or a host that tunes
+  the radio itself, uses legacy mode. That is the whole rule.
+- **What is bought:** a Raspberry Pi (the Zero 2 W is the target), a
+  memory card, a supply and a USB cable; for a radio without a sound
+  device, a USB audio interface as well.
+- **What runs on it:** Mercury, `rigctld`, and a host that reaches the
+  operator's telephone or computer over the Pi's own network: no screen
+  or keyboard. Candidates for the host, both open: Pat (client) and
+  LinBPQ (gateway). Not chosen yet, and nothing written for either.
+- **Why a move costs the radio nothing:** the working frequencies are
+  within ±16 kHz of A, inside the span one setting of an antenna tuner
+  covers, so a move is one CAT command and no tuning cycle (to confirm
+  on each example radio).
+- **The published examples** are two or three of the most common radios,
+  each tried on the air before it is published, with the radio's menu
+  settings and the Mercury command line. The first is the owner's
+  Icom IC-7300 (one USB cable carries CAT and audio). The others are to
+  be one more radio with its own USB sound device and one that needs an
+  external audio interface; which models, when somebody has them on a
+  bench. An example is a recipe that was tried, not a requirement.
+- **To measure on the Pi Zero 2 W before publishing:** Mercury, `rigctld`
+  and the host together: processor load in a session at the widest mode,
+  and that no audio is lost. The gateway's receiver must pass 300 to
+  2,700 Hz to hear the four calling sub-channels; a client transmits in
+  one and needs no more than its own filter passes.
+
 ### Stations of today
 
 They use legacy mode, at both ends. A gateway in Mercury mode does not
@@ -259,6 +293,9 @@ carousel on a working frequency, announced in grants.
    gateways and two clients: no state where two sessions share a working
    frequency by this protocol's own moves, none where a gateway waits
    forever off A).
+
+7. The reference station: the Pi image or install script, the owner's
+   IC-7300 as the first tried example, then two more radios.
 
 ## Tests
 

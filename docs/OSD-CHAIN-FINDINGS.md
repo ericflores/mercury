@@ -243,6 +243,28 @@ two rows were measured again: p95 6.35 -> 5.56 ms (AWGN -13 dB ACCEPT) and
 on a Raspberry Pi or an AMD desktop: `utils/pi_chain.sh` and
 `utils/amd_chain.sh` run all of this unattended.
 
+**On a desktop and on a Raspberry Pi 3 B+ (2026-12-03,** `utils/amd_chain.sh`,
+`utils/pi_chain.sh`, raw output in `docs/osd-chain-results/chain-ryzen5600x-20261203.txt`
+and `chain-pi3-20261203.txt`). All identity tests pass on both. Ryzen 5
+5600X (AVX2), 500 bursts a row: the 24 rows deliver exactly the frames this
+VM delivers, 0 wrong. Pi 3 B+ (Cortex-A53, NEON), 150 bursts a row: 0
+wrong. CPU per failed packet, ms, the range over the 24 rows:
+
+| | known bits alone, mean | full chain, mean | full chain, median | full chain, p95 | full chain, max |
+|---|---|---|---|---|---|
+| Ryzen 5 5600X | 3.0-9.0 | 1.1-4.4 | 0.09-5.18 | 4.2-7.9 | 4.5-8.5 |
+| Raspberry Pi 3 B+ | 27.8-58.5 | 9.3-38.3 | 2.2-49.2 | 38.6-58.1 | 38.7-58.8 |
+
+The decoder kernels picked at start-up: AVX2 on the Ryzen (3.6-10.6x the
+stock decoder), NEON on the Pi (3.4-5.8x). The OSD's SIMD path gains
+1.3-1.6x on AVX2 but only 1.06-1.14x on the Pi's NEON (`osd_speed`, DATAC16's
+code 13.0 -> 11.7 ms): on the Pi the OSD, about 12 ms a run, is what sets
+the chain's p95. The Pi reported under-voltage at the start
+(`get_throttled` 0xd0005) and ran at its 1.2 GHz soft temperature limit at
+the end (71 C, 0xd0008), so its times are those of a Pi held below 1.4 GHz.
+A control frame is a few seconds of air, so even 59 ms a failed packet is
+far inside real time on a Pi 3.
+
 ### Unit tests
 
 | test | what it shows | CPU (plain / TSan / ASan+UBSan) |

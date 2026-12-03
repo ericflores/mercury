@@ -3,7 +3,8 @@
 **Kind:** new elements on the air and a new duty for the modem (it tunes
 the radio). A station without it is unaffected. **Depends on:** 36 (the
 knock), 41 (the link contract), 24 (the move), 00-bench.
-**Switch:** `[arq] access = calling`, default off.
+**Switch:** `[arq] access = legacy | mercury`, default `legacy` (today's
+behaviour, unchanged).
 
 ## Decision (owner, 2026-12-03)
 
@@ -15,6 +16,12 @@ there with full callsigns, exchange the traffic, and return. The gateway
 is never on two frequencies. The modem, not the mail software, tunes the
 radio. A wide-band receiver at a gateway may improve it later and is not
 required.
+
+Two modes, one at a time at a station. **Legacy mode** is today's: the
+host software tunes the radio, the modem looks like the commercial one.
+The name is meant to sound old: it is kept for the transition and gets no
+new features. **Mercury mode** is this protocol. Both stations identify
+on the calling frequency before they move.
 
 The one-frequency scheme of the audit's section 9.2 is not built as a
 stage of its own. A gateway that has one frequency is this protocol with
@@ -96,16 +103,17 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
    decodes another gateway's grant for the same number meanwhile.
 3. **Recognition.** The client takes a grant that carries its number. A
    number the gateway misread is a grant nobody takes: the gateway
-   returns to A after one call slot and the client knocks again. Of two
+   waits one call slot, hears no CALL, and the client knocks again. Of two
    grants the client takes the first it decodes.
-4. **Move and connect.** Both tune to A plus the offset. The client sends
-   a CALL to the gateway named in the grant; the ACCEPT follows; from
-   there it is today's session, with both callsigns on the air at its
-   start: the client identifies itself on the working frequency, as the
-   owner proposed. Two clients that drew the same number both call; the
-   ACCEPT names one; the other returns to A. A gateway that gets no CALL within one call slot and its guard
-   returns to A. This is also what settles two gateways that both
-   granted: only one is called.
+4. **Identify, then move.** The client answers the grant on A with a
+   CALL to the gateway named in it. The CALL carries the client's
+   callsign, so both stations have identified on A, and every gateway
+   that hears it knows which one was chosen: the others stay. Then both
+   tune to A plus the offset, and the ACCEPT comes there; from there it
+   is today's session. Two clients that drew the same number both call;
+   the ACCEPT names one; the other returns to A. A gateway that decodes
+   no CALL within one call slot and its guard stays on A and grants the
+   next.
 5. **Return.** At the end the gateway returns to A.
 
 ### Order of service
@@ -117,19 +125,6 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
   happens to be the strongest.
 - When every gateway is away nobody answers; the client's back-off is all
   there is, except for the clients a grant listed as waiting.
-
-### Identification on the calling frequency: to be checked by the owner
-
-The client's knocks on A carry no callsign; it identifies on the working
-frequency. The United States rule, as remembered and not checked here
-(47 CFR 97.119(a)), asks for the callsign "on its transmitting channel"
-at the end of a communication. If that is read against a knock on A that
-is identified only on the working frequency, the fallback is ready and
-changes one step: the client sends its CALL on A, right after the grant,
-and both then move (the ACCEPT comes on the working frequency). It costs
-A about 2 to 4 s per client served, and it settles on A which gateway was
-chosen. A client that gives up without a grant sends one frame with its
-callsign in either case.
 
 ### Who tunes the radio
 
@@ -144,12 +139,21 @@ callsign in either case.
 
 ### Stations of today
 
-A gateway with the switch on sits on A, not on its working frequency. A
-caller of today finds it by calling on A, and is answered there, and its
-session occupies A for its length. During a transition that is the price
-of serving it; the alternative is not to answer plain CALLs on A. To be
-decided by the owner with the gateway operators; the default written here
-is to answer.
+They use legacy mode, at both ends. A gateway in Mercury mode does not
+answer a plain CALL on the calling frequency; it reports the caller to
+its operator and host (41, "never silence"). An operator who must serve
+both runs two stations or switches mode by schedule; the modem does not
+mix them.
+
+### What the pool is worth
+
+Not known. Queueing theory for pooled servers (audit, section 9.7; no
+collisions assumed on either side): four pooled gateways carry about
+twice the traffic of four separate ones at the same mean wait (89 against
+40 messages an hour for a 60 s wait), or the same traffic at a sixth of
+the wait. The calling frequency's own airtime is 5 to 8 s per client
+served: one calling frequency serves a handful of gateways. Step 1
+replaces this estimate.
 
 ### Later, on the same exchange
 
@@ -185,8 +189,9 @@ carousel on a working frequency, announced in grants.
 - A grant for another number is never taken; a misread number costs one
   round and no session. Two clients with the same number: one session,
   the other back on A.
-- A client that never arrives: the gateway is back on A within the bound.
-- A caller of today on A: today's session.
+- A grant nobody answers: the gateway never left A and grants the next.
+- A plain CALL on A to a gateway in Mercury mode: no transmission, a
+  report to the host. Legacy mode: byte-identical to today.
 
 ## Acceptance
 

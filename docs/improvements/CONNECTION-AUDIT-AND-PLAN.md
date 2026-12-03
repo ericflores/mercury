@@ -1083,10 +1083,8 @@ The points the owner fixed, and how the design meets them:
   room to list the others it has heard, which tells them to wait. The
   client calls that gateway by name on the working frequency; both
   callsigns are on the air there before any traffic.
-- **Identification.** The client identifies on the working frequency and
-  not on A. Whether the rules accept a knock on A identified elsewhere is
-  for the owner to check (section 12); if not, the client's CALL goes on
-  A before the move, at 2 to 4 s of A per client.
+- **Identification.** Both identify on A: the gateway in its grant, the
+  client by sending its CALL on A before the move (section 9.7).
 - **Working frequencies are close to A**: the grant carries an offset of
   at most ±16 kHz, so that antenna tuning and propagation are the same.
 - **Two gateways that answer the same knock.** Each waits before it
@@ -1109,14 +1107,72 @@ What remains hard, plainly:
   knock again, except those a grant listed as waiting; a returning
   gateway listens a moment, then serves priority first and the number it
   has known longest.
-- A caller of today finds such a gateway only on A and its session then
-  occupies A. Proposal 40 answers it there by default during a
-  transition; the owner and the operators decide.
+- A caller of today is not served by a gateway in Mercury mode: the two
+  modes are separate (section 9.7).
 - A calling frequency per band and region has to be agreed among
   operators, and the rules on automatically controlled stations
   (section 12) apply on each frequency.
 - None of this is measured beyond the one-gateway model. The first task
   is the model with several gateways (proposal 40, step 1).
+
+### 9.7 Two modes, and what the pool is worth
+
+The owner's decisions of 2026-12-03, after 9.6:
+
+- **Both stations identify on the calling frequency.** The grant carries
+  the gateway's callsign; the client answers on A with its CALL, which
+  carries its own; then both move, and the ACCEPT comes on the working
+  frequency. This also tells every gateway on A which one was chosen.
+- **Two modes, one at a time at a station.** *Legacy mode* is today's:
+  the host software tunes the radio and the modem looks like the
+  commercial one. It is named to sound old, kept for the transition, and
+  gets no new features. *Mercury mode* is the access protocol: the modem
+  tunes the radio and works over a calling frequency and working
+  frequencies. A gateway in Mercury mode does not answer a plain CALL on
+  the calling frequency; it tells its operator who called (item B3).
+
+**An estimate, from queueing theory, not from the model and not
+measured.** What "one pool" is worth is a textbook result (Erlang's
+formula for several servers, used to size telephone trunks and trunked
+radio). With the mean session of section 9.3 (121 s, so one gateway
+serves about 30 an hour at most), messages arriving at random, and no
+collisions at all in either case:
+
+| gateways | mean wait at 70 % load, each with its own callers | the same, pooled | messages an hour for a mean wait of 60 s, own callers | the same, pooled |
+|---|---|---|---|---|
+| 2 | 282 s | 116 s | 20 | 34 |
+| 3 | 282 s | 66 s | 30 | 61 |
+| 4 | 282 s | 43 s | 40 | 89 |
+| 6 | 282 s | 23 s | 59 | 146 |
+| 8 | 282 s | 14 s | 79 | 203 |
+
+So four pooled gateways carry about twice the traffic of four separate
+ones at the same wait, or the same traffic with a wait six times
+shorter. This is on top of what section 9.3 measures for one gateway
+(no airtime lost to collisions: 27 against 13 messages an hour at
+overload), and the two do not simply multiply: the left columns already
+assume no collisions, which today's separate gateways do not have.
+
+What the estimate leaves out, each of which takes something back:
+
+- The calling frequency's own airtime. A knock, a grant and a CALL are 5
+  to 8 s per client served. Four gateways at full load are 120 sessions an
+  hour: 17 to 28 % of the calling frequency. Eight are 33 to 55 %. One
+  calling frequency serves a handful of gateways; a region with more
+  needs a second.
+- Knocks that collide, grants that are missed, the move itself (a second
+  or two per session), a client that not every gateway hears (the pool is
+  then smaller for that client).
+- The total is bounded by the number of gateways: each serves one session
+  at a time. The mode does not add spectrum. It lets the gateways there
+  are work near their ceiling, and it lets a gateway take any clear
+  frequency near A instead of a fixed one.
+
+No published figure for another system's gain was checked for this
+document; the systems of section 6 that work this way (maritime selective
+calling, trunked radio, HFDL, cellular) are evidence that the scheme is
+sound, not a number for Mercury. The number comes from the model with
+several gateways (proposal 40, step 1).
 
 ## 10. What not to do
 
@@ -1178,8 +1234,8 @@ is the licensee and should read the text. Other countries differ.
   a CALL that does, or by nothing. In the access protocol (section 9.6)
   the knock is on the calling frequency and the CALL on a working
   frequency; the rule as remembered says "on its transmitting channel",
-  which may not cover that. To be read by the owner. The design has a
-  fallback (the CALL on the calling frequency before the move), and a
+  which may not cover that. The design therefore has both stations
+  identify on the calling frequency before they move (section 9.7), and a
   station that gives up knocking sends one frame with its callsign.
 - §97.101(c): priority to emergency communications is already the rule for
   every operator. The priority knock makes it something a gateway can act

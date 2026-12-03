@@ -42,6 +42,15 @@ first.
 - Line anchors in the specifications predate the merge. Re-locate with
   `grep`, as always.
 
+**Connection experience first (owner's decision, 2026-12-02).** A gateway
+operator's public evaluation (long connects, a 15 s scan stay, restarts,
+releases that do not talk to each other) led to an audit of everything a
+user waits for: [CONNECTION-AUDIT-AND-PLAN.md](CONNECTION-AUDIT-AND-PLAN.md).
+Its order goes ahead of the table's: **36** (the knock), then **42** items
+1 and 2 (local), **40** step 1 (the gateway's memory of calls), **41** (the
+link contract), and after 41 the negotiated parts of 42 and 40. The
+receiver proposals keep their order among themselves.
+
 | order | spec | issue | kind | depends on | status |
 |---|---|---|---|---|---|
 | 0 | [00-bench.md](00-bench.md) | #17 | test tooling | nothing | first stage (`utils/rx_bench`), replay of recordings (`utils/rx_replay`), tone and impulse interference in the bench and on a session's channel, the false-accept controls, an FSK interferer and the transmit-side probes in the bench (`utils/ldpc_ir_sweep`, prefix and pilot variants, a band-stop, a transmitter hole), the real band-stop detector (`bd`), a keyed interferer on a session's channel (`--fsk`, `MERCURY_CH_FSK`); inverter presets, MFSK path to do |
@@ -75,13 +84,28 @@ first.
 | 28 | [32-schedule-acquisition.md](32-schedule-acquisition.md) | #32 | receiver side (modem and ARQ of one station); copies need 04 | 03, 00 | the principle measured on the deep floor's simulation (`BELOW-NOISE-RESEARCH.md` section 4.4): a search added up over 4 copies finds 40 of 40 at −24 dB where one copy is found 10 times; the OFDM rungs not measured |
 | 29 | [31-deep-floor.md](31-deep-floor.md) | #31 | new mode family, wire change | capability negotiation, 10, 04, 32 | simulated (`utils/deep_floor_sim`, `BELOW-NOISE-RESEARCH.md`): 256 tones of 128 ms, rate 1/3, 18 bit/s: −16.6 dB on CCIR Poor and NVIS, −23 dB with 8 copies; at equal rate within about 1 dB of the MFSK floor; chirps measured and rejected |
 | 30 | [33-shadow-decoder.md](33-shadow-decoder.md) | #33 | receiver side, test instrument | 00 (`rx_replay` is its offline form) | design only: a second decoder on the same audio with the switches under test on, logging what it would have decoded, for A/B on the air |
-| 31 | [36-scanning-gateways.md](36-scanning-gateways.md) | #36 | call element; station and host side | 00 | design only: a short knock repeated for a scan cycle so that a scanning gateway stops after a dwell of about a second, then hops both ends compute from the gateway's callsign and the time (NTP, WWV or CHU, or the time in a gateway's own frames; no beacon). Phase 0, how short a knock can be at the floor's SNR, is the next measurement. Answers upstream's 527 |
+| 31 | [36-scanning-gateways.md](36-scanning-gateways.md) | #36 | call element; station and host side | 00 | **next.** Phase 0 measured (`CONNECTION-AUDIT-AND-PLAN.md` section 4.2, `utils/scan_bench.sh`, `utils/pattern_probe`): against a gateway scanning 4 channels of 4 s, 4 of 8 calls connect within 30 s, and neither a 15 s stay nor dropping the 27 s CALLs changes that (the number of channels decides); the existing 0.64 s pattern is detected 99 % of the time at −12 dB through the streaming window, with 3 false detections in 24 h of white noise and none on Mercury's own modes; real-band false alarms not measured. Phase 1 (the knock train, PENDING on a knock) to build |
 | 32 | [35-parallel-narrow-sessions.md](35-parallel-narrow-sessions.md) | #35 | receiver and station side; phase 3 a turn rule | 00, 16, the BW500 ladder | looked at, not built: one 500 Hz decoder costs 1.3 % of a core; a session is one process (global state); a neighbour 10 dB stronger takes DATAN1 from 40 to 0 of 40 without a slot filter (24 with one), 20 dB stronger to 0; the hard part is that one radio transmits to one slot at a time |
 | 33 | [37-calibrated-parameters.md](37-calibrated-parameters.md) | #37 | tooling and process | 00; upstream PR 702 | design only: receiver parameters such as the early-termination thresholds measured per mode and switch set, every run stored, each value chosen statistically and compiled in as a generated table, regenerated and reviewed at each release; opt-in telemetry later. Prompted by upstream's review of PR 702, where values chosen with the fork's switches on lost frames on the stock receiver |
 | 34 | [38-decode-chain.md](38-decode-chain.md) | #38 | receiver only | 05, 12 | first stage (known bits on DATAC16 control frames, a BP run again after the stock decode failed) implemented behind `MERCURY_KNOWN_BITS`, findings in `docs/KNOWN-BITS-FINDINGS.md`: only bits certain from the station's state, at most two frame types a failed packet, a codeword and the CRC to accept; 0.2-0.4 dB on white noise and 0.5-0.75 dB on CCIR Poor at the 20 % point, frames delivered at the cliff 1.5-2.4 times, 0 wrong frames in 13,261 decodes that could only be wrong; the codeword rule takes 545 of the 747 right decodes (the 90 % gate would take 662): the owner's decision. Measured, not built: control frames (`docs/OSD-KNOWN-BITS-FINDINGS.md`): known bits pinned from the start, BP capped at 20-30 iterations, then OSD-2, the CRC the only judge, as many frames as 100 + OSD at under half the CPU; MFSK floor (`docs/MFSK-BICM-ID-FINDINGS.md`): known bits decode every padded control frame that reaches the decoder, the loop with a Rayleigh log-MAP demapper and sum-product +0.9 dB on CCIR Poor and NVIS, +0.36 dB on AWGN (+0.55 with the Rician metric), OSD not worth it there; **the loop implemented** behind `MERCURY_MFSK_ITERATIVE` (in `MERCURY_RX_ALL`), findings in `docs/MFSK-ITERATIVE-FINDINGS.md`: on the bench's reads it gives the bench's verdict on every one of 3,594 frames, +0.36 / +0.91 / +0.89 dB at the 50 % point among reached frames (AWGN / CCIR Poor / NVIS), end to end +0.15 / +0.77 / +0.65 dB at the 50 % point of bursts sent, no frame lost in 8,440 paired bursts, about 8 ms of x86 CPU per failed read; a metric with K estimated per read measured and not adopted. Known bits on the MFSK floor: the same on the MFSK floor's control frames, built behind the same switch (`docs/KNOWN-BITS-FLOOR-FINDINGS.md`; `modem/mfsk/mfsk_known_bits.c`): 695-776 of 784 payload bits pinned, the frames that reach the decoder delivered 97-100 % down to AWGN -12.5 dB and CCIR Poor -10.9 dB where stock takes 3-24 %; the 25 % point of bursts sent moves 0.5 dB on white noise and 2.7 dB on CCIR Poor; 0 wrong frames in 84,301 decodes that could only be wrong; in 100 sessions below the control mode's reach more connect on the 1 kHz floor (the CALL and the ACCEPT recovered), median time to complete 234 → 151 s on white noise and 243 → 212 s on CCIR Poor, completion unchanged; the codeword rule takes 95 % of the right decodes (removing the pins' disagreeing tones in the demapper would take most of the rest: measured, left to the loop). **The OSD chain implemented** behind `MERCURY_OSD` (not in `MERCURY_RX_ALL`), findings in `docs/OSD-CHAIN-FINDINGS.md`: pins, sum-product capped at 25 with the posteriors summed over the iterations, OSD-2 (list of 4), the CRC the only judge, on DATAC16 control frames that failed; of 1,634 real failed packets at the cliff (12,000 bursts, AWGN -12/-13 dB and CCIR Poor -11.2/-13.3 dB) the chain with the hypotheses recovers 87 % against 42 % for known bits alone, and with nothing known 39 %; bursts delivered 17.7 % stock, 23.5 % known bits, 30.1 % chain; about 0.15-0.3 dB (AWGN) and 0.5-1.1 dB (CCIR Poor) more than known bits at the 20 % point; 0 wrong frames; CPU per hypothesis 2.7-3.9 ms against 5-7 ms, a hopeless frame the same as today's; CRC checks a failed packet 4-6 on average, at most 20 (each 2^-16). Pi timing, on-air and the loop with the known bits pinned to do |
 | 35 | [39-ldpc-speed.md](39-ldpc-speed.md) | #39 | receiver only; stages 1-2 change nothing decoded | 23 | stage 1 built (`modem/freedv/ldpc_flat.c`, bit-identical) and wired to the modem behind `MERCURY_LDPC_FAST` (in `MERCURY_RX_ALL`): 1.3-1.8x on x86, on a Pi 3 B+ 2.8x for DATAC1 and 2.7x for DATAC17 (`docs/pi-results/`). Stage 2 built, bit-identical, x86 measured (`docs/LDPC-SIMD-FINDINGS.md`): SSE2, AVX2 and AVX-512 kernels with an exact phi0 table, 5-8x, 8-11x and 9-14x faster than stock on the long codes; the NEON kernel compiles for aarch64 and passes the identity test through an x86 emulation of its intrinsics, not yet run on a Pi (`utils/pi_ldpc_simd.sh`); then stopping rule, layered schedule and fixed point to do |
+| 36 | [40-coordinated-access.md](40-coordinated-access.md) | #40 | gateway-only bridge; then public elements; then negotiated frames | 36, 41, 00 | design and a queueing model (`utils/access_sim.py`, margins assumed): 16 stations that mostly do not hear each other deliver 13 messages an hour today with 55 % of airtime lost, 27 with the gateway coordinating (priority median 225 s against 705 s); a gateway-only change gives 17.5; the gain falls with the share of today's callers. Nothing built |
+| 37 | [41-link-contract.md](41-link-contract.md) | #41 | local at each end first; the base of every negotiated item | nothing | design; measured: today's decoder ignores the CALL's tail (10 callsigns, 20,000 random tails each, `docs/connection-audit-results/caps/`). Nothing built |
+| 38 | [42-turn-economy.md](42-turn-economy.md) | #42 | two local items; the rest negotiated | 00; 41 | measured in the protocol simulator (`tests/sim/winlink_bench`, `SIM_TRACE`): an empty mail check at 20 dB is 11 transmissions and 41.6 s; a scratch build of the asymmetric start takes 12 to 34 % off a low-power client's session and changes nothing elsewhere; the rest is arithmetic (towards 24 s). Nothing in the tree |
 
 Update the status column and tick the task list in the issue as work lands.
+
+[CONNECTION-AUDIT-AND-PLAN.md](CONNECTION-AUDIT-AND-PLAN.md) is the audit
+behind proposals 36 and 40 to 42: where a user's seconds go from the call
+to the hang-up (scanning gateways, the mail dialogue's turns, the ladder's
+hole, links that differ each way, many callers at once, releases that do
+not connect), what other systems did about each, seven principles, and a
+plan in phases with targets. Its instruments: `utils/scan_bench.sh` with
+`TestScanBench` (real binaries, a host that scans), `tests/sim/winlink_bench`
+(a mail session's time; `SIM_TRACE=1` prints every transmission),
+`utils/access_sim.py` (a queueing model of many callers). Raw output:
+`docs/connection-audit-results/`. Read it before proposing anything about
+connecting, turns or access.
 
 [COMPUTE-AND-NEURAL-RESEARCH.md](COMPUTE-AND-NEURAL-RESEARCH.md) is the research note behind
 proposals 19 to 23: how far each mode is from an ideal receiver, what a
@@ -371,19 +395,23 @@ Ways to carry something new, in order of preference:
 3. **A longer control frame** in a new mode. Last resort.
 
 **Capability negotiation.** CALL and ACCEPT carry a 2-bit minor revision
-(`ARQ_CONNECT_MINOR`, currently 1; `arq_protocol.h:442-476`,
-`arq_protocol_connect_minor()`). An ACCEPT with a reserved bit set is dropped
-by current stations, so capabilities cannot simply be put in the ACCEPT's
-zero bytes. The intended scheme, to be designed once and shared by all wire
-proposals:
+(`ARQ_CONNECT_MINOR`, `arq_protocol.h`). It is at 3, its last value, with
+`ARQ_CONNECT_MINOR_MIN` 3: there is no revision left to announce anything
+with, and a station ignores connect frames below its minimum. An ACCEPT
+with a reserved bit set is dropped by current stations, so capabilities
+cannot simply be put in the ACCEPT's zero bytes. What is free, measured:
+the end of the CALL's 10-byte callsign field, which the arithmetic code
+does not reach and today's decoder does not read
+(`docs/connection-audit-results/caps/`). The scheme is proposal 41
+([41-link-contract.md](41-link-contract.md)):
 
-- Minor revision 2 means "I understand capability bits".
-- The caller announces minor 2 in its CALL. A callee that also has minor ≥ 2
-  answers with its capability bits in ACCEPT bytes 10-13 (zero today); to a
-  minor-1 caller it answers exactly as today.
-- Each side then uses a feature only if both announced it. The caller's own
-  bits travel in its first control frame or in spare CALL bytes after the
-  arithmetic-coded callsign, whichever the design finds room for.
+- The caller's capability bits go in the last two bytes of the CALL's
+  callsign field. Zero is a station of today.
+- A callee that knows them answers, only to a caller whose bits say it
+  reads an extended ACCEPT, with the intersection in ACCEPT bytes 10-13;
+  to every other caller exactly as today.
+- Each side uses a feature only if both announced it. An unknown bit is
+  ignored. The revision number is not used again.
 - `specs/connect/` (TLA+) and `docs/CAROUSEL-SPEC.md` are updated in the same
   change, and `tests/datalink_arq/test_arq_protocol.c` gets the mixed-version
   cases (`test_connect_other_version_refused` is the model).

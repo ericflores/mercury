@@ -76,4 +76,10 @@ int  modem_freedv_known_bits(void);
 void modem_freedv_set_osd(int on);
 int  modem_freedv_osd(void);
 
+/* The decode chain's OSD gate (freedv_set_osd_gate) on the control mode's
+ * instances opened from now on: 0 = off (default), 1 = on.  Overridden by
+ * MERCURY_OSD_GATE when that is set.  Nothing without the chain. */
+void modem_freedv_set_osd_gate(int on);
+int  modem_freedv_osd_gate(void);
+
 #endif /* MERCURY_MODEM_FREEDV_H */

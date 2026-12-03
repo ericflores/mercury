@@ -1,0 +1,16 @@
+failed packets 2229
+scenario       T    recovered wrong mean_ms p95 max osd_runs
+predicted      off     1488     0    2.96  7.10  9.80    3129
+predicted      290     1488     0    2.90  7.07  9.80    3073
+predicted      270     1487     0    2.68  6.89  9.77    2858
+predicted      260     1485     0    2.45  6.63  9.77    2630
+predicted      250     1485     0    2.15  6.03  9.77    2347
+predicted      240     1480     0    1.82  5.21  8.26    2019
+predicted      230     1471     0    1.54  3.99  7.14    1729
+unpredicted    off      633     0    6.99  8.06 11.51    6687
+unpredicted    290      633     0    6.88  8.04 11.51    6568
+unpredicted    270      633     0    6.39  7.87 11.51    6049
+unpredicted    260      633     0    5.91  7.74 11.40    5571
+unpredicted    250      633     0    5.27  7.58 11.03    4944
+unpredicted    240      632     0    4.49  7.26 10.52    4164
+unpredicted    230      618     0    3.73  6.98 10.52    3405

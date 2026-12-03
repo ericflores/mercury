@@ -385,6 +385,91 @@ static void test_no_state_between_calls(void)
     TEST_ASSERT_NULL(decode_chain_new(&e, NULL));
 }
 
+/* The OSD gate (cfg.osd_max_unsat): off, the chain is the one the tests
+ * above check; on, the sum-product stage is the same, a call whose BP left
+ * no more checks unsatisfied than the gate runs exactly as without it, and
+ * one that left more gets no OSD and no CRC check beyond the BP word's.
+ * What it costs in frames is measured in the bench (docs/OSD-CHAIN-
+ * FINDINGS.md); here it may lose only a few. */
+static void test_osd_gate(void)
+{
+    TEST_ASSERT_EQUAL_INT(512, decode_chain_checks(chain));
+    TEST_ASSERT_EQUAL_INT(270, DCHAIN_OSD_GATE(512));
+    decode_chain_cfg_t cfg = {0, 0, 0, DCHAIN_OSD_GATE(512)};
+    decode_chain_t *g = decode_chain_new(&L, &cfg);
+    TEST_ASSERT_NOT_NULL(g);
+    int trials = DC_TSAN ? 30 : 200;
+    rng_s = 0x6a7e5ULL;
+    int below = 0, above = 0, rec_off = 0, rec_on = 0, lost = 0, noise_gated = 0;
+    for (int t = 0; t < trials; t++) {
+        uint8_t p[NB], c0[768], c1[768];
+        int cw[NSENT];
+        float llr[NSENT];
+        frame(p, 0);
+        encode_frame(p, cw);
+        for (int k = 0; k < 3; k++) {
+            /* nothing known at the cliff, ACCEPT's bits further down, pure noise */
+            if (k == 0) channel(cw, 0.75, llr);
+            else if (k == 1) channel(cw, -1.75, llr);
+            else for (int i = 0; i < NSENT; i++) llr[i] = (float)(4.0 * gauss());
+            int cls[2] = {2, 1}, one = 1;
+            crcctx_t x0 = {0, 0}, x1 = {0, 0};
+            decode_chain_stats_t s0, s1;
+            int r0 = decode_chain_run(chain, llr, k == 1 ? p : NULL, k == 1 ? ACCEPT81 : NULL, k == 1 ? 14 : 0,
+                                      k == 1 ? &one : cls, k == 1 ? 1 : 2, crc_is, &x0, c0, &s0);
+            int r1 = decode_chain_run(g, llr, k == 1 ? p : NULL, k == 1 ? ACCEPT81 : NULL, k == 1 ? 14 : 0,
+                                      k == 1 ? &one : cls, k == 1 ? 1 : 2, crc_is, &x1, c1, &s1);
+            TEST_ASSERT_EQUAL_INT(s0.bp_iters, s1.bp_iters);
+            TEST_ASSERT_EQUAL_INT(s0.bp_unsat, s1.bp_unsat);
+            TEST_ASSERT_EQUAL_INT(0, s0.osd_gated);
+            if (s1.bp_unsat <= 270 || s0.hit_bp) {
+                below++;
+                TEST_ASSERT_EQUAL_INT(r0, r1);
+                TEST_ASSERT_EQUAL_INT(s0.osd_runs, s1.osd_runs);
+                TEST_ASSERT_EQUAL_INT(s0.crc_checks, s1.crc_checks);
+                TEST_ASSERT_EQUAL_INT(0, s1.osd_gated);
+                if (r0) TEST_ASSERT_EQUAL_MEMORY(c0, c1, 768);
+            } else {
+                above++;
+                TEST_ASSERT_EQUAL_INT(0, r1);
+                TEST_ASSERT_EQUAL_INT(0, s1.osd_runs);
+                TEST_ASSERT_EQUAL_INT(1, s1.osd_gated);
+                TEST_ASSERT_EQUAL_INT(s0.bp_codeword ? (k == 1 ? 1 : 2) : 0, s1.crc_checks);
+                noise_gated += k == 2;
+            }
+            if (k < 2) {
+                rec_off += r0 != 0;
+                rec_on += r1 != 0;
+                lost += r0 && !r1;
+            }
+        }
+    }
+    decode_chain_stats_t tot;
+    decode_chain_totals(g, &tot);
+    TEST_ASSERT_EQUAL_INT(above, tot.osd_gated);
+    printf("    gate 270 of 512: %d calls as without it, %d gated (pure noise %d of %d); "
+           "recovered %d without, %d with (lost %d)\n", below, above, noise_gated, trials, rec_off, rec_on, lost);
+    /* x86-64: the gate takes about a fifth of pure-noise calls and loses no
+     * frame here; a tenth and a few frames leave room for another platform's
+     * arithmetic */
+    TEST_ASSERT_TRUE_MESSAGE(noise_gated >= trials / 10, "the gate does not take pure noise");
+    TEST_ASSERT_TRUE_MESSAGE(lost <= rec_off / 50 + 1, "the gate loses too many frames");
+    /* off again: the chain as it was */
+    decode_chain_set_osd_gate(g, 0);
+    {
+        float llr[NSENT];
+        for (int i = 0; i < NSENT; i++) llr[i] = (float)(4.0 * gauss());
+        int cls[2] = {2, 1};
+        crcctx_t x = {0, 0};
+        uint8_t c[768];
+        decode_chain_stats_t s;
+        decode_chain_run(g, llr, NULL, NULL, 0, cls, 2, crc_is, &x, c, &s);
+        TEST_ASSERT_EQUAL_INT(0, s.osd_gated);
+        TEST_ASSERT_EQUAL_INT(1, s.osd_runs);
+    }
+    decode_chain_free(g);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -395,6 +480,7 @@ int main(void)
     RUN_TEST(test_crc_is_the_only_judge);
     RUN_TEST(test_only_codewords_that_hold_the_pins_are_offered);
     RUN_TEST(test_no_state_between_calls);
+    RUN_TEST(test_osd_gate);
     decode_chain_free(chain);
     return UNITY_END();
 }

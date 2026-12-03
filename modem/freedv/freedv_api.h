@@ -442,6 +442,12 @@ int freedv_redecode_osd(struct freedv *freedv, uint8_t *out);
 void freedv_get_osd_counts(struct freedv *freedv, long *calls, long *bp_iters,
                            long *osd_runs, long *crc_checks, long *hit_bp,
                            long *hit_osd);
+/* The chain's OSD gate (decode_chain.h, DCHAIN_OSD_GATE): with it on, a
+ * failed packet whose capped sum-product left more than about half the
+ * parity checks unsatisfied gets no OSD.  0 = off (default: the chain as it
+ * was), 1 = on.  Kept across freedv_set_osd(). */
+void freedv_set_osd_gate(struct freedv *freedv, int on);
+int freedv_get_osd_gate(struct freedv *freedv);
 void freedv_set_timing_mx_thresh(struct freedv *freedv, float val);
 void freedv_set_bad_uw_errors(struct freedv *freedv, int val);
 float freedv_get_timing_mx_thresh(struct freedv *freedv);

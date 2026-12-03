@@ -81,6 +81,7 @@ void cfg_set_defaults(mercury_config *cfg)
     cfg->rx_decision_directed  = false;
     cfg->rx_known_bits         = false;
     cfg->rx_osd                = false;
+    cfg->rx_osd_gate           = false;
     cfg->rx_mfsk_iterative     = false;
     cfg->chanstats             = false;
     cfg->rx_improvements       = false;
@@ -529,6 +530,8 @@ bool cfg_read(mercury_config *cfg, const char *ini_path)
     cfg->rx_known_bits = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_OSD, cfg->rx_osd ? 1 : 0);
     cfg->rx_osd = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_OSD_GATE, cfg->rx_osd_gate ? 1 : 0);
+    cfg->rx_osd_gate = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_MFSK_ITERATIVE, cfg->rx_mfsk_iterative ? 1 : 0);
     cfg->rx_mfsk_iterative = (bool) b;
 
@@ -702,6 +705,7 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "rx_decision_directed = %s\n", cfg->rx_decision_directed ? "true" : "false");
     fprintf(f, "rx_known_bits = %s\n", cfg->rx_known_bits ? "true" : "false");
     fprintf(f, "rx_osd = %s\n", cfg->rx_osd ? "true" : "false");
+    fprintf(f, "rx_osd_gate = %s\n", cfg->rx_osd_gate ? "true" : "false");
     fprintf(f, "rx_mfsk_iterative = %s\n", cfg->rx_mfsk_iterative ? "true" : "false");
     fprintf(f, "rx_improvements = %s\n", cfg->rx_improvements ? "true" : "false");
     fprintf(f, "pulse_keepalive = %s\n", cfg->pulse_keepalive ? "true" : "false");

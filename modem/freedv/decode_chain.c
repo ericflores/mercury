@@ -46,6 +46,7 @@ decode_chain_t *decode_chain_new(struct LDPC *ldpc, const decode_chain_cfg_t *cf
   if (c->cfg.osd_order <= 0 || c->cfg.osd_order > 2) c->cfg.osd_order = 2;
   if (c->cfg.osd_list <= 0 || c->cfg.osd_list > DCHAIN_MAX_LIST)
     c->cfg.osd_list = DCHAIN_MAX_LIST;
+  if (c->cfg.osd_max_unsat < 0) c->cfg.osd_max_unsat = 0;
   c->N = ldpc->CodeLength;
   c->K = ldpc->ldpc_data_bits_per_frame;
   c->ndata = ldpc->data_bits_per_frame;
@@ -86,6 +87,12 @@ void decode_chain_free(decode_chain_t *c) {
 }
 
 int decode_chain_cw_bytes(const decode_chain_t *c) { return c->N; }
+
+void decode_chain_set_osd_gate(decode_chain_t *c, int max_unsat) {
+  if (c) c->cfg.osd_max_unsat = max_unsat > 0 ? max_unsat : 0;
+}
+
+int decode_chain_checks(const decode_chain_t *c) { return c ? ldpc_flat_bp_m(c->bp) : 0; }
 
 void decode_chain_totals(const decode_chain_t *c, decode_chain_stats_t *st) {
   *st = c->total;
@@ -146,6 +153,7 @@ int decode_chain_run(decode_chain_t *c, const float *llr, const uint8_t *known,
   ldpc_flat_bp_start(c->bp, c->in);
   ldpc_flat_bp_run(c->bp, c->cfg.bp_iters);
   st.bp_iters = ldpc_flat_bp_iterations(c->bp);
+  st.bp_unsat = ldpc_flat_bp_m(c->bp) - ldpc_flat_bp_parity_count(c->bp);
   const uint8_t *dec = ldpc_flat_bp_decisions(c->bp);
   int bp_checked = 0;
   if (ldpc_codeword_ok(c->ldpc, dec) && pins_held(c, dec)) {
@@ -158,6 +166,14 @@ int decode_chain_run(decode_chain_t *c, const float *llr, const uint8_t *known,
       result = cls;
       goto done;
     }
+  }
+
+  /* the gate: a sum-product that left more checks unsatisfied than this made
+   * nothing of the word, and in the bench the OSD on such a word recovered
+   * almost nothing (decode_chain.h) */
+  if (c->cfg.osd_max_unsat > 0 && st.bp_unsat > c->cfg.osd_max_unsat) {
+    st.osd_gated = 1;
+    goto done;
   }
 
   /* OSD on the posteriors summed over the iterations; a converged BP that
@@ -189,6 +205,7 @@ done:
   c->total.crc_checks += st.crc_checks;
   c->total.hit_bp += st.hit_bp;
   c->total.hit_osd += st.hit_osd;
+  c->total.osd_gated += st.osd_gated;
   for (int k = 0; k < DCHAIN_MAX_LIST; k++) c->total.hit_rank[k] += st.hit_rank[k];
   if (st_out) *st_out = st;
   return result;

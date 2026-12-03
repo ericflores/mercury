@@ -42,7 +42,19 @@ typedef struct {
   int bp_iters;   /* the sum-product cap; <= 0: 25 */
   int osd_order;  /* 1 or 2; 0 (or anything else): 2 */
   int osd_list;   /* codewords kept, 1..DCHAIN_MAX_LIST; <= 0: DCHAIN_MAX_LIST */
+  /* Skip the OSD when the capped sum-product left more than this many parity
+   * checks unsatisfied (a word it made nothing of: a random word leaves about
+   * half); <= 0: never skip, the chain as it was.  DCHAIN_OSD_GATE() is the
+   * measured value. */
+  int osd_max_unsat;
 } decode_chain_cfg_t;
+
+/* The OSD gate for a code of m parity checks: 135/256 of them, 270 of
+ * DATAC16's 512 (a random word leaves about half).  Measured with
+ * utils/kb_bench (KB_DUMP; docs/OSD-CHAIN-FINDINGS.md, "The OSD gate"): 250
+ * lost 3 of 1,488 recoveries on the seeds it was chosen on and 13 of 1,331
+ * on fresh ones; 270 lost 1 of each. */
+#define DCHAIN_OSD_GATE(m) ((m) * 135 / 256)
 
 /* A call's counts, or the sums over every call (decode_chain_totals). */
 typedef struct {
@@ -54,6 +66,8 @@ typedef struct {
   long hit_bp;        /* delivered from the BP decisions */
   long hit_osd;       /* delivered from the OSD list */
   long hit_rank[DCHAIN_MAX_LIST]; /* ...at each list position */
+  long osd_gated;     /* OSD runs skipped by the gate (osd_max_unsat) */
+  int bp_unsat;       /* a call's only: parity checks the capped BP left unsatisfied */
 } decode_chain_stats_t;
 
 /* Is the frame in cw (the codeword in the decoder's layout, data bits first,
@@ -64,6 +78,11 @@ typedef int (*decode_chain_crc_fn)(void *user, const uint8_t *cw, int crc_class)
  * on failure).  cfg may be NULL.  ldpc must outlive it. */
 decode_chain_t *decode_chain_new(struct LDPC *ldpc, const decode_chain_cfg_t *cfg);
 void            decode_chain_free(decode_chain_t *c);
+
+/* Change a chain's gate (cfg.osd_max_unsat; <= 0: off). */
+void decode_chain_set_osd_gate(decode_chain_t *c, int max_unsat);
+/* The code's number of parity checks, for DCHAIN_OSD_GATE(). */
+int  decode_chain_checks(const decode_chain_t *c);
 
 /* Number of bytes decode_chain_run() writes to cw_out: the decoder's
  * CodeLength. */

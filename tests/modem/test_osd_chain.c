@@ -17,7 +17,10 @@
  *    sent, and never a wrong one: wrong pins, another session's frames
  *    (the CRC of another seed) and the other CRC class are refused;
  *  - the classes: a plain frame is class 1, a seeded one class 2, and an
- *    instance that takes only its seed does not take a plain frame.
+ *    instance that takes only its seed does not take a plain frame;
+ *  - the OSD gate (freedv_set_osd_gate) is off unless asked for, through
+ *    audio:rx_osd_gate or MERCURY_OSD_GATE (the environment wins), and only
+ *    on the instances the chain is on.
  *
  * Lighter under ThreadSanitizer (fewer bursts, the same assertions).
  *
@@ -171,6 +174,48 @@ static void test_backend_switch(void)
     TEST_ASSERT_EQUAL_INT(1, modem_freedv_osd());
     unsetenv("MERCURY_OSD");
     TEST_ASSERT_EQUAL_INT(0, modem_freedv_osd());
+}
+
+static void test_gate_switch(void)
+{
+    const modem_backend_t *be = &modem_backend_freedv;
+    struct freedv *f = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_EQUAL_INT(0, freedv_get_osd_gate(f));
+    freedv_set_osd_gate(f, 1);               /* kept across the chain's switch */
+    freedv_set_osd(f, 1);
+    TEST_ASSERT_EQUAL_INT(1, freedv_get_osd_gate(f));
+    freedv_set_osd_gate(f, 0);
+    TEST_ASSERT_EQUAL_INT(0, freedv_get_osd_gate(f));
+    freedv_close(f);
+
+    unsetenv("MERCURY_OSD");
+    unsetenv("MERCURY_OSD_GATE");
+    modem_freedv_set_osd_gate(0);
+    TEST_ASSERT_EQUAL_INT(0, modem_freedv_osd_gate());
+    modem_freedv_set_osd(1);
+    void *c = be->open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_EQUAL_INT(1, freedv_get_osd((struct freedv *)c));
+    TEST_ASSERT_EQUAL_INT(0, freedv_get_osd_gate((struct freedv *)c));
+    be->close(c);
+    modem_freedv_set_osd_gate(1);
+    c = be->open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_EQUAL_INT(1, freedv_get_osd_gate((struct freedv *)c));
+    be->close(c);
+    setenv("MERCURY_OSD_GATE", "0", 1);      /* the environment wins */
+    TEST_ASSERT_EQUAL_INT(0, modem_freedv_osd_gate());
+    c = be->open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_EQUAL_INT(0, freedv_get_osd_gate((struct freedv *)c));
+    be->close(c);
+    modem_freedv_set_osd_gate(0);
+    setenv("MERCURY_OSD_GATE", "1", 1);
+    TEST_ASSERT_EQUAL_INT(1, modem_freedv_osd_gate());
+    modem_freedv_set_osd(0);                 /* nothing without the chain */
+    c = be->open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_EQUAL_INT(0, freedv_get_osd((struct freedv *)c));
+    TEST_ASSERT_EQUAL_INT(0, freedv_get_osd_gate((struct freedv *)c));
+    be->close(c);
+    unsetenv("MERCURY_OSD_GATE");
+    TEST_ASSERT_EQUAL_INT(0, modem_freedv_osd_gate());
 }
 
 typedef struct {
@@ -348,6 +393,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_off_by_default);
     RUN_TEST(test_backend_switch);
+    RUN_TEST(test_gate_switch);
     RUN_TEST(test_strong_signal_untouched);
     RUN_TEST(test_classes);
     RUN_TEST(test_recovers_at_the_cliff);

@@ -335,6 +335,14 @@ rx_known_bits = false
 ; MERCURY_OSD=1 overrides it.
 rx_osd = false
 
+; With rx_osd: no OSD on a failed control frame whose capped sum-product
+; left more than about half the parity checks unsatisfied (270 of DATAC16's
+; 512), a word it made nothing of.  Bench (docs/OSD-CHAIN-FINDINGS.md, "The
+; OSD gate"): about a tenth less CPU on a failed frame, 1 recovery in 1,300
+; to 1,500 lost.
+; true or false (default false).  MERCURY_OSD_GATE=1 overrides it.
+rx_osd_gate = false
+
 ; A demodulator-decoder loop on the MFSK modes (issue #38).  When a payload
 ; read fails its CRC, the same read goes round a loop: the bits of each
 ; symbol are worked out again from all 32 tone energies (an exact log-MAP

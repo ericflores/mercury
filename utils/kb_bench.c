@@ -208,6 +208,9 @@ static int make_frame(int ty, const world_t *w, bench_rng *r, uint8_t *f, arq_kb
 /* ---- the decode again, with statistics (the same steps as
  * freedv_redecode_known, which the bench checks it agrees with) ---- */
 static struct LDPC L;
+static FILE *g_dump;
+/* KB_OSD_GATE=1: the chain's OSD gate on (decode_chain.h, DCHAIN_OSD_GATE) */
+static int osd_gate_env(void) { const char *e = getenv("KB_OSD_GATE"); return e && e[0] == '1'; }   /* KB_DUMP: per-hypothesis signals of chain_bench */
 
 typedef struct { long tried, converged, accepted; } hstat_t;
 
@@ -1155,8 +1158,13 @@ static int chain_bench(const char *chan_name, double x, int trials, unsigned lon
     freedv_set_known_bits(r_kb, 1);
     freedv_set_known_bits(r_ch, 1);
     freedv_set_osd(r_ch, 1);
+    freedv_set_osd_gate(r_ch, osd_gate_env());   /* KB_OSD_GATE=1: the chain's OSD gate */
     if (!freedv_get_osd(r_ch)) { fprintf(stderr, "the chain is not available\n"); return 1; }
     decode_chain_t *dc = decode_chain_new(&L, NULL);   /* for the controls: soft bits of our own */
+    if (getenv("KB_DUMP") && !g_dump) {
+        g_dump = fopen(getenv("KB_DUMP"), "a");
+        if (g_dump) fprintf(g_dump, "# chan x type trial garbage raw_errors hyp(-1 none) true npinned nconflict sconflict spinned mean_abs_llr bp_unsat bp_iters hit_bp hit_osd accepted right ms\n");
+    }
     int nburst = freedv_get_n_tx_preamble_modem_samples(tx) + freedv_get_n_tx_modem_samples(tx) +
                  freedv_get_n_tx_postamble_modem_samples(tx);
     int lead = (int)(0.4 * FS), tail = 8000, ntot = lead + nburst + tail;
@@ -1301,6 +1309,47 @@ static int chain_bench(const char *chan_name, double x, int trials, unsigned lon
             only_osd0 += !r_kcd && r_o0;
             only_chain_hyp += r_kcd && !r_o0;
 
+            /* KB_DUMP=file: per hypothesis, the signals a criterion for running OSD could use */
+            if (g_dump) {
+                arq_kb_hyp_t wh[8];
+                int nw = wrong_hyps(ty, &w, wh);   /* k >= 10: the controls' wrong hypotheses */
+                for (int k = -1; k < 10 + nw; k++) {
+                    if (k >= set.n && k < 10) { k = 9; continue; }
+                    const arq_kb_hyp_t *h = k >= 10 ? &wh[k - 10] : k >= 0 ? &set.h[k] : NULL;
+                    int npin = 0, nconf = 0, truth = h != NULL;
+                    double sconf = 0.0, spin = 0.0;
+                    for (int i = 0; h && i < 112; i++) {
+                        int sh = 7 - (i % 8);
+                        if (!((h->mask[i / 8] >> sh) & 1)) continue;
+                        int b = (h->value[i / 8] >> sh) & 1;
+                        npin++;
+                        spin += fabsf(llr[i]);
+                        if ((llr[i] < 0.0f) != (b != 0)) { nconf++; sconf += fabsf(llr[i]); }
+                        if (b != ((f[i / 8] >> sh) & 1)) truth = 0;
+                    }
+                    int cl[2], ncl = 0;
+                    if (h) cl[ncl++] = h->crc_class;
+                    else { if (rx_seed) cl[ncl++] = 2; cl[ncl++] = 1; }
+                    decode_chain_stats_t st;
+                    uint8_t cwo[768], by[NB];
+                    double td = cpu_thread_s();
+                    int rc = decode_chain_run(dc, llr, h ? h->value : NULL, h ? h->mask : NULL, h ? 14 : 0, cl, ncl,
+                                              rule_crc, &rule, cwo, &st);
+                    td = cpu_thread_s() - td;
+                    int right = 0;
+                    if (rc) {
+                        memset(by, 0, sizeof(by));
+                        for (int i = 0; i < NB * 8; i++) by[i / 8] |= (uint8_t)((cwo[i] & 1) << (7 - i % 8));
+                        right = !wrongseed && !memcmp(by, f, NB);
+                    }
+                    double sall = 0.0;
+                    for (int i = 0; i < 640; i++) sall += fabsf(llr[i]);
+                    fprintf(g_dump, "%s %.2f %s %d %d %d %d %d %d %d %.3f %.3f %.3f %d %ld %ld %ld %d %d %.4f\n", chan_name, x,
+                            arq_kb_type_name(ty), t, (int)garbage, raw, k, truth, npin, nconf, sconf, spin, sall / 640.0,
+                            st.bp_unsat, st.bp_iters, st.hit_bp, st.hit_osd, rc != 0, right, 1e3 * td);
+                }
+            }
+
             /* controls: every wrong hypothesis through the chain */
             arq_kb_hyp_t hs[8];
             int nh = wrong_hyps(ty, &w, hs);
@@ -1394,6 +1443,7 @@ static int chain_noise(int trials, unsigned long long seed)
     freedv_set_frames_per_burst(rx, 1);
     freedv_set_known_bits(rx, 1);
     freedv_set_osd(rx, 1);
+    freedv_set_osd_gate(rx, osd_gate_env());
     int nburst = freedv_get_n_tx_preamble_modem_samples(tx) + freedv_get_n_tx_modem_samples(tx) +
                  freedv_get_n_tx_postamble_modem_samples(tx);
     int ntot = (int)(0.4 * FS) + nburst + 8000;

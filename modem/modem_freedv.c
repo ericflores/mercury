@@ -261,6 +261,27 @@ int modem_freedv_osd(void)
     return g_osd;
 }
 
+/* The chain's OSD gate (docs/OSD-CHAIN-FINDINGS.md, "The OSD gate"): no OSD
+ * on a failed packet whose capped sum-product left more than about half the
+ * parity checks unsatisfied.  In the bench it saved about a tenth of the
+ * chain's CPU and lost 1 recovery in 1,300 to 1,500.  OFF unless asked for: audio:rx_osd_gate
+ * in the ini (modem_freedv_set_osd_gate()) or MERCURY_OSD_GATE=1, which wins
+ * when set.  Read once at open. */
+static int g_osd_gate = 0;
+
+void modem_freedv_set_osd_gate(int on)
+{
+    g_osd_gate = on ? 1 : 0;
+}
+
+int modem_freedv_osd_gate(void)
+{
+    const char *e = getenv("MERCURY_OSD_GATE");
+    if (e && *e)
+        return e[0] == '1';
+    return g_osd_gate;
+}
+
 /* Channel telemetry (docs/improvements/10, first part): one "chanstats:"
  * line in the timing log for every OFDM packet the receiver finishes,
  * decoded or not.  It changes nothing in what is decoded.  OFF unless asked
@@ -323,7 +344,10 @@ static void *fdv_open(int mode)
         if (mode == ARQ_CONTROL_MODE && modem_freedv_known_bits())
             freedv_set_known_bits(f, 1);
         if (mode == ARQ_CONTROL_MODE && modem_freedv_osd())
+        {
+            freedv_set_osd_gate(f, modem_freedv_osd_gate());
             freedv_set_osd(f, 1);
+        }
         g_chanstats_on = chanstats_setting();
         freedv_set_noise_stats(f, g_chanstats_on);
     }

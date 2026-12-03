@@ -226,6 +226,7 @@ is in `[audio]`. "Token" is the name in `utils/rx_bench` and
 | 39 | `MERCURY_LDPC_FAST=1` | `rx_ldpc_fast = true` | flat-array LDPC decoder, bit-identical results, less CPU (in `MERCURY_RX_ALL`) | none (changes nothing decoded) |
 | 38 | `MERCURY_KNOWN_BITS=1` | `rx_known_bits = true` | a control frame that failed, on DATAC16 or on the MFSK floor, decoded again with the bits the ARQ knows of the frames it expects pinned; not part of `MERCURY_RX_ALL` | - (`utils/kb_bench`, `floor` mode for the MFSK floor) |
 | 38 | `MERCURY_OSD=1` | `rx_osd = true` | a control frame that failed, on DATAC16, decoded again by a capped sum-product (25 iterations, posteriors summed) and OSD-2 behind the CRC, under each known-bits hypothesis when `rx_known_bits` is on and once with nothing known; not part of `MERCURY_RX_ALL` | - (`utils/kb_bench chain`) |
+| 38 | `MERCURY_OSD_GATE=1` | `rx_osd_gate = true` | with `rx_osd`: no OSD on a failed packet whose capped sum-product left more than 270 of the 512 checks unsatisfied (about a tenth less CPU, 1 frame lost in 3,617; docs/OSD-CHAIN-FINDINGS.md, "The OSD gate"); not part of `MERCURY_RX_ALL` | - (`KB_OSD_GATE=1 utils/kb_bench chain`) |
 | 38 | `MERCURY_MFSK_ITERATIVE=1` | `rx_mfsk_iterative = true` | MFSK modes: a read whose decode failed goes round a demodulator-decoder loop (log-MAP Rayleigh demapper with the decoder's extrinsic as priors, sum-product, 3 rounds of 25 iterations, the CRC after each; path 7) | `it25` in `utils/mfsk_iter_bench` |
 
 For a trial, `MERCURY_RX_ALL=1` (or `[audio] rx_improvements = true`) turns

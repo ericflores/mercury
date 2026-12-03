@@ -66,6 +66,7 @@ exposure, does it ever accept a wrong frame, and do sessions notice?
 | the receiver: a failed packet is kept as for known bits; `freedv_redecode_known` runs the chain when the instance has it; `freedv_redecode_osd` is the case with nothing known (both CRC classes the instance accepts); `freedv_set_osd`, counters | `modem/freedv/freedv_700.c`, `freedv_api.[ch]`, `freedv_api_internal.h`, `tests/modem/test_osd_chain.c` |
 | the switch and the call sites: `kb_osd` in the backend, `known_bits_try` asks it when no hypothesis recovered the frame | `modem/modem_backend.h`, `modem_freedv.[ch]`, `modem.c`, `common/cfg_utils.[ch]`, `common/mercury_engine.c`, `mercury.ini.example` |
 | the bench | `utils/kb_bench chain`, `chainnoise`; `docs/osd-chain-results/` |
+| the OSD gate (2026-12-03, off by default): no OSD when the capped sum-product left more than 270 of the 512 checks unsatisfied; `bp_unsat` in the stats, `KB_DUMP` and `KB_OSD_GATE` in the bench | `decode_chain.{c,h}` (`osd_max_unsat`, `DCHAIN_OSD_GATE`), `freedv_set_osd_gate`, `modem_freedv.[ch]`, `common/cfg_utils.[ch]` (`rx_osd_gate`), `tests/modem/test_decode_chain.c`, `test_osd_chain.c`; `docs/osd-chain-results/gate/` |
 
 Design points, each from a measurement or a rule:
 
@@ -265,6 +266,79 @@ the end (71 C, 0xd0008), so its times are those of a Pi held below 1.4 GHz.
 A control frame is a few seconds of air, so even 59 ms a failed packet is
 far inside real time on a Pi 3.
 
+### The OSD gate (2026-12-03)
+
+The question: can the chain tell beforehand which OSD runs will find
+nothing, and skip them, or run the sum-product of every hypothesis first and
+the OSD only on the most promising one? `KB_DUMP=FILE utils/kb_bench chain`
+writes, for every failed packet, every attempt through a chain of its own:
+the station's hypotheses, the attempt with nothing known, and the wrong
+hypotheses of the controls (other types, the right type of another session
+or callsign), each with its pins, the pinned bits the channel disagreed
+with, the parity checks the capped sum-product left unsatisfied
+(`bp_unsat`, now in `decode_chain_stats_t`), and what came of it. The 24
+rows above (2,229 failed packets, 18,221 attempts), then 24 rows on fresh
+seeds (2,007 packets) to check the choice; scripts and summaries in
+`docs/osd-chain-results/gate/`.
+
+- **The pins' conflicts do not tell a right hypothesis from a wrong one.**
+  The share of pinned bits the channel disagreed with: right hypotheses
+  median 0.27 (5-95 %: 0.17-0.39), wrong ones 0.37 (0.25-0.64). They
+  overlap too much to choose by.
+- **The checks left unsatisfied do, roughly, and they order the
+  hypotheses.** A random word leaves about half of DATAC16's 512 checks
+  unsatisfied. The OSD runs that recovered a frame had a median of 104
+  left (right hypothesis) and 171 (nothing known), at most 250-264; those
+  that failed a median of 214-250. Of the packets with two failed
+  sum-products, the OSD-recovered hypothesis was the one with fewer left in
+  609 of 633.
+- **But the OSD with nothing known cannot be dropped**, the one change that
+  would halve the worst case. Where the station predicted the frame it adds
+  4 of 1,488 recoveries (all CALLs), and running only the best one or two
+  OSDs by `bp_unsat` cuts the mean from 2.96 to 1.48-1.82 ms and the p95
+  from 7.1 to 2.6-3.8 ms for 4-28 frames lost. In sessions, though, about
+  60 % of control frames are of a kind the prediction does not hold
+  (KNOWN-BITS-FINDINGS.md, "The prediction on whole sessions": 446 of 783
+  POLLs, every REQ, and the types it cannot predict). For those the attempt
+  with nothing known is the only one that can work: with the controls' wrong
+  hypotheses standing for an unpredicted frame, it recovers 633 of 2,229
+  packets (28 %). Gating it on its `bp_unsat` being below every hypothesis's
+  keeps only 227 of them.
+- **What is left is a threshold**: no OSD when the sum-product left more
+  than T checks unsatisfied. On the seeds it was chosen on, T = 250 lost 3
+  of 1,488 recoveries (predicted frames) and 0 of 633 (unpredicted). On the
+  fresh seeds T = 250 lost 13 of 1,331 and 3 of 550; T = 270 lost 1 of
+  1,331 and 0 of 550 (and 1 of 1,488 on the first seeds). Built with 270:
+  `DCHAIN_OSD_GATE(m)` = 135/256 of the checks.
+
+Built: `decode_chain_cfg_t.osd_max_unsat` (0, the default, never skips),
+`freedv_set_osd_gate()`, and the switch `[audio] rx_osd_gate` /
+`MERCURY_OSD_GATE=1`, off by default, nothing without `rx_osd`.
+`KB_OSD_GATE=1` turns it on in the bench. The 24 rows again with the gate off
+and on, the same binary and seeds (`run_gate.sh`, `cmp-off-on.txt`):
+
+| | gate off | gate on |
+|---|---|---|
+| frames delivered (12,000 bursts) | 3,617 | 3,616 (one REQ, CCIR Poor -11.2 dB) |
+| wrong frames | 0 | 0 |
+| OSD runs | 16,901 | 14,787 (-12.5 %) |
+| CRC checks | 11,980 | 10,621 (-11 %) |
+| CPU a failed packet, mean, over the rows | 1.44-5.27 ms | 1.11-4.85 ms (median ratio 0.91, 0.77-0.98) |
+| ...p95 | 5.07-7.99 ms | 4.62-8.53 ms (median ratio 0.975, 0.89-1.09) |
+| ...max | | median ratio 0.98: within the noise |
+
+The gate-off rows deliver exactly the frames, OSD runs and CRC checks of
+`flatbp/` (the counts are deterministic; the times are not).
+
+So the gate buys about a tenth of the mean, little of the p95 and none of
+the worst case: the worst case is a packet with two hypotheses and the
+attempt with nothing known all worth an OSD, and the data say each may be
+the one that recovers it. Its other gain is fewer CRC checks, 11 % less
+exposure to a wrong frame. Running the hypotheses' OSDs on several cores, or
+several of them at once in NEON, does not change this: the work is the
+same, and on the Pi the OSD's NEON path gains only 6-14 % over scalar
+(above). Off by default; whether to turn it on is the owner's call.
+
 ### Unit tests
 
 | test | what it shows | CPU (plain / TSan / ASan+UBSan) |
@@ -336,6 +410,9 @@ in sessions that is a few frames, which is what it was for known bits
   every padded control frame that reaches its decoder), payload frames.
 - The two accepts of the controls and the CRC exposure are why the switch
   stays out of `MERCURY_RX_ALL` until the owner has seen sessions on the air.
+- The OSD gate's threshold was chosen on bench data and checked on one more
+  set of seeds; how many unpredicted frames sessions really carry, and what
+  their `bp_unsat` looks like on the air, is not measured.
 
 ## Reproducing
 

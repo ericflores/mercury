@@ -1458,9 +1458,22 @@ void freedv_set_osd(struct freedv *f, int on) {
         on = 0;
       }
     }
+    freedv_set_osd_gate(f, f->osd_gate);
   }
   f->osd_enable = on ? 1 : 0;
   f->kb_valid = 0;
+}
+
+void freedv_set_osd_gate(struct freedv *f, int on) {
+  if (f == NULL) return;
+  f->osd_gate = on ? 1 : 0;
+  if (f->osd_chain != NULL)
+    decode_chain_set_osd_gate(f->osd_chain,
+                              on ? DCHAIN_OSD_GATE(decode_chain_checks(f->osd_chain)) : 0);
+}
+
+int freedv_get_osd_gate(struct freedv *f) {
+  return f != NULL ? f->osd_gate : 0;
 }
 
 int freedv_get_osd(struct freedv *f) {

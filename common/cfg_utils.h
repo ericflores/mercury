@@ -85,6 +85,7 @@
 #define CFG_KEY_RX_DECISION_DIRECTED "audio:rx_decision_directed"
 #define CFG_KEY_RX_KNOWN_BITS       "audio:rx_known_bits"
 #define CFG_KEY_RX_OSD              "audio:rx_osd"
+#define CFG_KEY_RX_OSD_GATE         "audio:rx_osd_gate"
 #define CFG_KEY_RX_MFSK_ITERATIVE   "audio:rx_mfsk_iterative"
 #define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
@@ -210,6 +211,10 @@ typedef struct {
                                     * and OSD order 2 behind the CRC, under
                                     * the known-bits hypotheses when that is
                                     * on and with nothing known (issue #38).
+                                    * false (default) off. */
+    bool     rx_osd_gate;           /* With rx_osd: no OSD on a packet whose
+                                    * capped sum-product left more than about
+                                    * half the parity checks unsatisfied.
                                     * false (default) off. */
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (issue #23).  false (default)

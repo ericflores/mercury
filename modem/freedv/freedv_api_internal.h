@@ -285,6 +285,8 @@ struct freedv {
    * default): none of it exists. */
   int osd_enable;
   struct decode_chain *osd_chain;
+  /* the chain's OSD gate (freedv_set_osd_gate): 0 off (default) */
+  int osd_gate;
 
   /* Data-frame CRC16 seed (Mercury): a sender XORs its CRC with the seed, so
    * frames of another session -- or of none -- fail the check.  0 = plain CRC.

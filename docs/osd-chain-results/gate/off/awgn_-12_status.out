@@ -1,0 +1,6 @@
+chain chan awgn x -12.00 type STATUS seed 1012 trials 500 meanSNR3k -12.00 | acquired 238  stock 177 (35.4%)  failed packets 61 (garbage 14, real 47)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 202 (40.4%)  kb+chain 228 (45.6%)  osd0 203 (40.6%)  full 228 (45.6%) | real failed packets recovered: kb 25  kb+chain 47  osd0 26  full 47 | by the chain: from hypotheses 51, only from osd0 0, hypotheses but not osd0 25
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 25  kb+chain 131  osd0 306  full 211 | the chain receiver: 437 calls, 10912 BP iterations, 416 OSD runs, delivered from BP 21, from OSD 56
+  CPU ms per failed packet (all 61): kb 9.64  kb+chain 1.41  osd0 2.82  full 1.98 | per hypothesis tried: kb 6.06 (97)  chain 1.21 (71) | per osd0 2.82
+  CPU ms per failed packet, distribution over 61: known bits min 1.13 median 11.74 p95 17.91 max 22.04 | full chain min 0.11 median 1.36 p95 7.37 max 10.68
+  controls: wrong hypotheses through the chain: 305 decodes, 1220 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 244 decodes, 1952 CRC checks, accepted 0; the right hypothesis 488 decodes, 1952 CRC checks, accepted 0

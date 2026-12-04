@@ -99,6 +99,7 @@ struct n5_vgroup {
 };
 
 struct ldpc_neon5 {
+  struct ldpc_cw *cw; /* the codeword test on post[] */
   int N, M, K, E;
   int Ecp;            /* padded message slots; dummy slot is at Ecp */
   int P;              /* padded variable slots */
@@ -303,6 +304,7 @@ static inline float32x4_t n5_phi0_vec(const struct ldpc_neon5 *restrict s, float
 
 void ldpc_neon5_destroy(struct ldpc_neon5 *s) {
   if (!s) return;
+  ldpc_cw_destroy(s->cw);
   free(s->cg);
   free(s->vg);
   free(s->vperm);
@@ -467,6 +469,11 @@ struct ldpc_neon5 *ldpc_neon5_create(const struct ldpc_graph *g) {
   free(vgi);
   free(vnext);
   free(cpos);
+  s->cw = ldpc_cw_create(g, s->vperm, s->P);
+  if (!s->cw) {
+    ldpc_neon5_destroy(s);
+    return NULL;
+  }
   return s;
 
 fail:
@@ -792,6 +799,12 @@ int ldpc_neon5_decode(struct ldpc_neon5 *s, const struct LDPC *ldpc, uint8_t out
 
     *parityCheckCount = ssum;
     if (ssum == M) {
+      result = iter + 1;
+      break;
+    }
+    /* the stock decoder's second stop: the decisions are a codeword */
+    if (ldpc_cw_q(s->cw, s->post, sizeof(float))) {
+      *parityCheckCount = M;
       result = iter + 1;
       break;
     }

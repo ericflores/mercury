@@ -122,6 +122,14 @@ static int KNAME(decode)(struct ldpc_simd *s, const struct LDPC *ldpc, uint8_t o
       result = iter + 1;
       break;
     }
+    /* the stock decoder's second stop: this iteration's decisions are a
+     * codeword (ldpc_simd.h, ldpc_cw) */
+    if (ldpc_cw_q(s->cw, q, sizeof(float))) {
+      *parityCheckCount = M;
+      if (converged) *converged = 1;
+      result = iter + 1;
+      break;
+    }
     if (early_stop) {
       int tmin, tstall;
       float tfrac;

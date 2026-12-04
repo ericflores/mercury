@@ -498,6 +498,12 @@ int ldpc_neon3_decode(struct ldpc_neon3 *s, const struct LDPC *ldpc,
             result = iter+1;
             break;
         }
+        /* the stock decoder's second stop: the decisions are a codeword */
+        if (ldpc_cw_q(l->cw, l->q, sizeof(float))) {
+            *parityCheckCount = l->M;
+            result = iter+1;
+            break;
+        }
         if (early) {
             if (good > best) {
                 best = good;

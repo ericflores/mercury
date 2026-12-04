@@ -571,6 +571,19 @@ the last-ulp drift of x87 moves it a little further than it moved the stop
 on the messages. `test_ldpc_flat` now allows two under x87
 (`tests/modem/fp_exact.h`); everywhere else it stays bit-exact.
 
+**x87 can be taken out of the picture: `make I386_SSE_MATH=1`** (off by
+default, `config.mk`). On a 32-bit x86 target it adds `-msse2
+-mfpmath=sse`, so every float operation rounds to float as on x86-64.
+Measured with `gcc -m32`: `test_ldpc_flat` in its bit-exact form, the stock
+decoder against the nine x86 kernels, 4 Tests 0 Failures, no tolerance
+used. The option was seen to add the flags only when asked and only when
+the compiler targets i386. Costs and limits: the binary then needs SSE2
+(Pentium 4 or later); the stock decoder's own results on i386 change in the
+last bit (to those of x86-64); CI's i386 job does not use the option, so it
+still runs the tolerant form; the whole unit and integration suites were
+not run in a 32-bit build with it (this container lacks the 32-bit kernel
+headers one file needs).
+
 Not run after this change: the plain C kernels on the other emulated
 architectures (their code path is the one x86 ran), a Pi, and the timings.
 The tables above were taken before it. A decode that fails now pays one

@@ -25,6 +25,11 @@
  * H_16200_9720, 73 vs 75 on H_16200_7200), none further; decisions and
  * parity counts were equal in all of them.  test_ldpc_flat therefore allows
  * two under x87; the other tests still pass with one.
+ *
+ * A 32-bit x86 build made with I386_SSE_MATH=1 (config.mk) does its float
+ * arithmetic in SSE registers: FLT_EVAL_METHOD is 0 there, FP_EXACT is 1 and
+ * the tests are bit-exact again (measured: test_ldpc_flat, nine kernels, 0
+ * failures).
  */
 #ifndef FP_EXACT_H
 #define FP_EXACT_H

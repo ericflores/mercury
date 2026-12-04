@@ -482,6 +482,50 @@ check pass with a `scalar3`-style variable pass (it judged the choice open
 on an A53); software prefetch in the plain C kernels, which have the same
 gathers; eight nodes per step.
 
+## The second round on a Pi 3B+, and the automatic choice (2026-12-04)
+
+`utils/pi_ldpc.sh` (from the PC; it runs `utils/pi_ldpc_simd.sh` on the Pi),
+raw result in `docs/pi-results/pi3b+-ldpc-neon-round2-2026-12-04.txt`.
+Raspberry Pi 3B+, aarch64, one core. `tests/test_ldpc_flat` on the Pi: all
+eight kernels identical to the stock decoder, 4 tests, 0 failures, the first
+run of `neon3`, `neon4`, `neon4p` and `neon5` on ARM hardware. CPU ms per
+failing decode (noise, 100 iterations), fastest of 3 rounds, first of two
+passes (the second agrees within 3 %):
+
+| code | stock | flat | `scalar2` | `scalar3` | `neon` | `neon3` | `neon5` | `neon4` | `neon4p` |
+|---|---|---|---|---|---|---|---|---|---|
+| H_128_256_5 | 10.91 | 7.31 | 3.16 | 3.85 | 3.21 | 3.17 | 3.55 | 1.39 | 1.55 |
+| H_256_512_4 | 20.72 | 13.08 | 5.50 | 6.86 | 5.90 | 5.35 | 6.06 | 2.40 | 2.66 |
+| H_256_768_22 | 29.05 | 18.64 | 7.54 | 10.15 | 8.04 | 7.01 | 8.89 | 3.22 | 3.57 |
+| H_1024_2048_4f | 135.74 | 80.09 | 42.49 | 47.07 | 40.84 | 35.16 | 40.85 | 20.63 | 21.35 |
+| H_IRA_3072_1536 | 120.90 | 75.41 | 30.53 | 37.70 | 35.91 | 28.76 | 33.85 | 14.54 | 15.53 |
+| H_4096_8192_3d | 706.32 | 252.97 | 118.49 | 142.13 | 123.21 | 110.82 | 123.93 | 63.39 | 64.04 |
+| H_16200_9720 | 2671.64 | 1036.97 | 540.80 | 487.08 | 482.97 | 357.79 | 406.74 | 222.49 | 232.30 |
+
+- `neon4` is the fastest on every code: 6.6 to 12.0 times the stock decoder
+  and 1.9 to 2.5 times the first `neon` kernel. Converging decodes gain the
+  same.
+- `neon3` is level with `neon` on the shortest code and up to 26 % faster on
+  the longest. `neon5` is up to 10 % slower than `neon` on the short codes
+  and 16 % faster on the longest. The instruction counts above had the
+  order right.
+- The prefetch (`neon4p`) costs 1 to 11 %: not worth having on this core.
+- Of the plain C kernels, `scalar2` beats `scalar3` on six of the seven
+  codes here and is level with `neon`; `scalar3` wins on the longest. This
+  core has `clz` and is in-order; the question for an ARM1176 stays open.
+
+Caveat: the Pi reported under-voltage and ended the run at the soft
+temperature limit (`throttled=0xd0008`, 65 C, the clock at 1.2 GHz instead
+of 1.4). The absolute times are inflated by that; the two passes agree, and
+the kernels were timed in turn on the same inputs.
+
+**The automatic choice is now `neon4` wherever NEON is present**
+(`ldpc_flat_new()`), with no timing at start-up; a graph `neon4` does not
+take falls back to `neon`. With that choice `tests/test_ldpc_flat` passed
+under `qemu-aarch64` ("auto picks neon4", 4 tests, 0 failures). It has not
+been timed on a Pi 4 or 5, a Zero 2 W (the same core as the 3B+) or Apple
+Silicon: one core type decided this.
+
 ## What was not run
 
 - **NEON on ARM hardware here.** There is none (the Pi 3B+ runs are in

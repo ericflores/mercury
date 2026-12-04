@@ -468,6 +468,14 @@ struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
       } else {
         ops = simd_variant(e); /* ldpc_flat_force() checked it runs here */
       }
+    } else if (scalar_kernel("neon4")) {
+      /* NEON here: neon4, with no timing at start-up.  On a Pi 3B+ it was
+       * 1.9 to 2.5 times faster than "neon" on all seven codes of the OFDM
+       * modes and ahead of every other kernel (docs/LDPC-SIMD-FINDINGS.md,
+       * docs/pi-results/pi3b+-ldpc-neon-round2-2026-12-04.txt). */
+      struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
+      f->n4 = ldpc_neon4_create(&g, 0);
+      if (!f->n4) ops = fixed_variant(); /* a graph neon4 does not take: "neon" */
     } else {
       struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
       ops = auto_variant(ldpc, &g, &cal_simd);

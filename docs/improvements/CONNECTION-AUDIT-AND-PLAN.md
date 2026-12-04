@@ -1238,6 +1238,72 @@ Not in the model: a gateway that is down or out of propagation (where
 that fail, numbers misread. The sharing result is therefore a floor for
 its value in an emergency, and not a measurement of it.
 
+**When a gateway answers (the owner's rule, modelled 2026-12-04).** Every
+gateway that hears a knock waits before it grants: the weaker it heard
+the knock the longer, plus a short random pause, so that the gateway
+best placed answers first and two that heard it alike do not answer
+together. The model gained what that needs: a gateway notices another's
+grant only 0.3 s after it starts (assumed), and a client listens through
+the whole time an answer may take before it knocks again. 40 seeds of
+6 hours a row; `docs/connection-audit-results/access/answer-results.txt`.
+
+| 4 gateways, clients (offered an hour) | answer delay, 20 dB to −12 dB | random pause | grants a message | grants that met another gateway's | median wait, s | priority 90 %, s | delivered an hour |
+|---|---|---|---|---|---|---|---|
+| 24 (48) | 0.3 s, all alike | none | 5.2 | 58 % | 134 | 317 | 48 |
+| | 0.3 s, all alike | up to 3 s | 2.4 | 26 % | 112 | 225 | 47 |
+| | 0.3 to 2.3 s | none | 3.6 | 48 % | 117 | 253 | 47 |
+| | 0.3 to 10 s | none | 2.6 | 50 % | 116 | 244 | 48 |
+| | 0.3 to 10 s | up to 3 s | 1.8 | 22 % | 109 | 233 | 48 |
+| | 0.3 to 20 s | up to 3 s | 1.5 | 20 % | 113 | 242 | 48 |
+| 64 (128) | 0.3 s, all alike | none | 1.3 | 9 % | 651 | 3,823 | 109 |
+| | 0.3 s, all alike | up to 3 s | 1.2 | 4 % | 528 | 2,861 | 110 |
+| | 0.3 to 2.3 s | none | 1.2 | 7 % | 480 | 2,903 | 110 |
+| | 0.3 to 10 s | none | 1.2 | 6 % | 288 | 1,688 | 113 |
+| | 0.3 to 10 s | up to 3 s | 1.1 | 3 % | 283 | 1,582 | 115 |
+| | 0.3 to 20 s | up to 3 s | 1.1 | 2 % | 261 | 1,158 | 114 |
+| | 0.3 to 40 s | up to 3 s | 1.1 | 1 % | 289 | 722 | 111 |
+| | 0.3 to 2.3 s, and up to 90 s more for a client heard poorly | none | 1.2 | 5 % | 218 | 708 | 110 |
+| | own calling frequency, client knows its best gateway | | 1.0 | 0 % | 327 | 2,844 | 114 |
+
+- **The problem is real.** With idle gateways that answer at once, a
+  lightly loaded network sends five grants for each message and more
+  than half of them fall on another gateway's grant.
+- **The two parts of the rule do different things.** The random pause is
+  what separates gateways that heard the client alike: at light load it
+  halves the grants that collide. The delay by level is what puts the
+  client on the gateway that hears it best: at overload a slope of 10 to
+  20 s cuts the median wait from 480 s to 261 to 283 s and brings the
+  traffic to that of clients that know their best gateway (114 an hour),
+  with a shorter wait than theirs. A pause alone does not do that (528 s).
+- **A slope of 20 s is about the best.** At 40 s the traffic falls
+  (111 an hour) and light load waits longer; the priority tail keeps
+  improving. The separate rule of leaving a poorly heard client for up to
+  90 s is the far end of the same idea: the shortest median (218 s) and
+  priority tail, 4 % less traffic. One rule with a 20 s slope gets most
+  of it and is one mechanism instead of two.
+- **Gateways that do not hear each other remain the limit.** With every
+  pair hidden, a quarter of the grants are still a second answer to a
+  client already answered, whatever the timing; where all hear each
+  other, 6 %. The second gateway learns it from the client's CALL. A
+  gateway whose grant went unanswered and that then waits for the next
+  knock, with a longer pause, saves grants (1.3 to 1.2 a message at
+  moderate load) and changes no wait.
+- **One calling channel or four sub-channels.** With four gateways one
+  channel (the 1 kHz knock, 0.8 s) carries the same traffic with the same
+  waits as four sub-channels at every load tried; it is on the air 14,
+  21 and 45 % of the time at 48, 80 and 128 messages an hour, against 4,
+  6 and 15 % for each sub-channel. With eight gateways and 256 messages
+  an hour offered it is full: 235 delivered against 243, 3.6 grants a
+  message, and the gateways idle a third of the time for want of a
+  knock that got through. So the timing rule does not replace the
+  sub-channels; it makes them unnecessary up to about four gateways on
+  a calling frequency.
+
+Assumed and not measured: the 0.3 s a gateway needs to notice a grant;
+that a gateway knows the level of a knock exactly (an error of a few dB
+reorders gateways that are close, and acts as more random pause); the
+same level in both directions of a path.
+
 ## 10. What not to do
 
 | idea | why not |

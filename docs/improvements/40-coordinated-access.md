@@ -78,6 +78,16 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
   on HF which gateway serves a client decides the session's length
   (55 to 217 s), and that outweighs the pooling. The shared frequency's
   worth is that no client has to know which gateway is best or up.
+- When a gateway answers (same model with a 0.3 s sensing time, assumed,
+  and a client that listens through the answer time; 40 seeds of 6 h;
+  `answer-results.txt`). Idle gateways that answer at once: 5.2 grants a
+  message at light load, 58 % of them on top of another gateway's. A
+  random pause of up to 3 s on a delay of 0.3 to 10 s by level: 1.8
+  grants, 22 %. At overload the slope is what counts: median wait 480 s
+  with 0.3 to 2.3 s, 283 s with 0.3 to 10 s, 261 s with 0.3 to 20 s
+  (114 messages an hour, as clients that know their best gateway, whose
+  median is 327 s); 40 s loses traffic. Where no gateway hears another,
+  a quarter of the grants are still a second answer.
 - The same model: a grant that tells other clients to wait makes it
   worse (median 622 s against 408 s); shortest session first with a
   credit for waiting beats oldest first (408 s against 521 s); leaving a
@@ -129,6 +139,13 @@ about 1.3 s plus its number instead of 0.64 s). Four sub-channels of
   alarms (this audit measured the 1 kHz form); a weak knock next to a
   strong signal in the neighbouring sub-channel (one receiver, one gain
   control, and the strong station's own distortion products).
+- **Modelled 2026-12-04, decision open:** with four gateways one calling
+  channel (the existing 1 kHz knock) carries the same traffic with the
+  same waits as four sub-channels, on the air 45 % of the time at
+  overload against 15 % each. With eight gateways it is full (235
+  messages an hour against 243, the gateways idle a third of the time).
+  The sub-channels are what lets a calling frequency grow past about
+  four gateways; below that the answer timing is enough.
 - Several bands are a different matter: a gateway with one radio is on
   one band at a time, and a client reaches it on another band only by the
   knock train of proposal 36.
@@ -164,9 +181,15 @@ so it is sent as bits.
    there in every grant; the client then knows whom to call. (A grant
    that also told the other clients to wait was modelled and lost: a
    client silent for one gateway is not heard by another that is free.)
-   Before it answers, a gateway waits a time that
-   is shorter the better it heard the knock, and keeps quiet if it
-   decodes another gateway's grant for the same number meanwhile.
+   Before it answers, a gateway waits (the owner's rule, 2026-12-04): a
+   delay that grows as the knock was weaker, about 0.3 s at 20 dB to
+   20 s at −12 dB, plus a random pause of up to 3 s, so that the gateway
+   best placed answers first and two that heard the knock alike do not
+   answer together. It keeps quiet if it hears another gateway's grant
+   start, or decodes a grant or a CALL for the same number, meanwhile.
+   The client listens through the whole of that time before it knocks
+   again. A gateway whose grant went unanswered does not repeat it; it
+   waits for that client's next knock and adds a longer random pause.
 3. **Recognition.** The client takes a grant that carries its number. A
    number the gateway misread is a grant nobody takes: the gateway
    waits one call slot, hears no CALL, and the client knocks again. Of two
@@ -191,9 +214,12 @@ so it is sent as bits.
   hears best), with a credit for the time a request has waited, so that a
   gateway mostly serves the clients it is well placed for and nobody
   waits for ever.
-- A gateway that hears a client poorly leaves it for a while (up to 90 s
-  at −5 dB, nothing from 10 dB up, never for priority) to a gateway that
-  may hear it better.
+- A gateway that hears a client poorly answers it late (the answer delay
+  of step 2), which leaves it to a gateway that hears it better. A
+  separate, longer wait (up to 90 s at −5 dB, never for priority) was
+  modelled before the answer delay had its slope: it gives the shortest
+  median and priority tail at overload and 4 % less traffic. Held back:
+  the 20 s slope gets most of it with one mechanism.
 - When every gateway is away nobody answers; the client's back-off, up to
   about three minutes between knocks, is all there is.
 

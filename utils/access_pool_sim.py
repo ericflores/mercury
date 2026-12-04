@@ -96,6 +96,8 @@ class Pool:
         self.delivered = []    # (delay, prio, snr)
         self.t_air = 0.0
         self.knocks = self.grants = self.grants_lost = self.wasted = self.ids = 0
+        self.dup, self.recent = 0, []
+        self.why = dict(gone=0, talking=0, grant=0, other=0)
         for c in self.C:
             self.at(rng.expovariate(a.rate / 3600.0), self.arrive, c)
 
@@ -141,10 +143,12 @@ class Pool:
 
     def busy_until(self, node, sub, f):
         """Carrier sense: the end of what node hears now on this sub-channel
-        (sub None: on any, as a gateway that is about to grant listens)."""
+        (sub None: on any, as a gateway that is about to grant listens).  A
+        transmission younger than --sense-s is not noticed yet."""
         end = 0.0
         for t0, t1, src, kind, s, ff in self.air:
-            if t0 <= self.now < t1 and ff == f and (sub is None or s == sub) and self.level(src, node) is not None:
+            if t0 <= self.now - self.a.sense_s and self.now < t1 and ff == f and (sub is None or s == sub) \
+                    and self.level(src, node) is not None:
                 if sub is None and kind == 'knock':
                     continue
                 end = max(end, t1)
@@ -216,10 +220,19 @@ class Pool:
                                       ok=self.now + self.defer(c.snr[g.i], c.msgs[0][1]))
                 else:
                     e['seen'], e['sub'], e['prio'] = self.now, c.sub, c.msgs[0][1]
-                self.consider(g, fresh=c.snr[g.i])
+                e = g.mem[c.i]
+                # a gateway whose grant to this client went unanswered answers its
+                # next knock after a longer random pause: another gateway that it
+                # does not hear may be answering too
+                self.consider(g, fresh=c.snr[g.i], extra=self.a.retry_pause * e['tries'] * self.rng.random()
+                              if self.a.retry_pause > 0 and e['tries'] else 0.0)
         if c.epoch != epoch or c.state != 'knocking':
             return
         gap = self.rng.uniform(4.0, 8.0) * min(1.5 ** c.k, self.a.backoff_max / 6.0)
+        # a client listens through the whole time an answer may take before it
+        # knocks again: the longest answer delay, the pause, the slow grant
+        if self.a.listen:
+            gap = max(gap, self.a.answer_max + self.a.jitter + self.a.retry_pause * min(c.k, 2) + ctl_s(-12) + 0.5)
         c.k += 1
         self.at(self.now + gap, self.knock, c, epoch)
 
@@ -232,7 +245,7 @@ class Pool:
             return 0.0
         return self.a.defer * min(1.0, max(0.0, (10.0 - snr) / 15.0))
 
-    def consider(self, g, fresh=None, collect=0.0):
+    def consider(self, g, fresh=None, collect=0.0, extra=0.0):
         """A free gateway with requests arms one grant: priority, then the oldest."""
         if g.state != 'idle' or g.timer or not g.mem:
             return
@@ -242,11 +255,18 @@ class Pool:
         if not g.mem:
             return
         soon = min(e['ok'] for e in g.mem.values())
-        # the better it heard the knock, the sooner it answers: 0.3 s at 20 dB, 2.3 s at -12 dB
-        d = 0.3 + 2.0 * (20.0 - (fresh if fresh is not None else 5.0)) / 32.0
+        # the better it heard the knock, the sooner it answers: --answer-min at
+        # 20 dB, --answer-max at -12 dB, and a random pause on top so that two
+        # gateways that heard it alike do not answer together
+        a = self.a
+        d = a.answer_min + (a.answer_max - a.answer_min) * (20.0 - (fresh if fresh is not None else 5.0)) / 32.0
+        d = min(max(d, a.answer_min), a.answer_max)
+        if a.jitter > 0:
+            d += a.jitter * self.rng.random()
+        d += extra
         g.timer = True
         g.token += 1
-        self.at(max(self.now + max(collect, min(max(d, 0.3), 2.3)), soon), self.grant, g, g.token)
+        self.at(max(self.now + max(collect, d), soon), self.grant, g, g.token)
 
     def grant(self, g, token):
         if g.token != token:
@@ -276,6 +296,11 @@ class Pool:
             return
         g.state, g.granted = 'granting', c
         self.grants += 1
+        # a second gateway answering a client another has just answered
+        if any(cc is c and gg is not g and self.now < t1 + GUARD for t1, gg, cc in self.recent):
+            self.dup += 1
+        self.recent = [x for x in self.recent if x[0] > self.now - 10] + \
+            [(self.now + ctl_s(c.snr[g.i]), g, c)]
         t = self.tx(g, 'grant', ctl_s(c.snr[g.i]), e['sub'], self.gfreq(g))
         self.at(t[1], self.grant_end, g, c, t, g.token)
 
@@ -303,7 +328,21 @@ class Pool:
             self.at(self.now + GUARD, self.call, c, g)
         else:
             self.grants_lost += 1
+            self.why[self.lost_why(t, c)] += 1
         self.at(self.now + GUARD + ctl_s(c.snr[g.i]) + 1.0, self.grant_timeout, g, c, token)
+
+    def lost_why(self, t, c):
+        """Why the client did not take a grant: it was no longer asking (served
+        or called by another gateway), it was transmitting, another grant was
+        on the air, or something else covered it."""
+        if c.state not in ('knocking', 'waiting') or not c.msgs:
+            return 'gone'
+        over = [u for u in self.air if u[2] is not t[2] and u[1] > t[0] and u[0] < t[1] and u[5] == t[5]]
+        if any(u[2] is c for u in over):
+            return 'talking'
+        if any(u[3] == 'grant' and self.level(u[2], c) is not None for u in over):
+            return 'grant'
+        return 'other'
 
     def resume(self, c, epoch):
         if c.epoch == epoch and c.state == 'waiting':
@@ -344,11 +383,13 @@ class Pool:
             e['t'] = self.now               # to the back of its class
             if e['tries'] >= 3:
                 del g.mem[c.i]
-        self.consider(g)
+            elif self.a.retry_pause > 0:
+                e['seen'] = g.on_a_from - 1.0   # not granted again until it knocks again
+        self.consider(g, fresh=c.snr[g.i] if self.a.listen else None)
 
     def session_end(self, g, c):
         t0, prio = c.msgs.pop(0)
-        self.delivered.append((self.now - t0, prio, c.snr[g.i]))
+        self.delivered.append((self.now - t0, prio, c.snr[g.i], c.snr[g.i] >= max(c.snr.values())))
         g.state, g.granted, g.on_a_from = 'idle', None, self.now + MOVE / 2
         c.state = 'idle'
         if c.msgs:
@@ -372,7 +413,10 @@ def one(a, seed):
                 util=sum(g.busy_s for g in s.G) / (T * a.gateways),
                 a_air=s.t_air / (T * nfreq * a.subs),
                 knocks=s.knocks / max(1, len(d)), grants=s.grants / max(1, len(d)),
-                lost=s.grants_lost / max(1, s.grants), wasted=s.wasted / max(1, len(d)), ids=s.ids / a.hours)
+                lost=s.grants_lost / max(1, s.grants), wasted=s.wasted / max(1, len(d)), ids=s.ids / a.hours,
+                dup=s.dup / max(1, s.grants), best=sum(1 for x in d if x[3]) / max(1, len(d)),
+                path=statistics.fmean(x[2] for x in d) if d else float('nan'),
+                **{'why_' + k: v / max(1, s.grants) for k, v in s.why.items()})
 
 
 def main():
@@ -393,6 +437,12 @@ def main():
     p.add_argument('--wait-max', type=float, default=240.0, help='a client told to wait knocks again after this')
     p.add_argument('--forget', type=float, default=150.0, help='a gateway forgets a request it did not list and has not heard for this long')
     p.add_argument('--defer', type=float, default=0.0, help='pool: seconds a gateway leaves a client it hears at -5 dB to a better-placed one (0: none)')
+    p.add_argument('--answer-min', type=float, default=0.3, help='seconds before a gateway answers a knock heard at 20 dB')
+    p.add_argument('--answer-max', type=float, default=2.3, help='the same for a knock heard at -12 dB')
+    p.add_argument('--jitter', type=float, default=0.0, help='a random pause of up to this many seconds added to the answer delay')
+    p.add_argument('--sense-s', type=float, default=0.0, help='seconds a station needs to notice that a transmission has started')
+    p.add_argument('--listen', action='store_true', help='a client listens through the whole answer window before it knocks again, and a gateway that repeats a grant times it by that client (off: the model as it was for pool-results.txt)')
+    p.add_argument('--retry-pause', type=float, default=0.0, help='a gateway whose grant went unanswered waits for that client to knock again and adds a random pause of up to this many seconds per failed grant (0: it repeats the grant at once)')
     p.add_argument('--no-listing', dest='listing', action='store_false', help='grants do not list who else waits')
     p.add_argument('--order', choices=['age', 'short'], default='age', help='after priority: the oldest request, or the shortest session with a credit for waiting')
     p.add_argument('--age-credit', type=float, default=0.1, help='order short: seconds of session a second of waiting is worth')
@@ -403,14 +453,19 @@ def main():
     rs = [one(a, 1000 + i) for i in range(a.seeds)]
     m = {k: statistics.fmean(r[k] for r in rs if r[k] == r[k]) if any(r[k] == r[k] for r in rs) else float('nan')
          for k in rs[0]}
+    se = lambda k: statistics.stdev(r[k] for r in rs) / len(rs) ** 0.5 if len(rs) > 1 else float('nan')
     print(f"POOL scheme={a.scheme}{"-" + a.home if a.scheme == "home" else ""} gateways={a.gateways} clients={a.clients} rate={a.rate:g} "
           f"offered={a.clients * a.rate:g}/h reach={a.reach:g} gg={a.gg:g} hear={a.hear:g} prio={a.prio:g} "
           f"subs={a.subs} knock_s={a.knock_s:g} collect={a.collect:g} backoff_max={a.backoff_max:g} "
-          f"wait_max={a.wait_max:g} listing={int(a.listing)} defer={a.defer:g} forget={a.forget:g} order={a.order} age_credit={a.age_credit:g} fresh={int(a.fresh)} hours={a.hours:g} seeds={a.seeds} | "
+          f"wait_max={a.wait_max:g} listing={int(a.listing)} defer={a.defer:g} forget={a.forget:g} order={a.order} age_credit={a.age_credit:g} fresh={int(a.fresh)} "
+          f"answer={a.answer_min:g}-{a.answer_max:g} jitter={a.jitter:g} sense={a.sense_s:g} listen={int(a.listen)} retry_pause={a.retry_pause:g} hours={a.hours:g} seeds={a.seeds} | "
           f"delivered={m['delivered']:.1f}/h left={m['left']:.0f} delay_med={m['med']:.0f}s p90={m['p90']:.0f}s "
           f"prio_med={m['prio']:.0f}s prio_p90={m['prio90']:.0f}s weak_med={m['weak']:.0f}s strong_med={m['strong']:.0f}s "
           f"gw_util={m['util']:.2f} a_airtime={m['a_air']:.3f} knocks_per_msg={m['knocks']:.1f} "
-          f"grants_per_msg={m['grants']:.2f} grants_lost={m['lost']:.2f} wasted_per_msg={m['wasted']:.3f} ids_per_h={m['ids']:.1f}")
+          f"grants_per_msg={m['grants']:.2f} grants_lost={m['lost']:.2f} wasted_per_msg={m['wasted']:.3f} ids_per_h={m['ids']:.1f} "
+          f"double_grants={m['dup']:.3f} by_best_gw={m['best']:.2f} path_db={m['path']:.1f} "
+          f"lost_gone={m['why_gone']:.3f} lost_talking={m['why_talking']:.3f} lost_grant={m['why_grant']:.3f} lost_other={m['why_other']:.3f} "
+          f"se_delivered={se('delivered'):.1f} se_med={se('med'):.0f}s se_prio_p90={se('prio90'):.0f}s")
 
 
 if __name__ == '__main__':

@@ -253,7 +253,88 @@ lookup. `utils/ldpc_speed 2.5 1 scalar,scalar2,scalar3,neon` on a Pi
 answers it. Neither is taken by the automatic choice, and the decoder in
 instalments still runs the old scalar loop under both.
 
-## NEON, second round: `neon3` and `neon4` (2026-12-04)
+## The plain C kernels on other architectures, emulated (2026-12-04)
+
+No CPU without SIMD was at hand, so the three plain C kernels were built
+with Debian's cross compilers (gcc 13, `-O2`) and run under QEMU's user-mode
+emulation. That answers one question fully and another only roughly.
+
+**Results: the same on every architecture tried.** `tests/test_ldpc_flat`
+(every code at its cliff, noise, absurd inputs; decoded bits, iteration
+count and parity count compared with the stock decoder) ended with 4 tests,
+0 failures for `scalar`, `scalar2` and `scalar3` on ten emulated targets:
+ARMv6 hard-float, aarch64, RV64GC, MIPS (big-endian), s390x (big-endian),
+ppc64le, SPARC64, Alpha (`-mieee`), PA-RISC and SH-4. Two byte orders, 32
+and 64 bits. Itanium has no user-mode emulator in QEMU and was not tried.
+
+**Speed: a ratio, not a time.** Two figures were taken for stock, `scalar`
+(the flat loop), `scalar2` and `scalar3`; neither is a time on that CPU.
+
+1. *Instructions executed* per decoder iteration on a frame of noise,
+   counted with `qemu-<arch> -one-insn-per-tb -d exec,nochain`. Exact and
+   repeatable, but it prices every instruction the same and sees no cache.
+2. *Emulated CPU time* of `utils/ldpc_speed 2.5 0.2 stock,flat,scalar2,scalar3`
+   under the same emulator (failing decodes, fastest of 3 rounds, two
+   emulators running at once on a shared VM). QEMU does floating point in
+   software and has no cache or branch predictor to miss, so its time
+   weighs the work differently from any real CPU.
+
+How many times fewer instructions than the stock decoder (per iteration;
+codes H_128_256_5, H_256_768_22, H_1024_2048_4f, H_4096_8192_3d):
+
+| target | `scalar3` | `scalar2` | `scalar` (flat) |
+|---|---|---|---|
+| x86-64 | 2.25 2.29 2.09 2.20 | 1.32 1.38 1.25 1.32 | 1.23 1.20 1.25 1.23 |
+| aarch64 | 2.42 2.46 2.20 2.33 | 1.90 2.00 1.75 1.88 | 1.31 1.28 1.33 1.31 |
+| ARMv6 | 2.49 2.53 2.21 2.38 | 1.80 1.89 1.67 1.78 | 1.33 1.28 1.35 1.32 |
+| RV64GC | 2.27 2.23 2.11 2.20 | 0.71 0.73 0.67 0.70 | 1.23 1.19 1.26 1.22 |
+| ppc64le | 2.32 2.26 2.14 2.22 | 1.67 1.73 1.55 1.64 | 1.24 1.18 1.27 1.23 |
+| s390x | 2.11 2.16 1.97 2.09 | 1.30 1.36 1.23 1.31 | 1.21 1.17 1.24 1.20 |
+| MIPS | 2.50 2.48 2.26 2.39 | 1.66 1.79 1.53 1.63 | 1.28 1.23 1.30 1.27 |
+
+How many times less emulated time than the stock decoder, per failing
+decode, lowest and highest of the seven codes of the OFDM modes:
+
+| target | `scalar3` | `scalar2` | `scalar` (flat) |
+|---|---|---|---|
+| x86-64 | 1.80 to 13.21 | 1.55 to 2.60 | 0.97 to 1.09 |
+| aarch64 | 1.97 to 4.05 | 1.16 to 3.40 | 0.92 to 1.19 |
+| ARMv6 | 1.48 to 1.86 | 1.83 to 2.00 | 1.03 to 1.09 |
+| RV64GC | 1.63 to 2.19 | 0.83 to 1.05 | 1.02 to 1.30 |
+| ppc64le | 1.46 to 1.91 | 1.06 to 1.45 | 0.99 to 1.11 |
+| s390x | 2.00 to 2.18 | 1.56 to 1.64 | 1.15 to 1.40 |
+| MIPS | 1.99 to 2.07 | 0.87 to 1.69 | 1.09 to 1.12 |
+
+What the two figures are worth, from the one target where the real time is
+also known (this x86-64 host, natively, `ldpc_speed 2.5 1`): `scalar3` is
+really 2.8, 3.0, 5.9, 6.1, 7.1, 6.5 and 6.5 times faster than stock on the
+seven codes. The instruction count says 2.1 to 2.3 and the emulated time
+says 2.6, 1.8, 2.3, 12.5, 4.9, 13.2 and 2.7. So the count understates the
+real gain, most on the long codes (the stock decoder's cost there is memory
+it reaches through pointers, which a count does not see), and the emulated
+time is wrong by up to a factor of two in either direction. The Pi 3B+
+agrees on the direction: stock to the flat loop was 2.84 times on
+H_4096_8192_3d there, where the count says 1.31.
+
+What can be said:
+
+- `scalar3` executes 2.0 to 2.5 times fewer instructions than the stock
+  decoder on all seven targets, and 1.6 to 2.0 times fewer than the flat
+  loop. The work removed does not depend on the instruction set. On the two
+  real machines measured so far the gain in time was larger than the gain in
+  instructions, not smaller; whether that holds on a small in-order core
+  with a 16 kB cache is not known.
+- `scalar2` depends on the instruction set. It counts leading zeros
+  (`__builtin_clz`), and RV64GC without the Zbb extension has no instruction
+  for that: there it executes 1.4 to 1.5 times MORE instructions than the
+  stock decoder and its emulated time is no better than stock's. On such a CPU
+  `scalar3` is the one to use.
+- On ARMv6 the emulated time puts `scalar2` ahead of `scalar3` (1.83 to
+  2.00 against 1.48 to 1.86) while the count puts `scalar3` ahead (2.2 to
+  2.5 against 1.7 to 1.9). The emulator cannot settle that; an ARM1176 (a
+  Pi Zero or Pi 1) can.
+
+## NEON, second round: `neon3`, `neon4`, `neon5` (2026-12-04)
 
 **Not timed yet.** There is no ARM hardware where this was written; under an
 emulator only the results can be checked. `utils/pi_ldpc_simd.sh` runs the
@@ -358,7 +439,45 @@ The macOS arm64 unit-test job runs the same test natively on Apple Silicon,
 so each push has the new kernels on real ARM hardware, though not on a
 Cortex-A.
 
-Other things the request's answer raised and that were not done: a vector
+**`neon5` (`ldpc_neon5.c`), a second answer to the same request**, from
+another outside author, also as received but for the test hook (834 lines,
+no warning, bit-identical at the first run; the request cost $0.41, after
+one attempt that spent its whole output allowance thinking and returned
+nothing, $1.38). Where `neon3` computes a table index in the registers, this
+one takes `scalar3`'s tables keyed by the float's own bits and tests with a
+branch per vector whether all four arguments are 1.0 or more: if so, one
+lane load each; if not, it loads the four 16-byte step records and
+transposes them. `phi0` is applied where the value is made, as in `neon4`,
+and it has its own layout and a straight-line loop per degree.
+
+All the NEON kernels side by side, the same count as above (`qemu-aarch64`,
+gcc 13 `-O2`), per decoder iteration on a frame of noise and per decode of a
+frame that converges (a random codeword at Eb/N0 2.5 dB: 17 iterations on
+H_1024_2048_4f, 16 on H_4096_8192_3d):
+
+| instructions | `scalar3` | `neon` | `neon3` | `neon5` | `neon4` | `neon4p` |
+|---|---|---|---|---|---|---|
+| H_256_768_22, noise, thousands per iteration | 101.2 | 82.5 | 64.4 | 87.0 | 38.7 | 44.3 |
+| H_1024_2048_4f, noise, thousands per iteration | 452.7 | 341.4 | 290.8 | 362.9 | 193.5 | 208.0 |
+| H_4096_8192_3d, noise, thousands per iteration | 1279.8 | 986.1 | 816.2 | 998.7 | 506.8 | 559.9 |
+| H_1024_2048_4f, converging, millions per decode | 7.25 | 5.98 | 5.09 | 6.54 | 3.48 | 3.73 |
+| H_4096_8192_3d, converging, millions per decode | 20.22 | 16.43 | 13.61 | 16.95 | 8.82 | 9.67 |
+
+By this count `neon3` executes 15 to 22 % fewer instructions than the
+present kernel, `neon5` 1 to 9 % more, and `neon4` 43 to 53 % fewer. The
+count is hardest on `neon5`: what it removes from the present kernel is the
+trips through the stack, which cost time rather than instructions, and what
+it adds is a branch per vector whose price depends on how well it is
+predicted. So the order on a Pi may differ, and only the order by count is
+known. Nothing in `neon5` lowered `neon4`'s count when considered for it:
+its index is cheaper than `neon3`'s only when all four lanes are 1.0 or
+more, and on these frames the other path is taken often enough to lose.
+
+`neon5` passed the same identity test under `qemu-aarch64` and `qemu-arm`
+(4 tests, 0 failures), and the same test on x86 under ASan+UBSan through the
+stand-in, together with `neon3`, `neon4` and `neon4p`.
+
+Other things the request's answers raised and that were not done: a vector
 check pass with a `scalar3`-style variable pass (it judged the choice open
 on an A53); software prefetch in the plain C kernels, which have the same
 gathers; eight nodes per step.

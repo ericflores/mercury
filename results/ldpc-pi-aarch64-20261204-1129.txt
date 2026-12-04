@@ -1,0 +1,119 @@
+Fri Dec  4 05:06:08 UTC 2026
+aarch64
+temp=55.8'C
+throttled=0xd0000
+fe0939f freedv: ldpc_scalar3, a plain C LDPC kernel that joins two designs
+--- test_ldpc_flat (identity of every kernel, stock vs flat vs NEON)
+# kernels here: scalar scalar2 scalar3 neon; auto picks neon
+modem/test_ldpc_flat.c:382:test_variant_selection:PASS
+# phi0 scalar2: 3002368 inputs, 0 differ
+# phi0 scalar3: 3002368 inputs, 0 differ
+# phi0 neon: 3002368 inputs, 0 differ
+modem/test_ldpc_flat.c:383:test_phi0_exhaustive:PASS
+modem/test_ldpc_flat.c:384:test_identical_to_stock:PASS
+# HRA_112_112        cliff at Eb/N0  1.27 dB: 60 decodes, 40 failed, the rest converged in 7 to 61 of 100 iterations
+# HRA_56_56          cliff at Eb/N0  1.27 dB: 60 decodes, 31 failed, the rest converged in 5 to 32 of 100 iterations
+# H_2064_516_sparse  cliff at Eb/N0  3.33 dB: 60 decodes, 27 failed, the rest converged in 6 to 10 of 10 iterations
+# HRAb_396_504       cliff at Eb/N0  3.05 dB: 60 decodes, 15 failed, the rest converged in 5 to 42 of 100 iterations
+# H_212_158          cliff at Eb/N0  2.20 dB: 60 decodes, 31 failed, the rest converged in 4 to 86 of 100 iterations
+# H_256_768_22       cliff at Eb/N0  0.89 dB: 60 decodes, 26 failed, the rest converged in 14 to 98 of 100 iterations
+# H_256_512_4        cliff at Eb/N0  1.27 dB: 60 decodes, 20 failed, the rest converged in 8 to 83 of 100 iterations
+# HRAa_1536_512      cliff at Eb/N0  2.20 dB: 60 decodes, 39 failed, the rest converged in 9 to 47 of 100 iterations
+# H_128_256_5        cliff at Eb/N0  1.08 dB: 60 decodes, 35 failed, the rest converged in 7 to 40 of 100 iterations
+# H_4096_8192_3d     cliff at Eb/N0  0.98 dB: 18 decodes, 11 failed, the rest converged in 22 to 62 of 100 iterations
+# H_16200_9720       cliff at Eb/N0  1.27 dB: 18 decodes, 10 failed, the rest converged in 21 to 63 of 100 iterations
+# H_IRA_3072_2304    cliff at Eb/N0  2.39 dB: 60 decodes, 33 failed, the rest converged in 11 to 43 of 100 iterations
+# H_IRA_3072_2048    cliff at Eb/N0  1.73 dB: 60 decodes, 37 failed, the rest converged in 14 to 68 of 100 iterations
+# H_IRA_3072_1536    cliff at Eb/N0  1.08 dB: 60 decodes, 40 failed, the rest converged in 20 to 95 of 100 iterations
+# H_IRA_648_128      cliff at Eb/N0  3.14 dB: 60 decodes, 15 failed, the rest converged in 8 to 31 of 100 iterations
+# H_IRA_2172_1080    cliff at Eb/N0  1.08 dB: 60 decodes, 38 failed, the rest converged in 20 to 69 of 100 iterations
+# H_IRA_4164_2072    cliff at Eb/N0  1.36 dB: 60 decodes, 26 failed, the rest converged in 18 to 69 of 100 iterations
+# H_IRA_5520_2752    cliff at Eb/N0  1.36 dB: 60 decodes, 28 failed, the rest converged in 17 to 77 of 100 iterations
+# H_IRA_2048_1024    cliff at Eb/N0  1.36 dB: 60 decodes, 24 failed, the rest converged in 11 to 83 of 100 iterations
+# H_16200_6480       cliff at Eb/N0  0.23 dB: 18 decodes, 11 failed, the rest converged in 35 to 79 of 100 iterations
+# H_16200_7200       cliff at Eb/N0  0.80 dB: 18 decodes, 11 failed, the rest converged in 28 to 68 of 100 iterations
+# H_16200_10800      cliff at Eb/N0  1.92 dB: 18 decodes, 6 failed, the rest converged in 15 to 65 of 100 iterations
+# H_16200_11880      cliff at Eb/N0  2.02 dB: 18 decodes, 11 failed, the rest converged in 18 to 36 of 100 iterations
+# H_16200_12600      cliff at Eb/N0  2.39 dB: 18 decodes, 12 failed, the rest converged in 17 to 31 of 100 iterations
+# H_1024_2048_4f     cliff at Eb/N0  1.08 dB: 60 decodes, 23 failed, the rest converged in 14 to 61 of 100 iterations
+# 25 of 25 codes of the table built by the flat decoder
+modem/test_ldpc_flat.c:385:test_identical_at_each_codes_cliff:PASS
+
+-----------------------
+4 Tests 0 Failures 0 Ignored 
+OK
+test_ldpc_flat exit 0
+# ldpc_speed: Eb/N0 2.50 dB for the converging decodes; CPU ms per decode, fastest of 3 rounds, same inputs
+code                  N      M maxit |     stock      flat   scalar2   scalar3      neon | what
+H_128_256_5         256    128   100 |     10.79      7.36      3.16      3.85      3.23 | fail (noise, 100 iters), ms
+                                     |      1.98      1.22      0.54      0.60      0.55 | converging, ms (16.7 iters, 91/100 ok)
+                                     |     1.00x     1.47x     3.42x     2.80x     3.34x | fail speed-up over stock
+H_256_512_4         512    256   100 |     20.75     13.03      5.40      6.97      5.98 | fail (noise, 100 iters), ms
+                                     |      4.09      2.35      1.02      1.21      1.10 | converging, ms (18.3 iters, 91/100 ok)
+                                     |     1.00x     1.59x     3.84x     2.98x     3.47x | fail speed-up over stock
+H_256_768_22        768    512   100 |     29.13     18.83      7.61     10.12      8.19 | fail (noise, 100 iters), ms
+                                     |      7.36      4.39      1.88      2.15      1.96 | converging, ms (24.2 iters, 87/100 ok)
+                                     |     1.00x     1.55x     3.83x     2.88x     3.56x | fail speed-up over stock
+H_1024_2048_4f     2048   1024   100 |    135.49     82.05     42.50     46.21     39.76 | fail (noise, 100 iters), ms
+                                     |     24.54     13.33      6.95      7.04      6.36 | converging, ms (16.1 iters, 19/20 ok)
+                                     |     1.00x     1.65x     3.19x     2.93x     3.41x | fail speed-up over stock
+H_IRA_3072_1536    3072   1536   100 |    121.20     75.41     30.54     37.99     35.96 | fail (noise, 100 iters), ms
+                                     |     23.59     13.41      5.58      6.54      6.38 | converging, ms (17.9 iters, 19/20 ok)
+                                     |     1.00x     1.61x     3.97x     3.19x     3.37x | fail speed-up over stock
+H_4096_8192_3d     8192   4096   100 |    702.75    252.65    116.27    139.37    122.51 | fail (noise, 100 iters), ms
+                                     |    212.26     72.39     34.32     37.25     35.19 | converging, ms (29.3 iters, 5/6 ok)
+                                     |     1.00x     2.78x     6.04x     5.04x     5.74x | fail speed-up over stock
+H_16200_9720      16200   6480   100 |   2681.37   1028.84    512.90    488.16    483.70 | fail (noise, 100 iters), ms
+                                     |    413.09    147.53     73.69     67.18     68.46 | converging, ms (14.0 iters, 6/6 ok)
+                                     |     1.00x     2.61x     5.23x     5.49x     5.54x | fail speed-up over stock
+# ldpc_speed: Eb/N0 2.50 dB for the converging decodes; CPU ms per decode, fastest of 3 rounds, same inputs
+code                  N      M maxit |     stock      flat   scalar2   scalar3      neon | what
+H_128_256_5         256    128   100 |     10.84      7.36      3.17      3.85      3.21 | fail (noise, 100 iters), ms
+                                     |      1.99      1.22      0.54      0.60      0.55 | converging, ms (16.7 iters, 91/100 ok)
+                                     |     1.00x     1.47x     3.42x     2.81x     3.37x | fail speed-up over stock
+H_256_512_4         512    256   100 |     20.64     13.04      5.42      6.85      5.90 | fail (noise, 100 iters), ms
+                                     |      4.06      2.35      1.02      1.19      1.09 | converging, ms (18.3 iters, 91/100 ok)
+                                     |     1.00x     1.58x     3.81x     3.01x     3.50x | fail speed-up over stock
+H_256_768_22        768    512   100 |     28.99     18.67      7.68     10.17      8.07 | fail (noise, 100 iters), ms
+                                     |      7.32      4.36      1.88      2.16      1.94 | converging, ms (24.2 iters, 87/100 ok)
+                                     |     1.00x     1.55x     3.78x     2.85x     3.59x | fail speed-up over stock
+H_1024_2048_4f     2048   1024   100 |    142.84     81.83     43.75     48.59     40.32 | fail (noise, 100 iters), ms
+                                     |     25.98     13.29      7.14      7.42      6.50 | converging, ms (16.1 iters, 19/20 ok)
+                                     |     1.00x     1.75x     3.27x     2.94x     3.54x | fail speed-up over stock
+H_IRA_3072_1536    3072   1536   100 |    121.54     75.49     30.47     37.64     35.67 | fail (noise, 100 iters), ms
+                                     |     23.65     13.43      5.58      6.47      6.31 | converging, ms (17.9 iters, 19/20 ok)
+                                     |     1.00x     1.61x     3.99x     3.23x     3.41x | fail speed-up over stock
+H_4096_8192_3d     8192   4096   100 |    708.60    261.49    123.29    141.31    126.82 | fail (noise, 100 iters), ms
+                                     |    214.76     74.87     36.37     37.69     36.31 | converging, ms (29.3 iters, 5/6 ok)
+                                     |     1.00x     2.71x     5.75x     5.01x     5.59x | fail speed-up over stock
+H_16200_9720      16200   6480   100 |   2682.15   1053.63    527.41    485.14    479.48 | fail (noise, 100 iters), ms
+                                     |    412.74    151.45     75.76     66.91     67.63 | converging, ms (14.0 iters, 6/6 ok)
+                                     |     1.00x     2.55x     5.09x     5.53x     5.59x | fail speed-up over stock
+--- what ldpc_flat_new() picks (simd) against flat and stock
+# ldpc_speed: Eb/N0 2.50 dB for the converging decodes; CPU ms per decode, fastest of 3 rounds, same inputs
+code                  N      M maxit |     stock      flat      simd | what
+H_128_256_5         256    128   100 |     10.83      7.35      3.22 | fail (noise, 100 iters), ms
+                                     |      1.99      1.22      0.55 | converging, ms (16.7 iters, 91/100 ok)
+                                     |     1.00x     1.47x     3.36x | fail speed-up over stock
+H_256_512_4         512    256   100 |     20.66     13.07      5.71 | fail (noise, 100 iters), ms
+                                     |      4.06      2.36      1.05 | converging, ms (18.3 iters, 91/100 ok)
+                                     |     1.00x     1.58x     3.62x | fail speed-up over stock
+H_256_768_22        768    512   100 |     28.92     18.85      8.24 | fail (noise, 100 iters), ms
+                                     |      7.30      4.40      1.96 | converging, ms (24.2 iters, 87/100 ok)
+                                     |     1.00x     1.53x     3.51x | fail speed-up over stock
+H_1024_2048_4f     2048   1024   100 |    136.53     81.31     39.55 | fail (noise, 100 iters), ms
+                                     |     24.69     13.21      6.33 | converging, ms (16.1 iters, 19/20 ok)
+                                     |     1.00x     1.68x     3.45x | fail speed-up over stock
+H_IRA_3072_1536    3072   1536   100 |    121.53     75.43     35.71 | fail (noise, 100 iters), ms
+                                     |     23.63     13.42      6.32 | converging, ms (17.9 iters, 19/20 ok)
+                                     |     1.00x     1.61x     3.40x | fail speed-up over stock
+H_4096_8192_3d     8192   4096   100 |    707.30    255.48    122.78 | fail (noise, 100 iters), ms
+                                     |    214.00     73.07     35.15 | converging, ms (29.3 iters, 5/6 ok)
+                                     |     1.00x     2.77x     5.76x | fail speed-up over stock
+H_16200_9720      16200   6480   100 |   2711.15   1036.87    481.03 | fail (noise, 100 iters), ms
+                                     |    415.79    148.81     67.80 | converging, ms (14.0 iters, 6/6 ok)
+                                     |     1.00x     2.61x     5.64x | fail speed-up over stock
+temp=66.1'C
+throttled=0xd0008
+frequency(48)=1200000000
+ALL DONE Fri Dec  4 05:29:08 UTC 2026

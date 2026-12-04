@@ -1,8 +1,9 @@
 # Pull request text: `feat/ldpc-fast` (the fast LDPC decoder)
 
 For the owner, who opens the pull request by hand. Branch `feat/ldpc-fast`
-of this fork: three commits (`139231f5`, `1309de8a`, `8ea7335d`) on upstream `mercuryv2`
-at `86f218b7` (release 1.9.27).
+of this fork: three commits (`536e893b`, `f0669de5`, `b807f393`) on upstream `mercuryv2`
+at `70b878b4` (up to its pull request 730). Rebuilt on 2026-12-04 (forced
+push, authorised by the owner for this branch only).
 
 ## Steps
 
@@ -11,7 +12,7 @@ at `86f218b7` (release 1.9.27).
 2. Check at the top: base repository `Rhizomatica/mercury`, base
    `mercuryv2`; head repository `ericflores/mercury`, compare
    `feat/ldpc-fast`. It must show **3 commits** and **32 files changed**
-   (about +3,800 lines, of which 1,285 are one generated table). If it says
+   (about +3,900 lines, of which 1,285 are one generated table). If it says
    the branch cannot be merged automatically, stop and tell the session:
    upstream moved and the branch needs a rebase.
 3. Paste the title and the description below. Edit them as you like. The
@@ -50,7 +51,9 @@ Receiver only. Nothing on the air changes.
 | x86-64, AVX2 | DATAC17 | 178 ms | 17 ms |
 
 A decode that converges gains by the same factor. The Pi figures were
-taken two days ago with the same kernel sources on my development branch.
+taken on 2026-12-02 with the same kernel sources on my development branch,
+before this branch was rebased onto PR 723: the stop that PR adds is in
+both decoders now, and I have not timed them again.
 All tables are in `docs/LDPC-FAST-FINDINGS.md`.
 
 **The three conditions from issue 699:**
@@ -62,7 +65,9 @@ All tables are in `docs/LDPC-FAST-FINDINGS.md`.
    iteration count and `parityCheckCount` must be equal (`memcmp`). The set
    holds decodes that fail and decodes that converge late (up to iteration
    98 of 100). It also compares noise, clean frames and absurd inputs
-   (huge LLRs, zeros, infinities, NaN).
+   (huge LLRs, zeros, infinities, NaN). The branch is on top of PR 723:
+   every kernel makes the new codeword stop at the same iteration as
+   `run_ldpc_decoder()`, and the test compares against that decoder.
 2. *Each path forced by a function call.* `ldpc_flat_new_variant(ldpc,
    "sse2")` and so on. The decoder reads no environment variable and keeps
    no global state. The tests loop over every kernel the CPU has.

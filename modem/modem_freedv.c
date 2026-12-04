@@ -494,6 +494,13 @@ static int  fdv_kb_redecode(void *ctx, const uint8_t *known, const uint8_t *mask
     return freedv_get_bits_per_modem_frame(FDV(ctx)) / 8;
 }
 
+static long fdv_kb_crc_checks(void *ctx)
+{
+    long calls, bp, osd, crc = 0, hb, ho;
+    freedv_get_osd_counts(FDV(ctx), &calls, &bp, &osd, &crc, &hb, &ho);
+    return crc;
+}
+
 static int  fdv_kb_osd(void *ctx, uint8_t *bytes_out, int *crc_class)
 {
     int cls = freedv_redecode_osd(FDV(ctx), bytes_out);
@@ -533,4 +540,5 @@ const modem_backend_t modem_backend_freedv = {
     .kb_failed        = fdv_kb_failed,
     .kb_redecode      = fdv_kb_redecode,
     .kb_osd           = fdv_kb_osd,
+    .kb_crc_checks    = fdv_kb_crc_checks,
 };

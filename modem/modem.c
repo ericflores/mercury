@@ -759,6 +759,20 @@ static void modem_kb_publish(const arq_kb_set_t *set)
  * frame: there are at most ARQ_KB_MAX_HYP.  Returns the frame's byte count
  * (0: none recovered) and, through hit, the hypothesis that recovered it.
  * Caller holds the instance's lock. */
+/* What the recovery of failed control frames did since the last report:
+ * failed frames handed to each path, decodes tried, frames delivered, and
+ * the CRC tests the decode chain made (each one a 2^-16 chance of taking a
+ * frame that was never sent).  Counted only inside known_bits_try, which
+ * runs only with a switch on; reported in one INFO line when a session ends
+ * (rx_recovery_report), so nobody has to raise the timing log's lines to
+ * count them.  With the switches off every count stays 0 and nothing is
+ * logged; with one on, a session with nothing to recover logs the zeros. */
+static struct {
+    atomic_ulong kb_frames, kb_hyps, kb_ok;   /* known bits on the control mode */
+    atomic_ulong osd_frames, osd_ok;          /* the chain with nothing known */
+    atomic_long  chain_crc;                   /* CRC tests of the chain, both of the above */
+} g_rec;
+
 static size_t known_bits_try(const modem_backend_t *be, void *ctx, uint8_t *out, size_t cap,
                              arq_kb_hyp_t *hit, int *osd_class)
 {
@@ -768,25 +782,56 @@ static size_t known_bits_try(const modem_backend_t *be, void *ctx, uint8_t *out,
     pthread_mutex_unlock(&g_kb_lock);
     if (cap < ARQ_KB_BYTES + 2)
         return 0;
-    for (int i = 0; i < set.n && i < ARQ_KB_MAX_HYP; i++)
+    long crc0 = be->kb_crc_checks ? be->kb_crc_checks(ctx) : 0;
+    size_t got = 0;
+    if (set.n > 0)
+        atomic_fetch_add(&g_rec.kb_frames, 1);
+    for (int i = 0; i < set.n && i < ARQ_KB_MAX_HYP && !got; i++)
     {
+        atomic_fetch_add(&g_rec.kb_hyps, 1);
         int n = be->kb_redecode(ctx, set.h[i].value, set.h[i].mask, ARQ_KB_BYTES,
                                 set.h[i].crc_class, out);
         if (n > 0 && (size_t)n <= cap)
         {
             *hit = set.h[i];
-            return (size_t)n;
+            atomic_fetch_add(&g_rec.kb_ok, 1);
+            got = (size_t)n;
         }
     }
     /* The decode chain with nothing known but the code's own unused bits: a
      * frame no hypothesis matched, or none was held. */
-    if (g_osd_on && be->kb_osd)
+    if (!got && g_osd_on && be->kb_osd)
     {
+        atomic_fetch_add(&g_rec.osd_frames, 1);
         int n = be->kb_osd(ctx, out, osd_class);
         if (n > 0 && (size_t)n <= cap)
-            return (size_t)n;
+        {
+            atomic_fetch_add(&g_rec.osd_ok, 1);
+            got = (size_t)n;
+        }
     }
-    return 0;
+    if (be->kb_crc_checks)
+        atomic_fetch_add(&g_rec.chain_crc, be->kb_crc_checks(ctx) - crc0);
+    return got;
+}
+
+/* One line for the session that just ended, and the counts start again.
+ * `m` holds the MFSK instances' counts, gathered by the caller. */
+static void rx_recovery_report(const modem_rx_recovery_t *m)
+{
+    unsigned long kf = atomic_exchange(&g_rec.kb_frames, 0), kh = atomic_exchange(&g_rec.kb_hyps, 0),
+                  ko = atomic_exchange(&g_rec.kb_ok, 0), of = atomic_exchange(&g_rec.osd_frames, 0),
+                  oo = atomic_exchange(&g_rec.osd_ok, 0);
+    long cc = atomic_exchange(&g_rec.chain_crc, 0);
+    /* with a recovery switch of the control mode on, a session that needed
+     * none says so (zeros are the per-attempt figure too) */
+    if (!g_kb_on && !g_osd_on && !(kf | of | m->loop_reads | m->kb_reads | m->kbloop_reads))
+        return;
+    HLOGI("modem-rx",
+          "rx recovery: known-bits frames=%lu decodes=%lu ok=%lu; chain frames=%lu ok=%lu; chain crc_tests=%ld;"
+          " mfsk-loop reads=%lu ok=%lu; floor known-bits reads=%lu ok=%lu; floor kb-loop reads=%lu ok=%lu",
+          kf, kh, ko, of, oo, cc, m->loop_reads, m->loop_ok, m->kb_reads, m->kb_ok, m->kbloop_reads,
+          m->kbloop_ok);
 }
 
 /* The floor's decoders (the payload plane on an MFSK floor, the MFSK call
@@ -2421,6 +2466,7 @@ static void modem_apply_crc_seed(uint16_t seed)
      * nominal until its first MFSK frame says where it is. */
     mfsk_pattern_set_session(seed);
     mfsk_pattern_set_rx_offset(0.0f);
+    modem_rx_recovery_t rec = {0};
     pthread_mutex_lock(&modem_pool_lock);
     for (int i = 0; i < modem_mode_pool_n; i++)
     {
@@ -2440,10 +2486,14 @@ static void modem_apply_crc_seed(uint16_t seed)
             c->be->harq_reset(c->ctx);
         if (c->be->set_harq)
             c->be->set_harq(c->ctx, !seed && !control && harq_enabled());
+        if (!seed && c->be->rx_recovery)
+            c->be->rx_recovery(c->ctx, &rec);
         pthread_mutex_unlock(l);
     }
     pthread_mutex_unlock(&modem_pool_lock);
     HLOGD("modem", "session CRC seed %s", seed ? "set" : "cleared");
+    if (!seed)
+        rx_recovery_report(&rec);
     /* The value, in the timing log: a recording of the session
      * (MERCURY_RX_DUMP) can only be decoded offline (utils/rx_replay) with
      * the seed its payload frames carry in their CRC. */

@@ -257,6 +257,7 @@ typedef struct {
      * (mfsk_be_set_iterative): its workspace while it is on, else NULL. */
     mfsk_iter_t *iter;
     int      kb_loop;           /* known-bits hypotheses through the loop too (mfsk_be_set_kb_loop) */
+    modem_rx_recovery_t rec;    /* what those paths did since the last report (mfsk_be_rx_recovery) */
     int      read_path;         /* how the last read that passed was decoded */
     int      rx_path;           /* ...and the last frame delivered (mfsk_be_rx_decode_path) */
     /* Observer of every payload read, for tests and bench tools
@@ -1099,24 +1100,35 @@ static int mfsk_decode_at(mfsk_modem_t *h, long key, const mfsk_read_t *rd, uint
      * bins.  llr_di keeps the stock LLRs (HARQ sums them). */
     if (!pass && h->iter)
     {
+        h->rec.loop_reads++;
         mfsk_iter_crc_t cc = { h, bytes_out };
         if (mfsk_iter_decode(h->iter, h->rb, NULL, MFSK_ITER_ROUNDS, MFSK_ITER_ITERS,
                              mfsk_iter_crc, &cc, NULL) > 0)
         {
             pass = 1;
             h->read_path = MFSK_DECODE_PATH_ITERATIVE;
+            h->rec.loop_ok++;
         }
     }
 
     /* Known bits (mfsk_known_bits.c): with no hypothesis held and no tap,
      * nothing more. */
     if (h->kb.n > 0 || h->kb.tap)
+    {
+        int failed = !pass && h->kb.n > 0;
         pass = mfsk_kb_after_read(&h->kb, h->code, h->ldpc, h->llr_di, (const double *)h->rb, h->NPAY,
                                   MFSK_NCAR, pass, h->crc_seed, h->crc_accept_plain, bytes_out, &h->rx_seeded);
+        h->rec.kb_reads += (unsigned long)failed;
+        h->rec.kb_ok += (unsigned long)(failed && pass);
+    }
     /* ...and through the loop, the pins in its demapper too */
     if (!pass && h->kb_loop && h->iter && h->kb.n > 0)
+    {
+        h->rec.kbloop_reads++;
         pass = mfsk_kb_after_loop(&h->kb, h->iter, h->rb, h->code, MFSK_ITER_ROUNDS, MFSK_ITER_ITERS, pass,
                                   h->crc_seed, h->crc_accept_plain, bytes_out, &h->rx_seeded);
+        h->rec.kbloop_ok += (unsigned long)(pass != 0);
+    }
     return pass;
 }
 
@@ -2073,6 +2085,16 @@ static int mfsk_be_kb_hit(void *ctx, int *npinned)
     return h ? mfsk_kb_hit(&h->kb, npinned) : 0;
 }
 
+static void mfsk_be_rx_recovery(void *ctx, modem_rx_recovery_t *sum)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (!h || !sum) return;
+    sum->loop_reads += h->rec.loop_reads;     sum->loop_ok += h->rec.loop_ok;
+    sum->kb_reads += h->rec.kb_reads;         sum->kb_ok += h->rec.kb_ok;
+    sum->kbloop_reads += h->rec.kbloop_reads; sum->kbloop_ok += h->rec.kbloop_ok;
+    memset(&h->rec, 0, sizeof(h->rec));
+}
+
 void modem_mfsk_set_read_tap(void *ctx, modem_mfsk_read_tap_fn fn, void *arg)
 {
     mfsk_modem_t *h = (mfsk_modem_t *)ctx;
@@ -2118,6 +2140,7 @@ const modem_backend_t modem_backend_mfsk = {
     .get_freq_offset  = mfsk_be_get_freq_offset,
     .kb_set           = mfsk_be_kb_set,
     .kb_hit           = mfsk_be_kb_hit,
+    .rx_recovery      = mfsk_be_rx_recovery,
 };
 
 

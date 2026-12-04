@@ -1,6 +1,6 @@
 #!/bin/bash
 # pi_ldpc_simd.sh -- proposal 39 stage 2 on a Raspberry Pi: the NEON LDPC
-# kernels (neon, neon3, neon4, neon4p) and the plain C ones (scalar2, scalar3)
+# kernels (neon, neon3, neon4, neon4p, neon5) and the plain C ones (scalar2, scalar3)
 # against the scalar flat decoder and the stock one (all bit-identical),
 # same inputs, one core.  First the identity test (tests/test_ldpc_flat checks
 # every kernel the CPU has, NEON included, against the stock decoder, and the

@@ -15,6 +15,11 @@
  * phi0() (every x = (int32)(xf * 65536) from -100000 to 800000, the floats
  * either side of each, and random bit patterns).
  *
+ * And for every code of the table (ldpc_codes[]), the same comparison at that
+ * code's own cliff, found by the test: see test_identical_at_each_codes_cliff.
+ * Each kernel is forced by a call (ldpc_flat_new_variant, ldpc_flat_force);
+ * the decoder reads no environment variable.
+ *
  * Copyright (C) 2026 Rhizomatica
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -58,6 +63,8 @@ static int g_nv;
 static int bits_equal(const void *a, const void *b, size_t n) { return memcmp(a, b, n) == 0; }
 
 /* Stock once, then every kernel on its own copy of the input. */
+static int g_ref_it, g_ref_pc; /* what the stock decoder did in the last compare() */
+
 static void compare(struct LDPC *ldpc, float *llr, int use_post, const char *what, const char *code, int es)
 {
     int n = ldpc->CodeLength;
@@ -70,6 +77,8 @@ static void compare(struct LDPC *ldpc, float *llr, int use_post, const char *wha
     int pc1 = -12345;
     ldpc->early_stop = es;
     int it1 = run_ldpc_decoder_post(ldpc, o1, in1, &pc1, use_post ? p1 : NULL);
+    g_ref_it = it1;
+    g_ref_pc = pc1;
     char msg[200];
     for (int v = 0; v < g_nv; v++) {
         memcpy(in2, llr, sizeof(float) * (size_t)n);
@@ -178,6 +187,109 @@ static void test_identical_to_stock(void)
  * 65536) only, so every x in a range that holds all its steps, with the float
  * x / 65536 (exact) and its neighbours either side, plus random floats. */
 #define NB 4096
+/* A codeword over BPSK AWGN at this Eb/N0, as LLRs.  zero: the all-zero
+ * codeword, for a code encode() does not serve. */
+static void noisy_codeword(struct LDPC *ldpc, double ebn0, float *llr, unsigned char *ib, unsigned char *pb, int zero)
+{
+    int n = ldpc->CodeLength, m = ldpc->NumberParityBits, k = n - m;
+    double sig = sqrt(1.0 / (2.0 * ((double)k / n) * pow(10.0, ebn0 / 10.0)));
+    memset(ib, 0, (size_t)k);
+    memset(pb, 0, (size_t)m);
+    if (!zero) {
+        for (int i = 0; i < k; i++) ib[i] = uni() < 0.5;
+        encode(ldpc, ib, pb);
+    }
+    for (int i = 0; i < n; i++) {
+        int b = i < k ? ib[i] : pb[i - k];
+        double y = (b ? -1.0 : 1.0) + sig * gauss();
+        llr[i] = (float)(2.0 * y / (sig * sig));
+    }
+}
+
+/* Every code of the table, at its own cliff.  The cliff is found per code (a
+ * bisection on Eb/N0 for half the decodes failing), then random codewords are
+ * decoded there and 0.4 dB either side by the stock decoder and by every
+ * kernel this CPU runs: the same bits, iteration count, parityCheckCount and
+ * posterior.  A summation in another order would show here first, where a
+ * decode converges late or just fails; the test requires that both happened
+ * for each code, so that no code passes on easy decodes only. */
+static void test_identical_at_each_codes_cliff(void)
+{
+    int declined = 0;
+    for (int c = 0; c < ldpc_codes_num(); c++) {
+        struct LDPC ldpc;
+        ldpc_codes_setup(&ldpc, ldpc_codes[c].name);
+        const char *code = ldpc_codes[c].name;
+        int n = ldpc.CodeLength, m = ldpc.NumberParityBits, k = n - m;
+        struct ldpc_flat *probe = ldpc_flat_new_variant(&ldpc, "scalar");
+        if (!probe) {   /* the flat decoder declines this graph: the stock decoder serves it */
+            printf("# %-18s not built by the flat decoder (stock decoder used)\n", code);
+            declined++;
+            continue;
+        }
+        ldpc_flat_free(probe);
+        open_variants(&ldpc);
+        float *llr = malloc(sizeof(float) * (size_t)n), *in = malloc(sizeof(float) * (size_t)n);
+        unsigned char *ib = malloc((size_t)k), *pb = malloc((size_t)m);
+        uint8_t *out = malloc((size_t)n);
+        int pc;
+
+        /* does encode() give a codeword of this code?  else the zero codeword */
+        noisy_codeword(&ldpc, 60.0, llr, ib, pb, 0);
+        ldpc.early_stop = 0;
+        memcpy(in, llr, sizeof(float) * (size_t)n);
+        run_ldpc_decoder_post(&ldpc, out, in, &pc, NULL);
+        int zero = pc != m;
+
+        struct ldpc_flat *quick = g_fl[g_nv - 1];
+        double lo = -3.0, hi = 9.0;
+        ldpc.early_stop = 1;
+        for (int step = 0; step < 7; step++) {
+            double mid = 0.5 * (lo + hi);
+            int T = n > 8000 ? 3 : 6, fails = 0;
+            for (int t = 0; t < T; t++) {
+                noisy_codeword(&ldpc, mid, llr, ib, pb, zero);
+                ldpc_flat_decode(quick, &ldpc, out, llr, &pc, NULL);
+                fails += pc != m;
+            }
+            if (2 * fails >= T) lo = mid; else hi = mid;
+        }
+        double cliff = 0.5 * (lo + hi);
+
+#if defined(__SANITIZE_THREAD__)
+        int trials = 1;
+#else
+        int trials = n > 8000 ? 3 : 10;
+#endif
+        int total = 0, failed = 0, it_min = 1 << 30, it_max = 0;
+        for (int pt = -1; pt <= 1; pt++) {
+            for (int t = 0; t < trials; t++) {
+                for (int es = 0; es <= 1; es++) {
+                    noisy_codeword(&ldpc, cliff + 0.4 * pt, llr, ib, pb, zero);
+                    compare(&ldpc, llr, t & 1, "own cliff", code, es);
+                    total++;
+                    if (g_ref_pc != m) {
+                        failed++;
+                    } else {
+                        if (g_ref_it < it_min) it_min = g_ref_it;
+                        if (g_ref_it > it_max) it_max = g_ref_it;
+                    }
+                }
+            }
+        }
+        printf("# %-18s cliff at Eb/N0 %5.2f dB%s: %d decodes, %d failed, the rest converged in %d to %d of %d iterations\n",
+               code, cliff, zero ? " (zero codeword)" : "", total, failed, failed < total ? it_min : 0, it_max, ldpc.max_iter);
+        char msg[160];
+        snprintf(msg, sizeof(msg), "%s: no failed decode among %d at its cliff (%.2f dB)", code, total, cliff);
+        TEST_ASSERT_TRUE_MESSAGE(failed > 0, msg);
+        snprintf(msg, sizeof(msg), "%s: no converged decode among %d at its cliff (%.2f dB)", code, total, cliff);
+        TEST_ASSERT_TRUE_MESSAGE(failed < total, msg);
+        free(llr); free(in); free(ib); free(pb); free(out);
+        close_variants();
+    }
+    printf("# %d of %d codes of the table built by the flat decoder\n", ldpc_codes_num() - declined, ldpc_codes_num());
+}
+
 static void check_phi0(const char *name)
 {
     float *in = aligned_alloc(64, sizeof(float) * NB), *out = aligned_alloc(64, sizeof(float) * NB);
@@ -237,23 +349,26 @@ static void test_variant_selection(void)
     struct LDPC ldpc;
     ldpc_codes_setup(&ldpc, "H_128_256_5");
     TEST_ASSERT_NULL(ldpc_flat_new_variant(&ldpc, "no_such_isa"));
+    /* a kernel that is not here is refused and changes nothing */
+    TEST_ASSERT_EQUAL_INT(-1, ldpc_flat_force("no_such_isa"));
+    TEST_ASSERT_EQUAL_INT(-1, ldpc_flat_force("a_name_far_too_long_for_a_kernel"));
     struct ldpc_flat *f = ldpc_flat_new_variant(&ldpc, "scalar");
     TEST_ASSERT_EQUAL_STRING("scalar", ldpc_flat_variant(f));
     ldpc_flat_free(f);
-    setenv("MERCURY_LDPC_SIMD", "scalar", 1);
+    TEST_ASSERT_EQUAL_INT(0, ldpc_flat_force("scalar"));
     f = ldpc_flat_new(&ldpc);
     TEST_ASSERT_EQUAL_STRING("scalar", ldpc_flat_variant(f));
     ldpc_flat_free(f);
-    unsetenv("MERCURY_LDPC_SIMD");
+    ldpc_flat_force(NULL);
     const char *names[MAXV];
     int nn = ldpc_flat_variants(names, MAXV);
     for (int i = 1; i < nn; i++) {
-        setenv("MERCURY_LDPC_SIMD", names[i], 1);
+        TEST_ASSERT_EQUAL_INT(0, ldpc_flat_force(names[i]));
         f = ldpc_flat_new(&ldpc);
         TEST_ASSERT_EQUAL_STRING(names[i], ldpc_flat_variant(f));
         ldpc_flat_free(f);
     }
-    unsetenv("MERCURY_LDPC_SIMD");
+    ldpc_flat_force(NULL);
     f = ldpc_flat_new(&ldpc);
     printf("# kernels here:");
     for (int i = 0; i < nn; i++) printf(" %s", names[i]);
@@ -267,5 +382,6 @@ int main(void)
     RUN_TEST(test_variant_selection);
     RUN_TEST(test_phi0_exhaustive);
     RUN_TEST(test_identical_to_stock);
+    RUN_TEST(test_identical_at_each_codes_cliff);
     return UNITY_END();
 }

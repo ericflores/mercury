@@ -357,6 +357,24 @@ const char *ldpc_flat_variant(const struct ldpc_flat *f) { return f && f->ops ? 
 
 const char *ldpc_flat_kernel_name(const struct ldpc_flat *f) { return ldpc_flat_variant(f); }
 
+/* The kernel an "auto" build takes: "" = time them and take the fastest.
+ * Set by a call, never read from the environment here: the tests force each
+ * path through ldpc_flat_force() or ldpc_flat_new_variant(), and whoever
+ * wants an environment override reads it in the application. */
+static char g_force[16];
+
+int ldpc_flat_force(const char *name) {
+  if (!name || !*name || !strcmp(name, "auto")) {
+    g_force[0] = 0;
+    return 0;
+  }
+  if (strlen(name) >= sizeof(g_force)) return -1;
+  if (strcmp(name, "scalar") && strcmp(name, "fixed") && !simd_variant(name))
+    return -1; /* not a kernel this CPU runs: nothing changes */
+  strcpy(g_force, name);
+  return 0;
+}
+
 struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
   if (!ldpc) return NULL;
   const struct ldpc_simd_ops *ops = NULL;
@@ -373,15 +391,14 @@ struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
   if (!f) return NULL;
 
   if (want_auto) {
-    const char *e = getenv("MERCURY_LDPC_SIMD");
-    if (e && *e && strcmp(e, "auto")) {
+    const char *e = g_force;
+    if (*e) {
       if (!strcmp(e, "scalar")) {
         want_scalar = 1;
       } else if (!strcmp(e, "fixed")) {
         ops = fixed_variant();
       } else {
-        ops = simd_variant(e);
-        if (!ops) ops = fixed_variant(); /* unknown or unavailable: static order */
+        ops = simd_variant(e); /* ldpc_flat_force() checked it runs here */
       }
     } else {
       struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};

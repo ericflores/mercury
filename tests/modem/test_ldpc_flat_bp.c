@@ -2,7 +2,7 @@
  * across every LDPC code and every SIMD kernel this CPU supports.
  *
  *  - for each code in CODES and each available kernel from
- *    ldpc_flat_variants() (forced via MERCURY_LDPC_SIMD), checks bit-for-bit
+ *    ldpc_flat_variants() (forced with ldpc_flat_force()), checks bit-for-bit
  *    identity of decisions, iteration count, converged flag, parity count,
  *    last posterior and accumulated posterior against ldpc_bp_resume on one
  *    run to 25, 10+15, 5x5, 25x1, and to 100, over pure noise, near-cliff
@@ -219,14 +219,14 @@ static void test_variants_bit_identical_to_resume(void)
 
         ldpc_flat_bp_t *fbp[MAX_VARIANTS];
         for (int v = 0; v < nvar; v++) {
-            setenv("MERCURY_LDPC_SIMD", vnames[v], 1);
+            TEST_ASSERT_EQUAL_INT(0, ldpc_flat_force(vnames[v]));
             fbp[v] = ldpc_flat_bp_new(&l);
             TEST_ASSERT_NOT_NULL(fbp[v]);
             TEST_ASSERT_EQUAL_STRING(vnames[v], ldpc_flat_bp_variant(fbp[v]));
             TEST_ASSERT_EQUAL_INT(N, ldpc_flat_bp_n(fbp[v]));
             TEST_ASSERT_EQUAL_INT(l.NumberParityBits, ldpc_flat_bp_m(fbp[v]));
         }
-        unsetenv("MERCURY_LDPC_SIMD");
+        ldpc_flat_force(NULL);
 
         float *in = malloc(sizeof(float) * (size_t)N);
         struct bp_snap s10, s25, s100;
@@ -304,7 +304,7 @@ static void test_restart_zero_iters_and_early_stop(void)
     snap_take_ref(&s_restarted, ref, N);
 
     for (int v = 0; v < nvar; v++) {
-        setenv("MERCURY_LDPC_SIMD", vnames[v], 1);
+        TEST_ASSERT_EQUAL_INT(0, ldpc_flat_force(vnames[v]));
         ldpc_flat_bp_t *fbp = ldpc_flat_bp_new(&l);
         TEST_ASSERT_NOT_NULL(fbp);
 
@@ -340,7 +340,7 @@ static void test_restart_zero_iters_and_early_stop(void)
 
         ldpc_flat_bp_free(fbp);
     }
-    unsetenv("MERCURY_LDPC_SIMD");
+    ldpc_flat_force(NULL);
 
     /* Default auto-selected kernel */
     ldpc_flat_bp_t *auto_bp = ldpc_flat_bp_new(&l);

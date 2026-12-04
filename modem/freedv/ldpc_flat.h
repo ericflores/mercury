@@ -29,12 +29,19 @@ struct ldpc_flat *ldpc_flat_new(struct LDPC *ldpc);
 
 /* The same, with the kernel named: "scalar", "sse2", "sse2ng", "avx2",
  * "avx2ng", "avx512", "avx512ng", "neon", or "auto" (NULL = auto).
- * Auto takes MERCURY_LDPC_SIMD=<name> when set ("fixed" forces the static
- * preference order), else times the kernels this CPU runs on a short
- * synthetic frame once per code per process and caches the fastest.  Every
- * kernel gives the same results bit for bit.  A kernel asked for by name that
- * is not available gives NULL. */
+ * Auto takes the kernel set with ldpc_flat_force() if any, else times the
+ * kernels this CPU runs on a short synthetic frame once per code per process
+ * and caches the fastest.  Every kernel gives the same results bit for bit.
+ * A kernel asked for by name that is not available gives NULL. */
 struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name);
+/* Which kernel every later "auto" build takes: a name from
+ * ldpc_flat_variants(), "fixed" (the static preference order, no timing), or
+ * NULL / "auto" to choose by timing again.  Returns 0, or -1 and changes
+ * nothing when this CPU does not run that kernel.  The decoder reads no
+ * environment variable: this call is how a test, a bench or the application
+ * picks the path.  Call it before the decoders are built; it is not
+ * synchronised with builds in other threads. */
+int ldpc_flat_force(const char *name);
 /* The kernels available here, "scalar" first; returns how many (<= max). */
 int ldpc_flat_variants(const char *names[], int max);
 const char *ldpc_flat_variant(const struct ldpc_flat *f);

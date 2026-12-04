@@ -6,6 +6,7 @@
 
 #include "modem_freedv.h"
 #include "freedv_api.h"
+#include "ldpc_flat.h"
 #include "codec2_ofdm.h"
 #include "../common/hermes_log.h"
 #include "../datalink_arq/arq_protocol.h" /* the rungs' decode thresholds, read only */
@@ -188,6 +189,16 @@ void modem_freedv_set_ldpc_fast(int on)
 
 static int ldpc_fast_setting(void)
 {
+    /* MERCURY_LDPC_SIMD=<kernel> for benches: read here, once, and handed to
+     * the decoder by a call (the decoder itself reads no environment).  A
+     * kernel this CPU does not run falls back to the static order. */
+    static int simd_read;
+    if (!simd_read) {
+        simd_read = 1;
+        const char *s = getenv("MERCURY_LDPC_SIMD");
+        if (s && *s && ldpc_flat_force(s) != 0)
+            ldpc_flat_force("fixed");
+    }
     const char *e = getenv("MERCURY_LDPC_FAST");
     if (!e || !*e)
         return g_ldpc_fast || modem_freedv_rx_all();

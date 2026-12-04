@@ -16,6 +16,15 @@
  * whatever the rounding.  So under x87 the tests ask exactly that: the same
  * decisions and parity count where the reference converged, iterations
  * within one; on every other target they stay bit-exact.
+ *
+ * Since the stock loop also stops when the hard decisions are a codeword,
+ * the last-ulp drift moves that stop a little further on slow decodes at the
+ * cliff.  Measured again with gcc -m32 (test_ldpc_flat, every kernel of an
+ * x86 CPU): of 9198 comparisons where the reference converged, 9173 took the
+ * same number of iterations, 10 were one apart and 15 two apart (56 vs 58 on
+ * H_16200_9720, 73 vs 75 on H_16200_7200), none further; decisions and
+ * parity counts were equal in all of them.  test_ldpc_flat therefore allows
+ * two under x87; the other tests still pass with one.
  */
 #ifndef FP_EXACT_H
 #define FP_EXACT_H

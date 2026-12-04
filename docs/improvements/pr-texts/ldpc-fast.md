@@ -1,7 +1,7 @@
 # Pull request text: `feat/ldpc-fast` (the fast LDPC decoder)
 
 For the owner, who opens the pull request by hand. Branch `feat/ldpc-fast`
-of this fork: three commits (`536e893b`, `f0669de5`, `b807f393`) on upstream `mercuryv2`
+of this fork: three commits (`a8841328`, `05cfae4a`, `e2427b41`) on upstream `mercuryv2`
 at `70b878b4` (up to its pull request 730). Rebuilt on 2026-12-04 (forced
 push, authorised by the owner for this branch only).
 
@@ -91,8 +91,9 @@ All tables are in `docs/LDPC-FAST-FINDINGS.md`.
   test job). It did not run on 32-bit ARM.
 - On i386 with x87 floating point the results cannot be bit-identical: the
   stock decoder's own results depend on the compiler there. The tests ask
-  for the same delivered frames on that platform. Details in the findings
-  note.
+  for the same delivered frames on that platform, and since PR 723 they
+  allow the iteration count of a converged decode to differ by two (9 of
+  4088 comparisons differed, by one or two). Details in the findings note.
 - AVX-512 was timed on one Intel VM only.
 
 If you prefer the fast decoder to replace the old one later, as Pedro

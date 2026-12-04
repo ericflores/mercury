@@ -561,6 +561,16 @@ Run after the change, each kernel against the merged stock decoder with
 
 `make -C tests test` on x86-64: 84 suites, 1095 tests, 0 failures.
 
+**i386 with x87.** CI's Debian i386 job failed on the merged head: `H_16200_9720
+sse2 own cliff early_stop=1 (x87): iterations 56 vs 58`, where the test
+allowed one. Measured with `gcc -m32` and the nine x86 kernels: of 9198
+comparisons where the reference converged, 9173 took the same number of
+iterations, 10 were one apart and 15 two apart, none further; bits and
+parity counts were equal in all. The new stop looks at hard decisions, and
+the last-ulp drift of x87 moves it a little further than it moved the stop
+on the messages. `test_ldpc_flat` now allows two under x87
+(`tests/modem/fp_exact.h`); everywhere else it stays bit-exact.
+
 Not run after this change: the plain C kernels on the other emulated
 architectures (their code path is the one x86 ran), a Pi, and the timings.
 The tables above were taken before it. A decode that fails now pays one

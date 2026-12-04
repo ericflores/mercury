@@ -110,6 +110,15 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
 
 ### Calling sub-channels inside one passband (owner's proposal, 2026-12-03)
 
+**Decision (owner, 2026-12-04): the first version has one calling
+channel**, the 1 kHz knock that exists (0.8 s with its number), and the
+answer timing of step 2 of the exchange. The sub-channels below are not
+built in the first version; they are how a calling frequency grows past
+about four gateways, where the model shows one channel full. With one
+channel the knock's number has 10 bits; the two bits for the move the
+client prefers come out of them (8 bits of number) if that section is
+kept in the first version: to settle when the knock is specified.
+
 Everything that travels on the calling frequency is narrow, or has a
 narrow form already (`docs/MODES.md`): the control frame that carries a
 grant or a CALL is DATAC16, 200 Hz wide; the tone pattern has a 500 Hz
@@ -139,7 +148,7 @@ about 1.3 s plus its number instead of 0.64 s). Four sub-channels of
   alarms (this audit measured the 1 kHz form); a weak knock next to a
   strong signal in the neighbouring sub-channel (one receiver, one gain
   control, and the strong station's own distortion products).
-- **Modelled 2026-12-04, decision open:** with four gateways one calling
+- **Modelled 2026-12-04:** with four gateways one calling
   channel (the existing 1 kHz knock) carries the same traffic with the
   same waits as four sub-channels, on the air 45 % of the time at
   overload against 15 % each. With eight gateways it is full (235
@@ -335,8 +344,8 @@ operator already owns, a Raspberry Pi bought for it, and free software:
 - **To measure on the Pi Zero 2 W before publishing:** Mercury, `rigctld`
   and the host together: processor load in a session at the widest mode,
   and that no audio is lost. The gateway's receiver must pass 300 to
-  2,700 Hz to hear the four calling sub-channels; a client transmits in
-  one and needs no more than its own filter passes.
+  2,700 Hz once there are calling sub-channels; the single calling
+  channel of the first version needs the 1 kHz of the knock.
 
 ### Stations of today
 

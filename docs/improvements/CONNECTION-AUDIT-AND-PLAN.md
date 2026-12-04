@@ -1297,7 +1297,8 @@ the whole time an answer may take before it knocks again. 40 seeds of
   message, and the gateways idle a third of the time for want of a
   knock that got through. So the timing rule does not replace the
   sub-channels; it makes them unnecessary up to about four gateways on
-  a calling frequency.
+  a calling frequency. **Decided by the owner on 2026-12-04: the first
+  version has one calling channel.**
 
 Assumed and not measured: the 0.3 s a gateway needs to notice a grant;
 that a gateway knows the level of a knock exactly (an error of a few dB

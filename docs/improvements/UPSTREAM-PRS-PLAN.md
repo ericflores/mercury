@@ -78,7 +78,7 @@ What he asked for next, each as its own PR:
    "If that holds, a separate switch may not be needed at all": the fast
    decoder could replace the old one, perhaps after one release behind
    the switch. The branch `feat/ldpc-fast` was **authorised by the owner
-   on 2026-12-04**. **Pushed 2026-12-04** (two commits on upstream
+   on 2026-12-04**. **Pushed 2026-12-04** (three commits on upstream
    `86f218b7`; the text and the steps for the owner are in
    `docs/improvements/pr-texts/ldpc-fast.md`). The upstream version builds
    the decoder when the instance is opened (`ldpc_flat_attach()`), takes

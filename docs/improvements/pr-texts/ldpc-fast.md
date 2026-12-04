@@ -1,7 +1,7 @@
 # Pull request text: `feat/ldpc-fast` (the fast LDPC decoder)
 
 For the owner, who opens the pull request by hand. Branch `feat/ldpc-fast`
-of this fork: two commits (`139231f5`, `1309de8a`) on upstream `mercuryv2`
+of this fork: three commits (`139231f5`, `1309de8a`, `8ea7335d`) on upstream `mercuryv2`
 at `86f218b7` (release 1.9.27).
 
 ## Steps
@@ -10,7 +10,7 @@ at `86f218b7` (release 1.9.27).
    `https://github.com/Rhizomatica/mercury/compare/mercuryv2...ericflores:mercury:feat/ldpc-fast?expand=1`
 2. Check at the top: base repository `Rhizomatica/mercury`, base
    `mercuryv2`; head repository `ericflores/mercury`, compare
-   `feat/ldpc-fast`. It must show **2 commits** and **32 files changed**
+   `feat/ldpc-fast`. It must show **3 commits** and **32 files changed**
    (about +3,800 lines, of which 1,285 are one generated table). If it says
    the branch cannot be merged automatically, stop and tell the session:
    upstream moved and the branch needs a rebase.

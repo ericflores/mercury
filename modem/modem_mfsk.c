@@ -9,6 +9,7 @@
 #include "mfsk_ofdm.h"
 #include "mfsk_sync.h"
 #include "mfsk_ldpc.h"
+#include "mfsk_iter.h"
 
 /* How much may be Chase-combined before the accumulator is abandoned.  Sized
  * from the MFSK CALL retry cadence (~18 s apart, at most a handful of tries):
@@ -251,6 +252,22 @@ typedef struct {
     uint16_t crc_seed;
     int      crc_accept_plain;  /* also accept an unseeded CRC */
     int      rx_seeded;         /* the last frame matched the seed */
+
+    /* The demodulator-decoder loop on a read whose decode failed
+     * (mfsk_be_set_iterative): its workspace while it is on, else NULL. */
+    mfsk_iter_t *iter;
+    int      kb_loop;           /* known-bits hypotheses through the loop too (mfsk_be_set_kb_loop) */
+    modem_rx_recovery_t rec;    /* what those paths did since the last report (mfsk_be_rx_recovery) */
+    int      read_path;         /* how the last read that passed was decoded */
+    int      rx_path;           /* ...and the last frame delivered (mfsk_be_rx_decode_path) */
+    /* Observer of every payload read, for tests and bench tools
+     * (mfsk_be_set_read_hook); NULL in the modem. */
+    mfsk_read_hook_fn read_hook;
+    void    *read_hook_user;
+    /* Known bits (mfsk/mfsk_known_bits.c): the hypotheses a read that fails
+     * its CRC is decoded again under; none (always, with the switch off)
+     * and no read tap leave the receive path the stock one. */
+    mfsk_kb_t kb;
 } mfsk_modem_t;
 
 /* Windowed-sinc low-pass (matches the harness). */
@@ -302,6 +319,60 @@ static inline double complex fc_phasor(long n) { return fc_phasor_g(0, n); }
 /* ---- lifecycle -------------------------------------------------------- */
 
 static void mfsk_be_close(void *ctx);
+
+/* The demodulator-decoder loop on a read whose decode failed (BICM-ID,
+ * docs/improvements/38-decode-chain.md; measured in
+ * docs/MFSK-BICM-ID-FINDINGS.md and docs/MFSK-ITERATIVE-FINDINGS.md).
+ * Receiver only.  OFF unless asked for: audio:rx_mfsk_iterative in the ini
+ * (modem_mfsk_set_iterative(), before the instances are opened) or
+ * MERCURY_MFSK_ITERATIVE=1, which wins when set (any other value switches it
+ * off).  Read when an instance is opened and kept in it: the receive path
+ * never looks at either. */
+static int g_mfsk_iterative = 0;
+
+void modem_mfsk_set_iterative(int on)
+{
+    g_mfsk_iterative = on ? 1 : 0;
+}
+
+static int mfsk_iterative_setting(void)
+{
+    const char *e = getenv("MERCURY_MFSK_ITERATIVE");
+    if (!e || !*e)
+        return g_mfsk_iterative;
+    return e[0] == '1';
+}
+
+/* The known-bits hypotheses through the loop (mfsk_kb_after_loop): a read
+ * that failed the stock decode, the loop and the hypotheses in the decoder
+ * goes round the loop once more under each hypothesis, its bits pinned in
+ * the demapper too (KNOWN-BITS-FLOOR-FINDINGS.md, "The demapper": +3 % of
+ * frames with the max-log demapper).  Needs both the loop and known bits on
+ * the instance.  OFF unless asked for: audio:rx_mfsk_kb_loop in the ini
+ * (modem_mfsk_set_kb_loop()) or MERCURY_MFSK_KB_LOOP=1, which wins when set.
+ * Read when an instance is opened. */
+static int g_mfsk_kb_loop = 0;
+
+void modem_mfsk_set_kb_loop(int on)
+{
+    g_mfsk_kb_loop = on ? 1 : 0;
+}
+
+static int mfsk_kb_loop_setting(void)
+{
+    const char *e = getenv("MERCURY_MFSK_KB_LOOP");
+    if (!e || !*e)
+        return g_mfsk_kb_loop;
+    return e[0] == '1';
+}
+
+int mfsk_be_set_kb_loop(void *ctx, int on)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (!h) return 0;
+    h->kb_loop = on ? 1 : 0;
+    return h->kb_loop;
+}
 
 static void *mfsk_be_open(int mode)
 {
@@ -459,6 +530,9 @@ static void *mfsk_be_open(int mode)
     h->pst_tried_abs = -1;
     h->pre_fail_abs = -1;
     h->pstN = mfsk_sync_build_postamble_template(&h->m, &h->orx, h->pstT, h->pstE);
+    if (mfsk_iterative_setting())
+        (void)mfsk_be_set_iterative(h, 1);
+    h->kb_loop = mfsk_kb_loop_setting();
     return h;
 }
 
@@ -472,7 +546,32 @@ static void mfsk_be_close(void *ctx)
     if (h->bf8 != h->bf) free(h->bf8);
     free(h->rxbuf); free(h->bf); free(h->bb); free(h->rb);
     free(h->llr); free(h->llr_di); free(h->llr_acc); free(h->ilv);
-    free(h->info); mfsk_ldpc_ws_free(h->ldpc); free(h->preT); free(h->pstT); free(h);
+    free(h->info); mfsk_ldpc_ws_free(h->ldpc); free(h->preT); free(h->pstT);
+    mfsk_iter_free(h->iter); free(h);
+}
+
+int mfsk_be_set_iterative(void *ctx, int on)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    return h ? mfsk_iter_switch(&h->iter, on, &h->m, h->code, h->ilv, h->nb, h->NPAY) : 0;
+}
+
+int mfsk_be_get_iterative(void *ctx)
+{
+    return ctx && ((mfsk_modem_t *)ctx)->iter != NULL;
+}
+
+int mfsk_be_rx_decode_path(void *ctx)
+{
+    return ctx ? ((mfsk_modem_t *)ctx)->rx_path : 0;
+}
+
+void mfsk_be_set_read_hook(void *ctx, mfsk_read_hook_fn fn, void *user)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (!h) return;
+    h->read_hook = fn;
+    h->read_hook_user = user;
 }
 
 static void mfsk_be_configure(void *ctx, int frames_per_burst, int verbosity)
@@ -924,6 +1023,18 @@ static int mfsk_frame_crc_ok(mfsk_modem_t *h, const int *bits, uint8_t *bytes_ou
     return 1;
 }
 
+/* The loop's check: the modem's own CRC, seed and all. */
+typedef struct { mfsk_modem_t *h; uint8_t *bytes_out; } mfsk_iter_crc_t;
+
+static int mfsk_iter_crc(void *user, const int *info)
+{
+    mfsk_iter_crc_t *c = (mfsk_iter_crc_t *)user;
+    return mfsk_frame_crc_ok(c->h, info, c->bytes_out);
+}
+
+/* The read tap (mfsk_known_bits.h) hands the bins over as (re, im) pairs. */
+_Static_assert(sizeof(mfsk_cplx) == 2 * sizeof(double), "mfsk_cplx is two doubles");
+
 /* Demod and decode the payload as rd reads it, the dial offset refined about
  * acquisition's.  Leaves the LLRs in llr_di and what it did in dm_*; returns
  * whether the frame passed its CRC (bytes_out filled). */
@@ -980,7 +1091,45 @@ static int mfsk_decode_at(mfsk_modem_t *h, long key, const mfsk_read_t *rd, uint
      * can still carry the right info bits. */
     int out_bits[MFSK_LDPC_MAXK];   /* not static: decoders run side by side */
     (void)mfsk_ldpc_decode_ws(h->ldpc, h->code, h->llr_di, out_bits, 50);
-    return mfsk_frame_crc_ok(h, out_bits, bytes_out);
+    int pass = mfsk_frame_crc_ok(h, out_bits, bytes_out);
+    h->read_path = 0;
+    if (h->read_hook &&
+        h->read_hook(h->read_hook_user, h->rb, h->NPAY, MFSK_NCAR, h->llr_di, h->code->N, pass))
+        return 0;
+    /* Only a read the stock decode failed goes round the loop, on the same
+     * bins.  llr_di keeps the stock LLRs (HARQ sums them). */
+    if (!pass && h->iter)
+    {
+        h->rec.loop_reads++;
+        mfsk_iter_crc_t cc = { h, bytes_out };
+        if (mfsk_iter_decode(h->iter, h->rb, NULL, MFSK_ITER_ROUNDS, MFSK_ITER_ITERS,
+                             mfsk_iter_crc, &cc, NULL) > 0)
+        {
+            pass = 1;
+            h->read_path = MFSK_DECODE_PATH_ITERATIVE;
+            h->rec.loop_ok++;
+        }
+    }
+
+    /* Known bits (mfsk_known_bits.c): with no hypothesis held and no tap,
+     * nothing more. */
+    if (h->kb.n > 0 || h->kb.tap)
+    {
+        int failed = !pass && h->kb.n > 0;
+        pass = mfsk_kb_after_read(&h->kb, h->code, h->ldpc, h->llr_di, (const double *)h->rb, h->NPAY,
+                                  MFSK_NCAR, pass, h->crc_seed, h->crc_accept_plain, bytes_out, &h->rx_seeded);
+        h->rec.kb_reads += (unsigned long)failed;
+        h->rec.kb_ok += (unsigned long)(failed && pass);
+    }
+    /* ...and through the loop, the pins in its demapper too */
+    if (!pass && h->kb_loop && h->iter && h->kb.n > 0)
+    {
+        h->rec.kbloop_reads++;
+        pass = mfsk_kb_after_loop(&h->kb, h->iter, h->rb, h->code, MFSK_ITER_ROUNDS, MFSK_ITER_ITERS, pass,
+                                  h->crc_seed, h->crc_accept_plain, bytes_out, &h->rx_seeded);
+        h->rec.kbloop_ok += (unsigned long)(pass != 0);
+    }
+    return pass;
 }
 
 /* A burst with a gap (MFSK_SLIP_MIN): its payload read from the preamble's
@@ -1148,6 +1297,8 @@ static int mfsk_try_payload(mfsk_modem_t *h, int payoff, int ref, int pre_payoff
             int out_bits[MFSK_LDPC_MAXK];
             (void)mfsk_ldpc_decode_ws(h->ldpc, h->code, h->llr_di, out_bits, 50);
             pass = mfsk_frame_crc_ok(h, out_bits, bytes_out);
+            if (pass)
+                h->read_path = 1;
         }
         if (pass)
         {
@@ -1158,6 +1309,7 @@ static int mfsk_try_payload(mfsk_modem_t *h, int payoff, int ref, int pre_payoff
     }
     if (!pass)
         return 0;
+    h->rx_path = h->read_path;
 
     /* The SNR used to be the mean |LLR|, which saturates (it read +5 at -9 dB
      * and at +7 dB alike on the air).  Now: tone energy over bin noise,
@@ -1921,6 +2073,45 @@ static void mfsk_be_set_harq(void *ctx, int enabled)
     if (!enabled) mfsk_be_harq_reset(ctx);
 }
 
+static int mfsk_be_kb_set(void *ctx, const modem_kb_hyp_t *hy, int n)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    return h ? mfsk_kb_set(&h->kb, hy, n, h->frame_bytes - 2) : 0;
+}
+
+static int mfsk_be_kb_hit(void *ctx, int *npinned)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    return h ? mfsk_kb_hit(&h->kb, npinned) : 0;
+}
+
+static void mfsk_be_rx_recovery(void *ctx, modem_rx_recovery_t *sum)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (!h || !sum) return;
+    sum->loop_reads += h->rec.loop_reads;     sum->loop_ok += h->rec.loop_ok;
+    sum->kb_reads += h->rec.kb_reads;         sum->kb_ok += h->rec.kb_ok;
+    sum->kbloop_reads += h->rec.kbloop_reads; sum->kbloop_ok += h->rec.kbloop_ok;
+    memset(&h->rec, 0, sizeof(h->rec));
+}
+
+void modem_mfsk_set_read_tap(void *ctx, modem_mfsk_read_tap_fn fn, void *arg)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (!h) return;
+    h->kb.tap = fn;
+    h->kb.tap_arg = arg;
+}
+
+int modem_mfsk_kb_decode(void *ctx, const float *llr, const modem_kb_hyp_t *hy, uint8_t *bytes_out,
+                         modem_mfsk_kb_result_t *r)
+{
+    mfsk_modem_t *h = (mfsk_modem_t *)ctx;
+    if (r) memset(r, 0, sizeof(*r));
+    if (!h || !llr || !hy || !bytes_out) return 0;
+    return mfsk_kb_decode(&h->kb, h->code, h->ldpc, llr, hy, h->crc_seed, h->crc_accept_plain, bytes_out, r);
+}
+
 const modem_backend_t modem_backend_mfsk = {
     .name             = "mfsk",
     .open             = mfsk_be_open,
@@ -1947,6 +2138,9 @@ const modem_backend_t modem_backend_mfsk = {
     .set_crc_seed     = mfsk_be_set_crc_seed,
     .rx_crc_seeded    = mfsk_be_rx_crc_seeded,
     .get_freq_offset  = mfsk_be_get_freq_offset,
+    .kb_set           = mfsk_be_kb_set,
+    .kb_hit           = mfsk_be_kb_hit,
+    .rx_recovery      = mfsk_be_rx_recovery,
 };
 
 

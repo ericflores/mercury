@@ -1,0 +1,17 @@
+chain chan awgn x -12.00 type STATUS wrongseed seed 3012 trials 300 meanSNR3k -12.00 | acquired 151  stock 0 (0.0%)  failed packets 151 (garbage 12, real 139)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 0 (0.0%)  kb+chain 0 (0.0%)  osd0 0 (0.0%)  full 0 (0.0%) | real failed packets recovered: kb 0  kb+chain 0  osd0 0  full 0 | by the chain: from hypotheses 0, only from osd0 0, hypotheses but not osd0 0
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 129  kb+chain 1208  osd0 1208  full 2416 | the chain receiver: 1208 calls, 29650 BP iterations, 1208 OSD runs, delivered from BP 0, from OSD 0
+  CPU ms per failed packet (all 151): kb 12.33  kb+chain 7.35  osd0 4.69  full 12.04 | per hypothesis tried: kb 6.17 (302)  chain 3.67 (302) | per osd0 4.69
+  controls: wrong hypotheses through the chain: 755 decodes, 3020 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 604 decodes, 4832 CRC checks, accepted 0; the right hypothesis 1208 decodes, 4832 CRC checks, accepted 0
+chain chan awgn x -12.00 type POLL wrongseed seed 3012 trials 300 meanSNR3k -12.00 | acquired 147  stock 0 (0.0%)  failed packets 147 (garbage 15, real 132)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 0 (0.0%)  kb+chain 0 (0.0%)  osd0 0 (0.0%)  full 0 (0.0%) | real failed packets recovered: kb 0  kb+chain 0  osd0 0  full 0 | by the chain: from hypotheses 0, only from osd0 0, hypotheses but not osd0 0
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 114  kb+chain 1176  osd0 1176  full 2352 | the chain receiver: 1176 calls, 29042 BP iterations, 1176 OSD runs, delivered from BP 0, from OSD 0
+  CPU ms per failed packet (all 147): kb 13.90  kb+chain 8.39  osd0 4.98  full 13.37 | per hypothesis tried: kb 6.95 (294)  chain 4.19 (294) | per osd0 4.98
+  controls: wrong hypotheses through the chain: 735 decodes, 2940 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 588 decodes, 4704 CRC checks, accepted 0; the right hypothesis 1176 decodes, 4704 CRC checks, accepted 0
+chain chan awgn x -12.00 type REQ wrongseed seed 3012 trials 300 meanSNR3k -12.00 | acquired 151  stock 0 (0.0%)  failed packets 151 (garbage 9, real 142)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 0 (0.0%)  kb+chain 0 (0.0%)  osd0 0 (0.0%)  full 0 (0.0%) | real failed packets recovered: kb 0  kb+chain 0  osd0 0  full 0 | by the chain: from hypotheses 0, only from osd0 0, hypotheses but not osd0 0
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 132  kb+chain 1208  osd0 1208  full 2416 | the chain receiver: 1208 calls, 29711 BP iterations, 1208 OSD runs, delivered from BP 0, from OSD 0
+  CPU ms per failed packet (all 151): kb 12.71  kb+chain 7.68  osd0 4.64  full 12.32 | per hypothesis tried: kb 6.35 (302)  chain 3.84 (302) | per osd0 4.64
+  controls: wrong hypotheses through the chain: 755 decodes, 3020 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 604 decodes, 4832 CRC checks, accepted 0; the right hypothesis 1208 decodes, 4832 CRC checks, accepted 0
+chainnoise trials 2000 seed 4001 | windows with full sync 0  packets completed and failed 0  stock accepted 0 | chain decodes 0 (CRC checks 0, OSD runs 0) accepted 0
+done

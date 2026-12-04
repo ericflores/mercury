@@ -70,9 +70,9 @@ TEST_BINS = test_ring_buffer test_arq_protocol test_arq_timing test_arq_fsm test
             test_arq_conn test_cfg_utils test_arq_tnc test_channel_busy \
             test_freedv_harq test_sock_wire test_rtp_wire test_hl2_wire test_hl2_dsp test_virtual_clock test_watterson \
             test_mercury_prng test_bcast_file test_car_short_msg \
-            test_ofdm_acq test_ldpc_early_stop test_tx_bpf test_crc_seed test_ui_status test_ui_devices test_ui_ptt_persist test_tx_pacing test_radio_port test_net_probe \
-            test_radio_io_frequency test_mfsk test_rs_erasure test_carousel test_carousel_sim test_car_explore test_car_poll_size test_car_pattern_late test_car_probe_up \
-            test_mfsk_harq test_mfsk_modem test_psk_modem test_ctl_modem test_rx_inflight test_pattern_ack_detection \
+            test_ofdm_acq test_ofdm_chanest test_ofdm_cprecycle test_ofdm_profile test_noise_weight test_chanstats test_rx_blanker test_rx_notch test_rx_bandstop test_rx_filters_ladder test_ldpc_early_stop test_ldpc_flat test_ldpc_fast_switch test_decision_directed test_known_bits test_known_bits_floor test_ldpc_osd test_ldpc_bp_resume test_ldpc_flat_bp test_ldpc_osd_simd test_decode_chain test_osd_chain test_tx_bpf test_crc_seed test_ui_status test_ui_devices test_ui_ptt_persist test_tx_pacing test_radio_port test_net_probe \
+            test_radio_io_frequency test_mfsk test_rs_erasure test_carousel test_carousel_sim test_car_known_bits test_car_explore test_car_poll_size test_car_pattern_late test_car_probe_up \
+            test_mfsk_harq test_mfsk_modem test_mfsk_iterative test_psk_modem test_ctl_modem test_rx_inflight test_pattern_ack_detection \
             test_message_store test_ui_history test_ws_protocol \
             test_monitor_frame test_hermes_log test_host test_api_host test_bcast_carousel test_bcast_rx_host
 ifneq ($(strip $(CRYPTO_CFLAGS)),)
@@ -256,6 +256,14 @@ test_carousel_sim: sim/test_carousel_sim.c $(UNITY_SRC) $(ARQ_STUBS) $(SIM_SRC) 
               ../datalink_arq/arq_timing.c ../datalink_arq/arith.c
 	$(CC) $(CFLAGS) -Isim -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS)
 
+# What a station knows of the next control frame (known bits), checked on
+# every control frame of whole sessions through the FSM and the carousel
+test_car_known_bits: sim/test_car_known_bits.c $(UNITY_SRC) $(ARQ_STUBS) $(SIM_SRC) \
+              ../datalink_arq/arq_fsm.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c ../common/virtual_clock.c \
+              ../datalink_arq/arq_protocol.c ../datalink_arq/arq_known_bits.c \
+              ../datalink_arq/arq_timing.c ../datalink_arq/arith.c
+	$(CC) $(CFLAGS) -Isim -I../modem/freedv -I../modem -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS)
+
 # Deterministic A/B bench (not part of `make test`):
 #   SIM_CS=400 ./ab_bench <seed> <channel> [bidir]
 ab_bench: sim/ab_bench.c $(ARQ_STUBS) $(SIM_SRC) \
@@ -267,6 +275,15 @@ ab_bench: sim/ab_bench.c $(ARQ_STUBS) $(SIM_SRC) \
 # Connect/disconnect times over the two-FSM sim (not part of `make test`):
 #   ./conn_bench <seed> <channel> [callee]
 conn_bench: sim/conn_bench.c $(ARQ_STUBS) $(SIM_SRC) \
+          ../datalink_arq/arq_fsm.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c ../common/virtual_clock.c \
+          ../datalink_arq/arq_protocol.c \
+          ../datalink_arq/arq_timing.c ../datalink_arq/arith.c
+	$(CC) $(CFLAGS) -Isim -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS)
+
+# A Winlink session's time (the B2F dialogue: banner, hello, proposal, message,
+# quit) over the two-FSM sim:
+#   ./winlink_bench <seed> <channel> check|send:<bytes>|recv:<bytes>
+winlink_bench: sim/winlink_bench.c $(ARQ_STUBS) $(SIM_SRC) \
           ../datalink_arq/arq_fsm.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c ../common/virtual_clock.c \
           ../datalink_arq/arq_protocol.c \
           ../datalink_arq/arq_timing.c ../datalink_arq/arith.c
@@ -301,6 +318,7 @@ test_hermes_log: common/test_hermes_log.c $(UNITY_SRC) ../common/hermes_log.c
 # loop holds it, blocked on a full RX ring.  Includes arq.c for its statics.
 test_arq_reactor_lock: datalink_arq/test_arq_reactor_lock.c $(UNITY_SRC) ../datalink_arq/arq.c \
                        ../datalink_arq/arq_fsm.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c \
+                       ../datalink_arq/arq_known_bits.c \
                        ../datalink_arq/arq_protocol.c ../datalink_arq/arq_timing.c ../datalink_arq/arith.c \
                        ../datalink_arq/arq_channels.c ../datalink_arq/arq_trace.c ../datalink_arq/arq_tnc.c \
                        ../common/ring_buffer_posix.c ../common/os_interop.c ../common/shm_posix.c \
@@ -319,7 +337,7 @@ test_channel_busy: modem/test_channel_busy.c $(UNITY_SRC) ../modem/channel_busy.
 # HARQ combined-decode acceptance gate (drives the real DATAC15 LDPC decoder)
 test_freedv_harq: modem/test_freedv_harq.c $(UNITY_SRC) \
                   ../modem/freedv/mpdecode_core.c ../modem/freedv/phi0.c \
-                  ../modem/freedv/H_256_768_22.c
+                  ../modem/freedv/H_256_768_22.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 # -x sock wire codec: byte-exact pin of the lockstep frame layout
 test_sock_wire: audioio/test_sock_wire.c $(UNITY_SRC)
@@ -400,8 +418,69 @@ $(FREEDV_LIB):
 test_ofdm_acq: modem/test_ofdm_acq.c $(UNITY_SRC) $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ofdm_acq.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
 
-test_ldpc_early_stop: modem/test_ldpc_early_stop.c ../modem/modem_freedv.c $(UNITY_SRC) $(FREEDV_LIB)
-	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ldpc_early_stop.c ../modem/modem_freedv.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+test_ofdm_chanest: modem/test_ofdm_chanest.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ofdm_chanest.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_ofdm_cprecycle: modem/test_ofdm_cprecycle.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ofdm_cprecycle.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_ofdm_profile: modem/test_ofdm_profile.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ofdm_profile.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_noise_weight: modem/test_noise_weight.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_noise_weight.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_chanstats: modem/test_chanstats.c ../modem/chan_classify.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ modem/test_chanstats.c ../modem/chan_classify.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+# The automatic carrier notch (modem/rx_notch.c).
+test_rx_notch: modem/test_rx_notch.c ../modem/rx_notch.c ../modem/rx_notch.h $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a,$^) $(LDFLAGS) -lm
+
+
+test_ldpc_early_stop: modem/test_ldpc_early_stop.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c \
+                      $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+test_ldpc_flat: modem/test_ldpc_flat.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ldpc_flat.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_ldpc_osd: modem/test_ldpc_osd.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ldpc_osd.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_ldpc_flat_bp: modem/test_ldpc_flat_bp.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ldpc_flat_bp.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_ldpc_osd_simd: modem/test_ldpc_osd_simd.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ldpc_osd_simd.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_ldpc_bp_resume: modem/test_ldpc_bp_resume.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_ldpc_bp_resume.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_decode_chain: modem/test_decode_chain.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_decode_chain.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+test_ldpc_fast_switch: modem/test_ldpc_fast_switch.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c \
+                       $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+test_decision_directed: modem/test_decision_directed.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_decision_directed.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
+
+# Known bits: a failed packet decoded again with the bits the receiver knows pinned
+test_known_bits: modem/test_known_bits.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c \
+                 $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+
+# Decode chain in the receiver: the switch, off identical, recoveries and false accepts
+test_osd_chain: modem/test_osd_chain.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c \
+                $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+
+test_rx_blanker: modem/test_rx_blanker.c ../modem/rx_blanker.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ modem/test_rx_blanker.c ../modem/rx_blanker.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
 
 test_tx_bpf: modem/test_tx_bpf.c $(UNITY_SRC) $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem/freedv -o $@ modem/test_tx_bpf.c $(UNITY_SRC) $(FREEDV_LIB) $(LDFLAGS) -lm
@@ -475,9 +554,10 @@ test_ui_devices: gui_interface/test_ui_devices.c $(UNITY_SRC) \
 	$(CC) $(CFLAGS) -I../gui_interface -I../datalink_arq -I../modem -I../modem/mfsk -I../common -o $@ \
 	    gui_interface/test_ui_devices.c $(UNITY_SRC) ../gui_interface/ui_devices.c $(LDFLAGS)
 
-MFSK_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c \
+MFSK_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c \
+           ../modem/mfsk/mfsk_logmap.c ../modem/mfsk/mfsk_ldpc_sp.c \
            ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c ../modem/mfsk/mfsk_ldpc_3_16.c \
-           ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c
+           ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c ../modem/mfsk/mfsk_known_bits.c
 
 # Chase combining across separated MFSK bursts: does summing LLRs from copies
 # that individually fail actually decode?
@@ -492,12 +572,40 @@ test_rx_inflight: modem/test_rx_inflight.c $(UNITY_SRC)
 test_mfsk_modem: modem/test_mfsk_modem.c $(UNITY_SRC) ../modem/modem_mfsk.c $(MFSK_SRC) $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
+# The MFSK demodulator-decoder loop (MERCURY_MFSK_ITERATIVE): its demapper and
+# decoder against direct computations, the loop on reads, and the receiver
+# with it off (the stock one) and on (only adds).
+test_mfsk_iterative: modem/test_mfsk_iterative.c $(UNITY_SRC) ../modem/modem_mfsk.c $(MFSK_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# Known bits on the MFSK floor: a failed floor read decoded again under the
+# ARQ's hypotheses laid out as the floor sends them
+test_known_bits_floor: modem/test_known_bits_floor.c ../modem/modem_mfsk.c $(MFSK_SRC) \
+                 ../datalink_arq/arq_known_bits.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c \
+                 ../datalink_arq/arq_protocol.c ../datalink_arq/arith.c ../modem/framer.c ../common/virtual_clock.c \
+                 ../common/hermes_log.c $(UNITY_SRC) $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -Wno-sign-compare -I.. -I../modem -I../modem/freedv -I../datalink_arq -I../data_interfaces \
+	      -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# The band-stop's tests build Mercury's own signals (the OFDM modes, the MFSK
+# floor through its backend) and fade them through the project's Watterson
+# channel (utils/chanutil), so it needs those, and MFSK_SRC below.
+test_rx_bandstop: modem/test_rx_bandstop.c ../modem/rx_bandstop.c ../modem/rx_notch.c $(UNITY_SRC) \
+           ../modem/modem_mfsk.c $(MFSK_SRC) ../utils/chanutil.c ../common/watterson.c ../common/mercury_prng.c $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I.. -I../utils -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# The three audio filters against the signals the 1.9.26 ladders added (PSK3,
+# the 2 kHz MFSK, the BW500 and BW2750 OFDM rungs), each through its backend.
+test_rx_filters_ladder: modem/test_rx_filters_ladder.c ../modem/rx_bandstop.c ../modem/rx_notch.c ../modem/rx_blanker.c \
+           $(UNITY_SRC) ../modem/modem_mfsk.c $(MFSK_SRC) ../modem/modem_psk.c ../modem/psk/mpsk.c $(FREEDV_LIB)
+	$(CC) $(CFLAGS) -I.. -I../modem -I../modem/psk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
 # PSK modem backend (round trip through the vtable, CRC seed, noise)
 test_psk_modem: modem/test_psk_modem.c $(UNITY_SRC) ../modem/modem_psk.c ../modem/psk/mpsk.c $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem -I../modem/psk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The control plane's codec (control mode and the short control frame)
-test_ctl_modem: modem/test_ctl_modem.c $(UNITY_SRC) ../modem/modem_ctl.c ../modem/modem_freedv.c ../modem/modem_psk.c ../modem/psk/mpsk.c $(FREEDV_LIB)
+test_ctl_modem: modem/test_ctl_modem.c $(UNITY_SRC) ../modem/modem_ctl.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c ../modem/modem_psk.c ../modem/psk/mpsk.c $(FREEDV_LIB)
 	$(CC) $(CFLAGS) -I../modem -I../modem/psk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # Pattern ACK DSP (mfsk_pattern_tx/detect: noise rejects, real detects)

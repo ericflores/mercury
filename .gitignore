@@ -64,6 +64,7 @@ tests/carousel_bench
 tests/carousel_bound
 tests/ab_bench
 tests/conn_bench
+tests/winlink_bench
 tests/idle_drop
 tests/floor_idle
 tests/done_tail
@@ -84,6 +85,9 @@ utils/mercury_keygen
 utils/acquire_vs_decode
 utils/resampler_bench
 utils/rxcost_bench
+utils/ldpc_speed
+utils/osd_speed
+utils/osd_real
 
 # Compiler-generated header dependency files (-MMD)
 *.d
@@ -124,3 +128,6 @@ Mercury-*.aab
 
 # sailfish/build-mercury-ui.sh: development links and pkg-config files
 sailfish/.gl/
+
+# TLC state and output (make tla)
+specs/.tlc/

@@ -106,6 +106,41 @@ jobs:
               make test
             '
 
+  # The i386 userland again, built with I386_SSE_MATH=1 (config.mk): float
+  # arithmetic in SSE registers instead of the x87 unit.  The job above keeps
+  # x87, which is what Debian builds; this one shows that with the option the
+  # decoder identity tests pass in their bit-exact form (tests/modem/fp_exact.h)
+  # and that nothing else in the suite depends on x87.
+  unit-tests-i386-sse:
+    name: Unit Tests (Linux i386, SSE float arithmetic)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          repository: Rhizomatica/mercury
+          ssh-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fetch-depth: 0
+          ref: ${{ github.event.inputs.branch || github.event.pull_request.head.sha || github.sha }}
+
+      - name: Run Unit Tests (i386, I386_SSE_MATH=1)
+        shell: bash
+        run: |
+          docker run --rm --platform linux/386 \
+            -v "$GITHUB_WORKSPACE:/src" -w /src \
+            i386/debian:trixie \
+            linux32 bash -euo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                ca-certificates build-essential git pkg-config \
+                libpulse-dev libasound2-dev libhamlib-dev libsodium-dev
+              git config --global --add safe.directory /src
+              echo "compiler target: $(gcc -dumpmachine), uname -m: $(uname -m)"
+              make test I386_SSE_MATH=1
+            '
+
   # The same suite natively on macOS arm64 (Apple Silicon, Apple clang, Apple
   # libm).  The repo ships macOS builds, and build.yml's macOS job already
   # catches link breaks like #200/#209, but only the tests catch the

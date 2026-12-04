@@ -1,0 +1,4 @@
+DATAC1 512 B, burst 4.40 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB, FSK 1500 Hz +10 dB (45.45 baud, 170 Hz shift)
+wrong-session control: the receivers expect a seeded CRC, the bursts carry a plain one
+SNR3k    meas            stock           bd bd+t4f3+cp4+nw   (acquired/delivered per 100)
+   +5.0    +5.00       0/0        100/0        100/0       any   0   bd engaged bd 100/100 (mean stretch 1375-1632 Hz) bd+t4f3+cp4+nw 100/100 (mean stretch 1375-1632 Hz)

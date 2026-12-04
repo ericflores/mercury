@@ -1,0 +1,31 @@
+chain chan ccir-poor x -18.00 type ACCEPT seed 2018 trials 500 meanSNR3k -11.25 | acquired 228  stock 121 (24.2%)  failed packets 107 (garbage 38, real 69)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 147 (29.4%)  kb+chain 184 (36.8%)  osd0 142 (28.4%)  full 184 (36.8%) | real failed packets recovered: kb 26  kb+chain 62  osd0 21  full 62 | by the chain: from hypotheses 63, only from osd0 0, hypotheses but not osd0 42
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 26  kb+chain 242  osd0 367  full 418 | the chain receiver: 856 calls, 21392 BP iterations, 839 OSD runs, delivered from BP 17, from OSD 67
+  CPU ms per failed packet (all 107): kb 6.50  kb+chain 3.64  osd0 6.82  full 6.52 | per hypothesis tried: kb 6.50 (107)  chain 3.64 (107) | per osd0 6.82
+  controls: wrong hypotheses through the chain: 642 decodes, 2568 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 428 decodes, 1712 CRC checks, accepted 0; the right hypothesis 428 decodes, 1712 CRC checks, accepted 0
+chain chan ccir-poor x -18.00 type STATUS seed 2018 trials 500 meanSNR3k -11.24 | acquired 226  stock 119 (23.8%)  failed packets 107 (garbage 35, real 72)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 155 (31.0%)  kb+chain 198 (39.6%)  osd0 147 (29.4%)  full 198 (39.6%) | real failed packets recovered: kb 36  kb+chain 71  osd0 28  full 71 | by the chain: from hypotheses 79, only from osd0 0, hypotheses but not osd0 51
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 36  kb+chain 306  osd0 662  full 530 | the chain receiver: 777 calls, 19420 BP iterations, 742 OSD runs, delivered from BP 35, from OSD 72
+  CPU ms per failed packet (all 107): kb 11.78  kb+chain 4.30  osd0 6.70  full 6.13 | per hypothesis tried: kb 7.08 (178)  chain 3.41 (135) | per osd0 6.70
+  controls: wrong hypotheses through the chain: 535 decodes, 2140 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 428 decodes, 3424 CRC checks, accepted 0; the right hypothesis 856 decodes, 3424 CRC checks, accepted 0
+chain chan ccir-poor x -18.00 type DISCONNECT seed 2018 trials 500 meanSNR3k -11.25 | acquired 232  stock 120 (24.0%)  failed packets 112 (garbage 28, real 84)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 153 (30.6%)  kb+chain 194 (38.8%)  osd0 155 (31.0%)  full 194 (38.8%) | real failed packets recovered: kb 33  kb+chain 74  osd0 35  full 74 | by the chain: from hypotheses 74, only from osd0 0, hypotheses but not osd0 39
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 33  kb+chain 679  osd0 690  full 983 | the chain receiver: 1008 calls, 25196 BP iterations, 985 OSD runs, delivered from BP 23, from OSD 86
+  CPU ms per failed packet (all 112): kb 14.72  kb+chain 8.18  osd0 6.89  full 10.66 | per hypothesis tried: kb 7.36 (224)  chain 4.09 (224) | per osd0 6.89
+  controls: wrong hypotheses through the chain: 672 decodes, 2688 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 448 decodes, 3578 CRC checks, accepted 1; the right hypothesis 896 decodes, 3584 CRC checks, accepted 0
+chain chan ccir-poor x -18.00 type POLL seed 2018 trials 500 meanSNR3k -11.22 | acquired 230  stock 111 (22.2%)  failed packets 119 (garbage 32, real 87)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 137 (27.4%)  kb+chain 186 (37.2%)  osd0 144 (28.8%)  full 186 (37.2%) | real failed packets recovered: kb 26  kb+chain 75  osd0 33  full 75 | by the chain: from hypotheses 75, only from osd0 0, hypotheses but not osd0 42
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 26  kb+chain 427  osd0 725  full 779 | the chain receiver: 877 calls, 21911 BP iterations, 860 OSD runs, delivered from BP 17, from OSD 91
+  CPU ms per failed packet (all 119): kb 14.39  kb+chain 5.94  osd0 6.75  full 8.56 | per hypothesis tried: kb 8.08 (212)  chain 4.33 (163) | per osd0 6.75
+  controls: wrong hypotheses through the chain: 595 decodes, 2380 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 476 decodes, 3808 CRC checks, accepted 0; the right hypothesis 952 decodes, 3808 CRC checks, accepted 0
+chain chan ccir-poor x -18.00 type REQ seed 2018 trials 500 meanSNR3k -11.25 | acquired 234  stock 111 (22.2%)  failed packets 122 (garbage 42, real 80)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 151 (30.2%)  kb+chain 194 (38.8%)  osd0 140 (28.0%)  full 194 (38.8%) | real failed packets recovered: kb 40  kb+chain 76  osd0 29  full 76 | by the chain: from hypotheses 83, only from osd0 0, hypotheses but not osd0 54
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 40  kb+chain 399  osd0 773  full 711 | the chain receiver: 893 calls, 22315 BP iterations, 860 OSD runs, delivered from BP 33, from OSD 79
+  CPU ms per failed packet (all 122): kb 12.85  kb+chain 5.12  osd0 6.94  full 7.49 | per hypothesis tried: kb 7.68 (204)  chain 3.88 (161) | per osd0 6.94
+  controls: wrong hypotheses through the chain: 610 decodes, 2440 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 488 decodes, 3904 CRC checks, accepted 0; the right hypothesis 976 decodes, 3904 CRC checks, accepted 0
+chain chan ccir-poor x -18.00 type CALL seed 2018 trials 500 meanSNR3k -11.25 | acquired 237  stock 125 (25.0%)  failed packets 110 (garbage 34, real 76)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 143 (28.6%)  kb+chain 179 (35.8%)  osd0 161 (32.2%)  full 180 (36.0%) | real failed packets recovered: kb 18  kb+chain 54  osd0 36  full 55 | by the chain: from hypotheses 54, only from osd0 1, hypotheses but not osd0 19
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 18  kb+chain 279  osd0 338  full 501 | the chain receiver: 880 calls, 21997 BP iterations, 873 OSD runs, delivered from BP 7, from OSD 83
+  CPU ms per failed packet (all 110): kb 9.13  kb+chain 5.71  osd0 6.82  full 9.40 | per hypothesis tried: kb 9.13 (110)  chain 5.71 (110) | per osd0 6.82
+  controls: wrong hypotheses through the chain: 660 decodes, 2640 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 440 decodes, 1760 CRC checks, accepted 0; the right hypothesis 440 decodes, 1760 CRC checks, accepted 0
+done

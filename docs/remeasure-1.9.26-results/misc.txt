@@ -1,0 +1,36 @@
+$ RX_BENCH_TIME=1 ./rx_bench QAM16C2 40 6 9 1 awgn stock,es,t4f3+cp4,t4f3+cp4+es
+QAM16C2 1185 B, burst 2.88 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock           es     t4f3+cp4  t4f3+cp4+es   (acquired/delivered per 40)
+   +6.0    +6.00      40/0         40/0         40/0         40/0       any   0   cpu/trial 0.191 0.110 0.467 0.221
+   +7.0    +7.00      40/0         40/0         40/0         40/0       any   0   cpu/trial 0.191 0.108 0.463 0.210
+   +8.0    +8.00      40/0         40/0         40/36        40/36      any  36   cpu/trial 0.188 0.104 0.420 0.245
+   +9.0    +9.00      40/0         40/0         40/40        40/40      any  40   cpu/trial 0.203 0.109 0.284 0.182
+
+$ RX_BENCH_TIME=1 ./rx_bench DATAC17 40 0 3 1 awgn stock,es,t4f3+cp4,t4f3+cp4+es
+DATAC17 1186 B, burst 5.44 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock           es     t4f3+cp4  t4f3+cp4+es   (acquired/delivered per 40)
+   +0.0    +0.00      40/0         40/0         40/0         40/0       any   0   cpu/trial 0.348 0.150 0.832 0.251
+   +1.0    +1.00      40/0         40/0         40/0         40/0       any   0   cpu/trial 0.335 0.143 0.813 0.239
+   +2.0    +2.00      40/0         40/0         40/40        40/40      any  40   cpu/trial 0.341 0.150 0.500 0.286
+   +3.0    +3.00      40/0         40/0         40/40        40/40      any  40   cpu/trial 0.341 0.156 0.409 0.220
+
+$ ./rx_bench DATAC17 40 8 8 1 awgn stock,nw,nt,bd,bd+t4f3+cp4+nw 0 -99 0 0 1500 10
+DATAC17 1186 B, burst 5.44 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB, FSK 1500 Hz +10 dB (45.45 baud, 170 Hz shift)
+SNR3k    meas            stock           nw           nt           bd bd+t4f3+cp4+nw   (acquired/delivered per 40)
+   +8.0    +8.00       0/0          0/0          0/0         40/40        40/40      any  40   bd engaged bd 40/40 (mean stretch 1375-1681 Hz) bd+t4f3+cp4+nw 40/40 (mean stretch 1375-1681 Hz)
+
+$ ./rx_bench QAM16C2 30 15 15 1 awgn stock,nw,nt,bd,bd+t4f3+cp4+nw 0 -99 0 0 1500 10
+QAM16C2 1185 B, burst 2.88 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB, FSK 1500 Hz +10 dB (45.45 baud, 170 Hz shift)
+SNR3k    meas            stock           nw           nt           bd bd+t4f3+cp4+nw   (acquired/delivered per 30)
+  +15.0   +15.00       0/0          0/0          0/0         30/0         30/30      any  30   bd engaged bd 30/30 (mean stretch 1375-1648 Hz) bd+t4f3+cp4+nw 30/30 (mean stretch 1375-1648 Hz)
+
+$ ./rx_bench DATAC17 40 8 8 1 awgn stock,nt 1500 10
+DATAC17 1186 B, burst 5.44 s, chan AWGN, tone 1500 Hz +10 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock           nt   (acquired/delivered per 40)
+   +8.0    +8.00       0/0         40/40      any  40
+
+$ ./rx_bench DATAC17 40 8 8 1 awgn stock,b8 0 -99 5 25
+DATAC17 1186 B, burst 5.44 s, chan AWGN, tone 0 Hz -99 dB, impulses 5.0/s +25 dB
+SNR3k    meas            stock           b8   (acquired/delivered per 40)
+   +8.0    +8.00      36/0         40/40      any  40
+

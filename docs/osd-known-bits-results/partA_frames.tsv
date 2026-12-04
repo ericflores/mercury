@@ -1,0 +1,287 @@
+type	certain	certain_wrong	predicted	predicted_right	session	station	bytes
+ACCEPT	81	0	4	4	partA_awgn	A	ceb4e1c282f25444058c00000000
+ACCEPT	81	0	4	4	partA_ccir	A	ceb4e1c282f2b241038800000000
+ACCEPT	81	0	4	4	partA_extra/ccir-poor_no-26_kb16_s2/	A	cedce1c282f2b241038100000000
+ACCEPT	81	0	4	4	partA_extra/ccir-poor_no-30_kb16_s2/	A	ceb4e1c282f25444038300000000
+ACCEPT	81	0	4	4	partA_extra/ccir-poor_no-30_kb16_s4/	A	ceb4e1c282f2b241038600000000
+ACCEPT	81	0	4	4	partA_extra/none_no-27_kb16_s2/	A	ceb4e1c282f25444038700000000
+ACCEPT	81	0	4	4	partA_extra/none_no-27_kb16_s3/	A	ceb4e1c282f25444038600000000
+ACCEPT	81	0	4	4	partA_extra/none_no-33_kb16_s2/	A	ceb4e1c282f25444058e00000000
+ACCEPT	81	0	4	4	partA_extra/none_no-33_kb16_s3/	A	ceb4e1c282f25444058c00000000
+ACCEPT	81	0	4	4	partA_extra/none_no-33_kb16_s4/	A	ceb4e1c282f25444058d00000000
+ACCEPT	81	0	4	4	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	ceb4e1c282f25444038400000000
+ACCEPT	81	0	4	4	partA_extra/reply_none_no-33_kb8_s5/	A	ceb4e1c282f25444058f00000000
+_	81	0	4	4	partA_awgn	A	ceb4e1c282f25444058c00000000
+_	92	0	20	15	partA_awgn	A	80000000000000000000008200f4
+_	56	0	48	48	partA_awgn	A	0004003400008d00000000000000
+_	23	0	35	35	partA_awgn	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_ccir	A	ceb4e1c282f2b241038800000000
+_	92	0	20	11	partA_ccir	A	80000000000000000000008000f4
+_	56	0	48	48	partA_ccir	A	0004003400008700000000000000
+_	23	0	35	35	partA_ccir	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_extra/ccir-poor_no-26_kb16_s2/	A	cedce1c282f2b241038100000000
+_	92	0	20	16	partA_extra/ccir-poor_no-26_kb16_s2/	A	80010000000000000000006100f4
+_	56	0	48	48	partA_extra/ccir-poor_no-26_kb16_s2/	A	0004005c00008400000000000000
+_	23	0	35	35	partA_extra/ccir-poor_no-26_kb16_s2/	B	ce5c82f280cba2e6000000000000
+_	81	0	31	20	partA_extra/ccir-poor_no-26_kb16_s2/	B	6e8300000000000000000061062f
+_	92	0	20	14	partA_extra/ccir-poor_no-26_kb16_s3/	A	80000000000000000000006100f4
+_	56	0	48	48	partA_extra/ccir-poor_no-26_kb16_s3/	A	0004005c00008400000000000000
+_	23	0	35	35	partA_extra/ccir-poor_no-26_kb16_s3/	B	ce5c82f280cba2e6000000000000
+_	23	0	35	35	partA_extra/ccir-poor_no-26_kb16_s3/	B	ce5c82f280cba2e6000000000000
+_	81	0	31	19	partA_extra/ccir-poor_no-26_kb16_s3/	B	6a8200000000000000000062040f
+_	81	0	4	4	partA_extra/ccir-poor_no-30_kb16_s2/	A	ceb4e1c282f25444038300000000
+_	92	0	20	13	partA_extra/ccir-poor_no-30_kb16_s2/	A	80010000000000000000006100f4
+_	56	0	48	48	partA_extra/ccir-poor_no-30_kb16_s2/	A	0004003400008800000000000000
+_	23	0	35	35	partA_extra/ccir-poor_no-30_kb16_s2/	B	ce3482f280cba2e6000000000000
+_	23	0	35	35	partA_extra/ccir-poor_no-30_kb16_s3/	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_extra/ccir-poor_no-30_kb16_s4/	A	ceb4e1c282f2b241038600000000
+_	92	0	20	11	partA_extra/ccir-poor_no-30_kb16_s4/	A	80000000000000000000006300f4
+_	56	0	48	48	partA_extra/ccir-poor_no-30_kb16_s4/	A	0004003400008800000000000000
+_	23	0	35	35	partA_extra/ccir-poor_no-30_kb16_s4/	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_extra/none_no-27_kb16_s2/	A	ceb4e1c282f25444038700000000
+_	92	0	20	16	partA_extra/none_no-27_kb16_s2/	A	80010000000000000000006300f4
+_	56	0	48	48	partA_extra/none_no-27_kb16_s2/	A	0004003400008600000000000000
+_	23	0	35	35	partA_extra/none_no-27_kb16_s2/	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_extra/none_no-27_kb16_s3/	A	ceb4e1c282f25444038600000000
+_	92	0	20	15	partA_extra/none_no-27_kb16_s3/	A	80000000000000000000006300f4
+_	56	0	48	48	partA_extra/none_no-27_kb16_s3/	A	0004003400008600000000000000
+_	23	0	35	35	partA_extra/none_no-27_kb16_s3/	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_extra/none_no-33_kb16_s2/	A	ceb4e1c282f25444058e00000000
+_	92	0	20	15	partA_extra/none_no-33_kb16_s2/	A	80010000000000000000008200f4
+_	56	0	48	48	partA_extra/none_no-33_kb16_s2/	A	0004003400008d00000000000000
+_	23	0	35	35	partA_extra/none_no-33_kb16_s2/	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_extra/none_no-33_kb16_s3/	A	ceb4e1c282f25444058c00000000
+_	92	0	20	16	partA_extra/none_no-33_kb16_s3/	A	80010000000000000000008200f4
+_	56	0	48	48	partA_extra/none_no-33_kb16_s3/	A	0004003400008d00000000000000
+_	23	0	35	35	partA_extra/none_no-33_kb16_s3/	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_extra/none_no-33_kb16_s4/	A	ceb4e1c282f25444058d00000000
+_	92	0	20	15	partA_extra/none_no-33_kb16_s4/	A	80010000000000000000008200f4
+_	56	0	48	48	partA_extra/none_no-33_kb16_s4/	A	0004003400008c00000000000000
+_	23	0	35	35	partA_extra/none_no-33_kb16_s4/	B	ce3482f280cba2e6000000000000
+_	81	0	4	4	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	ceb4e1c282f25444038400000000
+_	92	0	20	11	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	80010000000000000000006200f4
+_	23	0	35	35	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	ce3482f280cba2e6000000000000
+_	56	0	48	48	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	0004003400008700000000000000
+_	81	0	4	4	partA_extra/reply_none_no-33_kb8_s5/	A	ceb4e1c282f25444058f00000000
+_	92	0	20	14	partA_extra/reply_none_no-33_kb8_s5/	A	80010000000000000000008300f4
+_	23	0	35	35	partA_extra/reply_none_no-33_kb8_s5/	B	ce3482f280cba2e6000000000000
+_	56	0	48	48	partA_extra/reply_none_no-33_kb8_s5/	B	0004003400008b00000000000000
+STATUS	92	0	20	15	partA_awgn	A	80000000000000000000008200f4
+STATUS	92	0	20	11	partA_ccir	A	80000000000000000000008000f4
+STATUS	92	0	20	16	partA_extra/ccir-poor_no-26_kb16_s2/	A	80010000000000000000006100f4
+STATUS	92	0	20	14	partA_extra/ccir-poor_no-26_kb16_s3/	A	80000000000000000000006100f4
+STATUS	92	0	20	13	partA_extra/ccir-poor_no-30_kb16_s2/	A	80010000000000000000006100f4
+STATUS	92	0	20	11	partA_extra/ccir-poor_no-30_kb16_s4/	A	80000000000000000000006300f4
+STATUS	92	0	20	16	partA_extra/none_no-27_kb16_s2/	A	80010000000000000000006300f4
+STATUS	92	0	20	15	partA_extra/none_no-27_kb16_s3/	A	80000000000000000000006300f4
+STATUS	92	0	20	15	partA_extra/none_no-33_kb16_s2/	A	80010000000000000000008200f4
+STATUS	92	0	20	16	partA_extra/none_no-33_kb16_s3/	A	80010000000000000000008200f4
+STATUS	92	0	20	15	partA_extra/none_no-33_kb16_s4/	A	80010000000000000000008200f4
+STATUS	92	0	20	11	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	80010000000000000000006200f4
+STATUS	92	0	20	14	partA_extra/reply_none_no-33_kb8_s5/	A	80010000000000000000008300f4
+POLL-first	0	0	112	102	partA_awgn	A	02c2105fffffffffffff318200f4
+POLL-first	64	0	34	31	partA_awgn	B	20a320ffffffffffffffff8200ff
+POLL-first	0	0	112	93	partA_ccir	A	02831097ffffffffffff056300f4
+POLL-first	64	0	34	31	partA_ccir	B	206320ffffffffffffffff6200ff
+POLL-first	0	0	112	99	partA_extra/ccir-poor_no-26_kb16_s2/	A	02831097ffffffffffff056100f4
+POLL-first	64	0	34	31	partA_extra/ccir-poor_no-26_kb16_s2/	B	206320ffffffffffffffff6100ff
+POLL-first	0	0	112	96	partA_extra/ccir-poor_no-26_kb16_s3/	A	02831097ffffffffffff056200f4
+POLL-first	64	0	34	31	partA_extra/ccir-poor_no-26_kb16_s3/	B	206320ffffffffffffffff6300ff
+POLL-first	0	0	112	98	partA_extra/ccir-poor_no-30_kb16_s2/	A	02831097ffffffffffff056300f4
+POLL-first	64	0	34	31	partA_extra/ccir-poor_no-30_kb16_s2/	B	206220ffffffffffffffff6200ff
+POLL-first	0	0	112	96	partA_extra/ccir-poor_no-30_kb16_s4/	A	02831097ffffffffffff058000f4
+POLL-first	64	0	34	32	partA_extra/ccir-poor_no-30_kb16_s4/	B	208220ffffffffffffffff8000ff
+POLL-first	0	0	112	99	partA_extra/none_no-27_kb16_s2/	A	02831097ffffffffffff056300f4
+POLL-first	64	0	34	31	partA_extra/none_no-27_kb16_s2/	B	206320ffffffffffffffff6300ff
+POLL-first	0	0	112	99	partA_extra/none_no-27_kb16_s3/	A	02821097ffffffffffff056300f4
+POLL-first	64	0	34	31	partA_extra/none_no-27_kb16_s3/	B	206320ffffffffffffffff6300ff
+POLL-first	0	0	112	102	partA_extra/none_no-33_kb16_s2/	A	02c3105fffffffffffff318200f4
+POLL-first	64	0	34	31	partA_extra/none_no-33_kb16_s2/	B	20a220ffffffffffffffff8200ff
+POLL-first	0	0	112	101	partA_extra/none_no-33_kb16_s3/	A	02c2105fffffffffffff318200f4
+POLL-first	64	0	34	31	partA_extra/none_no-33_kb16_s3/	B	20a320ffffffffffffffff8200ff
+POLL-first	0	0	112	102	partA_extra/none_no-33_kb16_s4/	A	02c3105fffffffffffff318200f4
+POLL-first	64	0	34	31	partA_extra/none_no-33_kb16_s4/	B	20a220ffffffffffffffff8200ff
+POLL-first	0	0	112	97	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	02821097ffffffffffff056300f4
+POLL-first	0	0	98	95	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	206220ffffffffffffffff8000ff
+POLL-first	0	0	112	101	partA_extra/reply_none_no-33_kb8_s5/	A	02c2105fffffffffffff318300f4
+POLL-first	0	0	98	95	partA_extra/reply_none_no-33_kb8_s5/	B	20a220ffffffffffffffff8200ff
+all POLL	0	0	112	102	partA_awgn	A	02c2105fffffffffffff318200f4
+all POLL	0	0	112	100	partA_awgn	A	04c40003ffffffffffff5f8200f4
+all POLL	64	0	34	31	partA_awgn	B	20a320ffffffffffffffff8200ff
+all POLL	0	0	112	93	partA_ccir	A	02831097ffffffffffff056300f4
+all POLL	0	0	112	104	partA_ccir	A	04a30073ffffffffffff176300f4
+all POLL	0	0	112	98	partA_ccir	A	06a40017ffffffffffff458000f4
+all POLL	0	0	112	96	partA_ccir	A	08833113ffffffffffff536300f4
+all POLL	64	0	34	31	partA_ccir	B	206320ffffffffffffffff6200ff
+all POLL	0	0	112	99	partA_extra/ccir-poor_no-26_kb16_s2/	A	02831097ffffffffffff056100f4
+all POLL	0	0	112	103	partA_extra/ccir-poor_no-26_kb16_s2/	A	04850073ffffffffffff176100f4
+all POLL	0	0	112	104	partA_extra/ccir-poor_no-26_kb16_s2/	A	068d0025ffffffffffff3e6100f4
+all POLL	0	0	112	96	partA_extra/ccir-poor_no-26_kb16_s2/	A	08a3014b7fffffffffff286200f4
+all POLL	0	0	112	106	partA_extra/ccir-poor_no-26_kb16_s2/	A	0e8bb14b7fffffffffff286200f4
+all POLL	0	0	112	99	partA_extra/ccir-poor_no-26_kb16_s2/	A	108d628bffffffffffff016200f4
+all POLL	0	0	112	95	partA_extra/ccir-poor_no-26_kb16_s2/	A	1a8c07ffffffffffffffff6200f4
+all POLL	64	0	34	31	partA_extra/ccir-poor_no-26_kb16_s2/	B	206320ffffffffffffffff6100ff
+all POLL	0	0	112	96	partA_extra/ccir-poor_no-26_kb16_s3/	A	02831097ffffffffffff056200f4
+all POLL	0	0	112	104	partA_extra/ccir-poor_no-26_kb16_s3/	A	04a30073ffffffffffff176200f4
+all POLL	0	0	112	103	partA_extra/ccir-poor_no-26_kb16_s3/	A	0a6fb073ffffffffffff176200f4
+all POLL	0	0	112	97	partA_extra/ccir-poor_no-26_kb16_s3/	A	146e0287ffffffffffff0d6200f4
+all POLL	0	0	112	100	partA_extra/ccir-poor_no-26_kb16_s3/	A	1e6f0473ffffffffffff176200f4
+all POLL	0	0	112	103	partA_extra/ccir-poor_no-26_kb16_s3/	A	086f0665ffffffffffff1e6100f4
+all POLL	0	0	112	102	partA_extra/ccir-poor_no-26_kb16_s3/	A	0a820625ffffffffffff3e6200f4
+all POLL	0	0	112	100	partA_extra/ccir-poor_no-26_kb16_s3/	A	0c8507ffffffffffffffff6200f4
+all POLL	0	0	112	100	partA_extra/ccir-poor_no-26_kb16_s3/	A	0ea2076dffffffffffff2a6200f4
+all POLL	0	0	112	103	partA_extra/ccir-poor_no-26_kb16_s3/	A	12884743ffffffffffff2a6200f4
+all POLL	0	0	112	100	partA_extra/ccir-poor_no-26_kb16_s3/	A	14824811ffffffffffff006200f4
+all POLL	64	0	34	31	partA_extra/ccir-poor_no-26_kb16_s3/	B	206320ffffffffffffffff6300ff
+all POLL	0	0	112	98	partA_extra/ccir-poor_no-30_kb16_s2/	A	02831097ffffffffffff056300f4
+all POLL	0	0	112	104	partA_extra/ccir-poor_no-30_kb16_s2/	A	04a30073ffffffffffff176300f4
+all POLL	0	0	112	103	partA_extra/ccir-poor_no-30_kb16_s2/	A	06a40017ffffffffffff456300f4
+all POLL	0	0	112	102	partA_extra/ccir-poor_no-30_kb16_s2/	A	08ab011bffffffffffff536300f4
+all POLL	0	0	112	77	partA_extra/ccir-poor_no-30_kb16_s2/	A	0caa011a6c000007bfff538000f4
+all POLL	64	0	34	31	partA_extra/ccir-poor_no-30_kb16_s2/	B	206220ffffffffffffffff6200ff
+all POLL	0	0	112	96	partA_extra/ccir-poor_no-30_kb16_s4/	A	02831097ffffffffffff058000f4
+all POLL	0	0	112	103	partA_extra/ccir-poor_no-30_kb16_s4/	A	04a20073ffffffffffff178000f4
+all POLL	0	0	112	104	partA_extra/ccir-poor_no-30_kb16_s4/	A	06a40017ffffffffffff458000f4
+all POLL	0	0	112	103	partA_extra/ccir-poor_no-30_kb16_s4/	A	08aa011bffffffffffff538000f4
+all POLL	0	0	112	102	partA_extra/ccir-poor_no-30_kb16_s4/	A	0caa063dffffffffffff428000f4
+all POLL	64	0	34	32	partA_extra/ccir-poor_no-30_kb16_s4/	B	208220ffffffffffffffff8000ff
+all POLL	0	0	112	99	partA_extra/none_no-27_kb16_s2/	A	02831097ffffffffffff056300f4
+all POLL	0	0	112	103	partA_extra/none_no-27_kb16_s2/	A	04a20073ffffffffffff176300f4
+all POLL	0	0	112	104	partA_extra/none_no-27_kb16_s2/	A	06a40017ffffffffffff456300f4
+all POLL	0	0	112	103	partA_extra/none_no-27_kb16_s2/	A	08aa011bffffffffffff536300f4
+all POLL	0	0	112	102	partA_extra/none_no-27_kb16_s2/	A	0caa063dffffffffffff426300f4
+all POLL	64	0	34	31	partA_extra/none_no-27_kb16_s2/	B	206320ffffffffffffffff6300ff
+all POLL	0	0	112	99	partA_extra/none_no-27_kb16_s3/	A	02821097ffffffffffff056300f4
+all POLL	0	0	112	104	partA_extra/none_no-27_kb16_s3/	A	04a20073ffffffffffff176300f4
+all POLL	0	0	112	104	partA_extra/none_no-27_kb16_s3/	A	06a40017ffffffffffff456300f4
+all POLL	0	0	112	103	partA_extra/none_no-27_kb16_s3/	A	08aa011bffffffffffff536300f4
+all POLL	0	0	112	102	partA_extra/none_no-27_kb16_s3/	A	0caa063dffffffffffff426300f4
+all POLL	64	0	34	31	partA_extra/none_no-27_kb16_s3/	B	206320ffffffffffffffff6300ff
+all POLL	0	0	112	102	partA_extra/none_no-33_kb16_s2/	A	02c3105fffffffffffff318200f4
+all POLL	0	0	112	100	partA_extra/none_no-33_kb16_s2/	A	04c50003ffffffffffff5f8200f4
+all POLL	0	0	112	107	partA_extra/none_no-33_kb16_s2/	A	06cd0105ffffffffffff5e8200f4
+all POLL	0	0	112	101	partA_extra/none_no-33_kb16_s2/	A	08d30419ffffffffffff548200f4
+all POLL	64	0	34	31	partA_extra/none_no-33_kb16_s2/	B	20a220ffffffffffffffff8200ff
+all POLL	0	0	112	101	partA_extra/none_no-33_kb16_s3/	A	02c2105fffffffffffff318200f4
+all POLL	0	0	112	99	partA_extra/none_no-33_kb16_s3/	A	04c50003ffffffffffff5f8200f4
+all POLL	0	0	112	107	partA_extra/none_no-33_kb16_s3/	A	06cd0105ffffffffffff5e8200f4
+all POLL	0	0	112	101	partA_extra/none_no-33_kb16_s3/	A	08d30419ffffffffffff548200f4
+all POLL	64	0	34	31	partA_extra/none_no-33_kb16_s3/	B	20a320ffffffffffffffff8200ff
+all POLL	0	0	112	102	partA_extra/none_no-33_kb16_s4/	A	02c3105fffffffffffff318200f4
+all POLL	0	0	112	100	partA_extra/none_no-33_kb16_s4/	A	04c50003ffffffffffff5f8200f4
+all POLL	0	0	112	107	partA_extra/none_no-33_kb16_s4/	A	06cd0105ffffffffffff5e8200f4
+all POLL	0	0	112	101	partA_extra/none_no-33_kb16_s4/	A	08d30419ffffffffffff548200f4
+all POLL	64	0	34	31	partA_extra/none_no-33_kb16_s4/	B	20a220ffffffffffffffff8200ff
+all POLL	0	0	112	97	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	02821097ffffffffffff056300f4
+all POLL	0	0	112	103	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	04a30073ffffffffffff176300f4
+all POLL	0	0	112	104	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	06a50017ffffffffffff456300f4
+all POLL	0	0	112	97	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	08aa011bffffffffffff538000f4
+all POLL	0	0	112	96	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	2aa004ffffffffffffffff8000ff
+all POLL	0	0	98	95	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	206220ffffffffffffffff8000ff
+all POLL	0	0	112	101	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	0c6220ffffffffffffffff630034
+all POLL	0	0	112	98	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	0e821097ffffffffffff05630034
+all POLL	0	0	112	104	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	10a20073ffffffffffff17630034
+all POLL	0	0	112	104	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	12a40017ffffffffffff45630034
+all POLL	0	0	112	99	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	14884173ffffffffffff22630034
+all POLL	0	0	112	94	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	d60122ffffffffffffffff630034
+all POLL	0	0	112	101	partA_extra/reply_none_no-33_kb8_s5/	A	02c2105fffffffffffff318300f4
+all POLL	0	0	112	100	partA_extra/reply_none_no-33_kb8_s5/	A	04c40003ffffffffffff5f8300f4
+all POLL	0	0	112	105	partA_extra/reply_none_no-33_kb8_s5/	A	06cd0105ffffffffffff5e8200f4
+all POLL	0	0	112	95	partA_extra/reply_none_no-33_kb8_s5/	A	28c104ffffffffffffffff8200ff
+all POLL	0	0	98	95	partA_extra/reply_none_no-33_kb8_s5/	B	20a220ffffffffffffffff8200ff
+all POLL	0	0	112	105	partA_extra/reply_none_no-33_kb8_s5/	B	0aa320ffffffffffffffff820034
+all POLL	0	0	112	100	partA_extra/reply_none_no-33_kb8_s5/	B	0cc2105fffffffffffff31820034
+all POLL	0	0	112	97	partA_extra/reply_none_no-33_kb8_s5/	B	0ec50003ffffffffffff5f810034
+all POLL	0	0	112	98	partA_extra/reply_none_no-33_kb8_s5/	B	d00102ffffffffffffffff810034
+POLL	0	0	112	100	partA_awgn	A	04c40003ffffffffffff5f8200f4
+POLL	0	0	112	104	partA_ccir	A	04a30073ffffffffffff176300f4
+POLL	0	0	112	98	partA_ccir	A	06a40017ffffffffffff458000f4
+POLL	0	0	112	96	partA_ccir	A	08833113ffffffffffff536300f4
+POLL	0	0	112	103	partA_extra/ccir-poor_no-26_kb16_s2/	A	04850073ffffffffffff176100f4
+POLL	0	0	112	104	partA_extra/ccir-poor_no-26_kb16_s2/	A	068d0025ffffffffffff3e6100f4
+POLL	0	0	112	96	partA_extra/ccir-poor_no-26_kb16_s2/	A	08a3014b7fffffffffff286200f4
+POLL	0	0	112	106	partA_extra/ccir-poor_no-26_kb16_s2/	A	0e8bb14b7fffffffffff286200f4
+POLL	0	0	112	99	partA_extra/ccir-poor_no-26_kb16_s2/	A	108d628bffffffffffff016200f4
+POLL	0	0	112	95	partA_extra/ccir-poor_no-26_kb16_s2/	A	1a8c07ffffffffffffffff6200f4
+POLL	0	0	112	104	partA_extra/ccir-poor_no-26_kb16_s3/	A	04a30073ffffffffffff176200f4
+POLL	0	0	112	103	partA_extra/ccir-poor_no-26_kb16_s3/	A	0a6fb073ffffffffffff176200f4
+POLL	0	0	112	97	partA_extra/ccir-poor_no-26_kb16_s3/	A	146e0287ffffffffffff0d6200f4
+POLL	0	0	112	100	partA_extra/ccir-poor_no-26_kb16_s3/	A	1e6f0473ffffffffffff176200f4
+POLL	0	0	112	103	partA_extra/ccir-poor_no-26_kb16_s3/	A	086f0665ffffffffffff1e6100f4
+POLL	0	0	112	102	partA_extra/ccir-poor_no-26_kb16_s3/	A	0a820625ffffffffffff3e6200f4
+POLL	0	0	112	100	partA_extra/ccir-poor_no-26_kb16_s3/	A	0c8507ffffffffffffffff6200f4
+POLL	0	0	112	100	partA_extra/ccir-poor_no-26_kb16_s3/	A	0ea2076dffffffffffff2a6200f4
+POLL	0	0	112	103	partA_extra/ccir-poor_no-26_kb16_s3/	A	12884743ffffffffffff2a6200f4
+POLL	0	0	112	100	partA_extra/ccir-poor_no-26_kb16_s3/	A	14824811ffffffffffff006200f4
+POLL	0	0	112	104	partA_extra/ccir-poor_no-30_kb16_s2/	A	04a30073ffffffffffff176300f4
+POLL	0	0	112	103	partA_extra/ccir-poor_no-30_kb16_s2/	A	06a40017ffffffffffff456300f4
+POLL	0	0	112	102	partA_extra/ccir-poor_no-30_kb16_s2/	A	08ab011bffffffffffff536300f4
+POLL	0	0	112	77	partA_extra/ccir-poor_no-30_kb16_s2/	A	0caa011a6c000007bfff538000f4
+POLL	0	0	112	103	partA_extra/ccir-poor_no-30_kb16_s4/	A	04a20073ffffffffffff178000f4
+POLL	0	0	112	104	partA_extra/ccir-poor_no-30_kb16_s4/	A	06a40017ffffffffffff458000f4
+POLL	0	0	112	103	partA_extra/ccir-poor_no-30_kb16_s4/	A	08aa011bffffffffffff538000f4
+POLL	0	0	112	102	partA_extra/ccir-poor_no-30_kb16_s4/	A	0caa063dffffffffffff428000f4
+POLL	0	0	112	103	partA_extra/none_no-27_kb16_s2/	A	04a20073ffffffffffff176300f4
+POLL	0	0	112	104	partA_extra/none_no-27_kb16_s2/	A	06a40017ffffffffffff456300f4
+POLL	0	0	112	103	partA_extra/none_no-27_kb16_s2/	A	08aa011bffffffffffff536300f4
+POLL	0	0	112	102	partA_extra/none_no-27_kb16_s2/	A	0caa063dffffffffffff426300f4
+POLL	0	0	112	104	partA_extra/none_no-27_kb16_s3/	A	04a20073ffffffffffff176300f4
+POLL	0	0	112	104	partA_extra/none_no-27_kb16_s3/	A	06a40017ffffffffffff456300f4
+POLL	0	0	112	103	partA_extra/none_no-27_kb16_s3/	A	08aa011bffffffffffff536300f4
+POLL	0	0	112	102	partA_extra/none_no-27_kb16_s3/	A	0caa063dffffffffffff426300f4
+POLL	0	0	112	100	partA_extra/none_no-33_kb16_s2/	A	04c50003ffffffffffff5f8200f4
+POLL	0	0	112	107	partA_extra/none_no-33_kb16_s2/	A	06cd0105ffffffffffff5e8200f4
+POLL	0	0	112	101	partA_extra/none_no-33_kb16_s2/	A	08d30419ffffffffffff548200f4
+POLL	0	0	112	99	partA_extra/none_no-33_kb16_s3/	A	04c50003ffffffffffff5f8200f4
+POLL	0	0	112	107	partA_extra/none_no-33_kb16_s3/	A	06cd0105ffffffffffff5e8200f4
+POLL	0	0	112	101	partA_extra/none_no-33_kb16_s3/	A	08d30419ffffffffffff548200f4
+POLL	0	0	112	100	partA_extra/none_no-33_kb16_s4/	A	04c50003ffffffffffff5f8200f4
+POLL	0	0	112	107	partA_extra/none_no-33_kb16_s4/	A	06cd0105ffffffffffff5e8200f4
+POLL	0	0	112	101	partA_extra/none_no-33_kb16_s4/	A	08d30419ffffffffffff548200f4
+POLL	0	0	112	103	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	04a30073ffffffffffff176300f4
+POLL	0	0	112	104	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	06a50017ffffffffffff456300f4
+POLL	0	0	112	97	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	08aa011bffffffffffff538000f4
+POLL	0	0	112	96	partA_extra/reply_ccir-poor_no-30_kb8_s5/	A	2aa004ffffffffffffffff8000ff
+POLL	0	0	112	101	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	0c6220ffffffffffffffff630034
+POLL	0	0	112	98	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	0e821097ffffffffffff05630034
+POLL	0	0	112	104	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	10a20073ffffffffffff17630034
+POLL	0	0	112	104	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	12a40017ffffffffffff45630034
+POLL	0	0	112	99	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	14884173ffffffffffff22630034
+POLL	0	0	112	94	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	d60122ffffffffffffffff630034
+POLL	0	0	112	100	partA_extra/reply_none_no-33_kb8_s5/	A	04c40003ffffffffffff5f8300f4
+POLL	0	0	112	105	partA_extra/reply_none_no-33_kb8_s5/	A	06cd0105ffffffffffff5e8200f4
+POLL	0	0	112	95	partA_extra/reply_none_no-33_kb8_s5/	A	28c104ffffffffffffffff8200ff
+POLL	0	0	112	105	partA_extra/reply_none_no-33_kb8_s5/	B	0aa320ffffffffffffffff820034
+POLL	0	0	112	100	partA_extra/reply_none_no-33_kb8_s5/	B	0cc2105fffffffffffff31820034
+POLL	0	0	112	97	partA_extra/reply_none_no-33_kb8_s5/	B	0ec50003ffffffffffff5f810034
+POLL	0	0	112	98	partA_extra/reply_none_no-33_kb8_s5/	B	d00102ffffffffffffffff810034
+DISCONNECT	56	0	48	48	partA_awgn	A	0004003400008d00000000000000
+DISCONNECT	56	0	48	48	partA_ccir	A	0004003400008700000000000000
+DISCONNECT	56	0	48	48	partA_extra/ccir-poor_no-26_kb16_s2/	A	0004005c00008400000000000000
+DISCONNECT	56	0	48	48	partA_extra/ccir-poor_no-26_kb16_s3/	A	0004005c00008400000000000000
+DISCONNECT	56	0	48	48	partA_extra/ccir-poor_no-30_kb16_s2/	A	0004003400008800000000000000
+DISCONNECT	56	0	48	48	partA_extra/ccir-poor_no-30_kb16_s4/	A	0004003400008800000000000000
+DISCONNECT	56	0	48	48	partA_extra/none_no-27_kb16_s2/	A	0004003400008600000000000000
+DISCONNECT	56	0	48	48	partA_extra/none_no-27_kb16_s3/	A	0004003400008600000000000000
+DISCONNECT	56	0	48	48	partA_extra/none_no-33_kb16_s2/	A	0004003400008d00000000000000
+DISCONNECT	56	0	48	48	partA_extra/none_no-33_kb16_s3/	A	0004003400008d00000000000000
+DISCONNECT	56	0	48	48	partA_extra/none_no-33_kb16_s4/	A	0004003400008c00000000000000
+DISCONNECT	56	0	48	48	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	0004003400008700000000000000
+DISCONNECT	56	0	48	48	partA_extra/reply_none_no-33_kb8_s5/	B	0004003400008b00000000000000
+CALL	23	0	35	35	partA_awgn	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_ccir	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/ccir-poor_no-26_kb16_s2/	B	ce5c82f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/ccir-poor_no-26_kb16_s3/	B	ce5c82f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/ccir-poor_no-26_kb16_s3/	B	ce5c82f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/ccir-poor_no-30_kb16_s2/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/ccir-poor_no-30_kb16_s3/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/ccir-poor_no-30_kb16_s4/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/none_no-27_kb16_s2/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/none_no-27_kb16_s3/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/none_no-33_kb16_s2/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/none_no-33_kb16_s3/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/none_no-33_kb16_s4/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/reply_ccir-poor_no-30_kb8_s5/	B	ce3482f280cba2e6000000000000
+CALL	23	0	35	35	partA_extra/reply_none_no-33_kb8_s5/	B	ce3482f280cba2e6000000000000
+REQ	81	0	31	20	partA_extra/ccir-poor_no-26_kb16_s2/	B	6e8300000000000000000061062f
+REQ	81	0	31	19	partA_extra/ccir-poor_no-26_kb16_s3/	B	6a8200000000000000000062040f

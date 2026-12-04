@@ -1,0 +1,20 @@
+off 103 2026-12-02 21:01:45.881 [+19.536s] chanstats: mode=23 ok=0 path=0 snr=-8.8 foff=1.2 pcc=279/512 it=100
+off 103 2026-12-02 21:01:30.001 [+3.655s] chanstats: mode=23 ok=0 path=0 snr=-6.9 foff=-1.2 pcc=326/512 it=100
+off 103 2026-12-02 21:02:19.079 [+52.733s] rx known-bits recovered CALL (mode 100, 100 bytes, 695 bits pinned)
+off 105 2026-12-02 21:09:31.862 [+251.518s] chanstats: mode=23 ok=0 path=0 snr=-8.7 foff=0.9 pcc=305/512 it=100
+off 105 2026-12-02 21:05:36.204 [+15.861s] chanstats: mode=23 ok=0 path=0 snr=-10.0 foff=-1.0 pcc=320/512 it=100
+off 110 2026-12-02 21:16:46.225 [+4.057s] chanstats: mode=23 ok=0 path=0 snr=-9.2 foff=15.7 pcc=271/512 it=100
+off 113 2026-12-02 21:21:40.775 [+3.676s] chanstats: mode=23 ok=0 path=0 snr=-9.4 foff=-2.4 pcc=247/512 it=100
+off 120 2026-12-02 21:36:24.381 [+3.614s] chanstats: mode=23 ok=0 path=0 snr=-8.8 foff=-0.3 pcc=302/512 it=100
+on 103 2026-12-02 21:01:46.918 [+19.535s] chanstats: mode=23 ok=0 path=0 snr=-8.8 foff=1.2 pcc=279/512 it=100
+on 103 2026-12-02 21:01:31.036 [+3.654s] chanstats: mode=23 ok=0 path=0 snr=-6.9 foff=-1.2 pcc=326/512 it=100
+on 103 2026-12-02 21:02:20.191 [+52.810s] rx known-bits recovered CALL (mode 100, 100 bytes, 695 bits pinned)
+on 109 2026-12-02 21:14:41.299 [+26.407s] chanstats: mode=23 ok=0 path=0 snr=-7.3 foff=0.4 pcc=485/512 it=100
+on 109 2026-12-02 21:14:41.303 [+26.411s] rx known-bits recovered STATUS (mode 23, 16 bytes, 92 bits pinned)
+on 110 2026-12-02 21:16:12.045 [+4.058s] chanstats: mode=23 ok=0 path=0 snr=-9.2 foff=15.7 pcc=271/512 it=100
+on 112 2026-12-02 21:20:01.345 [+45.107s] rx known-bits recovered POLL (mode 100, 100 bytes, 736 bits pinned)
+on 113 2026-12-02 21:21:08.881 [+3.677s] chanstats: mode=23 ok=0 path=0 snr=-9.4 foff=-2.4 pcc=247/512 it=100
+on 118 2026-12-02 21:29:57.939 [+3.627s] chanstats: mode=23 ok=0 path=0 snr=-5.7 foff=0.2 pcc=475/512 it=100
+on 118 2026-12-02 21:29:57.943 [+3.631s] rx known-bits recovered CALL (mode 23, 16 bytes, 23 bits pinned)
+on 120 2026-12-02 21:33:07.354 [+3.619s] chanstats: mode=23 ok=0 path=0 snr=-8.8 foff=-0.3 pcc=302/512 it=100
+on 120 2026-12-02 21:33:07.360 [+3.625s] rx known-bits recovered CALL (mode 23, 16 bytes, 23 bits pinned)

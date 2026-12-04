@@ -64,6 +64,9 @@
 #define CFG_KEY_PTT_LINE            "ptt:line"
 #define CFG_KEY_PTT_INVERT          "ptt:invert"
 #define CFG_KEY_PTT_CM108_GPIO      "ptt:cm108_gpio"
+#define CFG_KEY_PTT_GPIO_CHIP       "ptt:gpio_chip"
+#define CFG_KEY_PTT_GPIO_LINE       "ptt:gpio_line"
+#define CFG_KEY_PTT_GPIO_INVERT     "ptt:gpio_invert"
 #define CFG_KEY_PTT_HAMLIB_MODEL    "ptt:hamlib_model"
 #define CFG_KEY_PTT_HAMLIB_SPEED    "ptt:hamlib_serial_speed"
 #define CFG_KEY_PTT_HAMLIB_CONF     "ptt:hamlib_conf"
@@ -71,7 +74,23 @@
 #define CFG_KEY_DISCONNECT_DRAIN_TIMEOUT_S "arq:disconnect_drain_timeout_s"
 #define CFG_KEY_TX_GAIN_DB          "audio:tx_gain_db"
 #define CFG_KEY_TX_DELAY_MS         "audio:tx_delay_ms"
+#define CFG_KEY_RX_CHANEST          "audio:rx_chanest"
+#define CFG_KEY_RX_CP_RECYCLE       "audio:rx_cp_recycle"
+#define CFG_KEY_RX_PROFILE_TRACK    "audio:rx_profile_track"
+#define CFG_KEY_RX_NOISE_WEIGHT     "audio:rx_noise_weight"
+#define CFG_KEY_RX_BLANKER          "audio:rx_blanker"
+#define CFG_KEY_RX_BANDSTOP         "audio:rx_bandstop"
+#define CFG_KEY_RX_IMPROVEMENTS     "audio:rx_improvements"
+#define CFG_KEY_CHANSTATS           "main:chanstats"
+#define CFG_KEY_RX_LDPC_FAST        "audio:rx_ldpc_fast"
+#define CFG_KEY_RX_DECISION_DIRECTED "audio:rx_decision_directed"
+#define CFG_KEY_RX_KNOWN_BITS       "audio:rx_known_bits"
+#define CFG_KEY_RX_OSD              "audio:rx_osd"
+#define CFG_KEY_RX_OSD_GATE         "audio:rx_osd_gate"
+#define CFG_KEY_RX_MFSK_ITERATIVE   "audio:rx_mfsk_iterative"
+#define CFG_KEY_RX_MFSK_KB_LOOP     "audio:rx_mfsk_kb_loop"
 #define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
+#define CFG_KEY_RX_NOTCH            "audio:rx_notch"
 #define CFG_KEY_RX_EARLY_STOP       "audio:rx_early_stop"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
 #define CFG_KEY_TNC_BUFFER_REPORT_MS "tnc:buffer_report_ms"
@@ -166,6 +185,64 @@ typedef struct {
     int      max_keydown_s;             /* ARQ: longest carousel round asked
                                          * for or sent, in s.  0 (default):
                                          * the protocol's 30 s; else 5..30.  */
+    int      rx_chanest;            /* Second decode attempt from a channel
+                                    * estimate over more pilots (issue #9):
+                                    * 0 off (default), 1 t4, 2 t4f3, 3 t4f5,
+                                    * -1 auto (by mode).  The ini value is
+                                    * the name: off, t4, t4f3, t4f5, auto. */
+    int      rx_cp_recycle;         /* One more decode attempt from rows whose
+                                    * cyclic-prefix samples are averaged with
+                                    * their twins (issue #19): the guard in
+                                    * samples, 0 off (default), else 1..48. */
+    bool     rx_profile_track;      /* One more decode attempt from the burst
+                                    * demodulated again with the FFT window
+                                    * placed from the pilots' delay profile
+                                    * (issue #26).  false (default) off. */
+    bool     rx_noise_weight;       /* One more decode attempt with the soft
+                                    * bits of carriers the pilots show to be
+                                    * interfered scaled down (issue #7).
+                                    * false (default) off. */
+    float    rx_blanker;            /* Impulse blanker threshold on the captured
+                                    * audio (issue #8): 0 off (default), else
+                                    * 1..100; 8 is the recommended value. */
+    bool     rx_bandstop;           /* Band-stop for a narrow keyed foreign
+                                    * signal inside a wide mode's passband
+                                    * (issue #30, phase 1).  false (default)
+                                    * off. */
+    bool     rx_improvements;       /* Every receiver-only improvement on at
+                                    * its recommended setting, for a trial.
+                                    * false (default) off. */
+    bool     chanstats;             /* One telemetry line in the timing log per
+                                    * OFDM packet received (issue #10).
+                                    * false (default) off. */
+    bool     rx_decision_directed;  /* Last decode attempt from a channel
+                                    * estimate that also uses the decoder's
+                                    * belief about the data (issue #20).
+                                    * false (default) off. */
+    bool     rx_known_bits;         /* Decode a control frame that failed again
+                                    * with the bits the ARQ knows of it pinned
+                                    * (issue #38, first stage), on DATAC16 and
+                                    * on the MFSK floor.  false (default) off. */
+    bool     rx_osd;                /* A control frame (DATAC16) that failed
+                                    * decoded again by a capped sum-product
+                                    * and OSD order 2 behind the CRC, under
+                                    * the known-bits hypotheses when that is
+                                    * on and with nothing known (issue #38).
+                                    * false (default) off. */
+    bool     rx_osd_gate;           /* With rx_osd: no OSD on a packet whose
+                                    * capped sum-product left more than about
+                                    * half the parity checks unsatisfied.
+                                    * false (default) off. */
+    bool     rx_ldpc_fast;          /* Decode LDPC with the flat-array decoder:
+                                    * the same results bit for bit, less CPU
+                                    * (issue #39).  false (default) stock. */
+    bool     rx_mfsk_iterative;     /* A demodulator-decoder loop on an MFSK
+                                    * read whose decode failed (issue #38).
+                                    * false (default) off. */
+    bool     rx_mfsk_kb_loop;       /* With rx_mfsk_iterative and
+                                    * rx_known_bits: the known-bits
+                                    * hypotheses through that loop too, pinned
+                                    * in its demapper.  false (default) off. */
     float    tx_gain_db;            /* Linear-equivalent gain on the modulator
                                     * TX samples, in dB. 0.0 = no change.
                                     * Range -20.0 .. +20.0 (clamped). */
@@ -179,6 +256,10 @@ typedef struct {
     bool     pulse_keepalive;       /* PulseAudio: keep playback fed with
                                     * silence between transmissions (#591);
                                     * costs idle CPU, so off by default. */
+    bool     rx_notch;              /* Automatic notch for steady carriers in
+                                    * the captured audio, before every
+                                    * decoder.  false (default): the audio
+                                    * reaches the decoders as always. */
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (DATAC1 only).  false
                                     * (default) runs every decode to its
@@ -235,7 +316,8 @@ bool cfg_read(mercury_config *cfg, const char *ini_path);
 const char *cfg_removed_key_name(int k);
 
 /* Write |cfg| to an INI file at |ini_path|.
- * Returns true on success, false if the file cannot be written. */
+ * Returns true on success, false if the file cannot be opened or a write or
+ * the final flush fails (a full disk).  On false the file may be truncated. */
 bool cfg_write(const mercury_config *cfg, const char *ini_path);
 
 /* Populate |cfg| with compile/runtime defaults. Call before cfg_read(). */

@@ -3,7 +3,7 @@
 .\" Copyright (C) 2025 Rhizomatica
 .\" Author: Rafael Diniz <rafael@riseup.net>
 .\" SPDX-License-Identifier: GPL-3.0-or-later
-.TH MERCURY 1 "2026" "Mercury 1.9.26" "Mercury Manual"
+.TH MERCURY 1 "2026" "Mercury 1.9.27" "Mercury Manual"
 .SH NAME
 mercury \- HF radio modem with ARQ and broadcast data links
 .SH SYNOPSIS
@@ -220,8 +220,13 @@ Select the PTT method:
 .BR hamlib ,
 .BR serial ,
 .BR cm108 ,
+.BR hermes_shm ,
 or
-.BR hermes_shm .
+.B gpio
+(a Raspberry Pi GPIO line through libgpiod 2.x; Linux builds with libgpiod
+only, see
+.B ptt:gpio_chip
+below).
 .TP
 .BI \-R " model"
 Set Hamlib radio model (numeric ID) and select the Hamlib PTT method.
@@ -382,10 +387,13 @@ trace	false	Log raw decoded connect-frame bytes (TRACE)
 log_utc	false	Log timestamps in UTC (with a Z), not local time
 log_max_mb	20	Log file cap in MB; past it, moved to <file>.1 (0: none)
 freedv_verbosity	0	FreeDV modem verbosity (0\-3)
-ptt:method	none	none, hamlib, serial, cm108, or hermes_shm
+ptt:method	none	none, hamlib, serial, cm108, hermes_shm, or gpio
 ptt:line	rts	rts, dtr, or both (serial method)
 ptt:invert	none	none, rts, dtr, or both (serial method)
 ptt:cm108_gpio	3	CM108 GPIO pin 1..4
+ptt:gpio_chip	/dev/gpiochip0	GPIO chip (gpio method; Pi 5 on a kernel before 6.6.45: /dev/gpiochip4)
+ptt:gpio_line	17	GPIO line, BCM number (gpio method; 17 is header pin 11)
+ptt:gpio_invert	false	Drive the line active-low (gpio method)
 ptt:device	(empty)	Serial device or Hamlib endpoint
 ptt:hamlib_model	\-1	Hamlib model ID
 ptt:hamlib_serial_speed	0	Serial baud rate (0=Hamlib default)
@@ -399,6 +407,7 @@ arq:max_keydown_s	0	Longest transmission, s (0: the protocol's 30 s; else 5\-30)
 audio:tx_gain_db	0.0	Modulator gain, dB; at 0 every mode peaks at about \-2 dBFS (\-4 keeps the pre\-1.9.25 level)
 audio:tx_delay_ms	10	Delay from PTT on to audio
 audio:pulse_keepalive	false	PulseAudio: feed playback with silence between transmissions, for cards whose output does not restart after a long idle spell (costs idle CPU)
+audio:rx_notch	false	Find steady carriers in the received audio and cancel each (a canceller that follows the carrier, 6 Hz wide), before every decoder; the busy detector and the waterfall keep the raw audio; MERCURY_NOTCH=1 in the environment overrides it, and any other value, "true" included, turns it off
 audio:rx_early_stop	false	Abandon LDPC decodes that are going nowhere, DATAC1 only (not DATAC17, DATAC17W, QAM16C2 or QAM16C2W): less CPU on a failed frame; on the bench no DATAC1 frame lost of about 5800 at the edge of the mode
 channel:busy_detect	false	Channel-busy (BUSY ON/OFF) detector
 channel:busy_reseed_on_hop	false	Busy detector takes a new noise floor at each scan hop (LISTEN OFF)

@@ -1,0 +1,54 @@
+{
+ "CALL": {
+  "n": 15,
+  "always_right_bits": 58,
+  "mask_hex": "ff81ffff000000000000ffffffff",
+  "mask_q95": "ff81ffff000000000000ffffffff",
+  "mask_q90": "ff81ffff000000000000ffffffff"
+ },
+ "ACCEPT": {
+  "n": 12,
+  "always_right_bits": 85,
+  "mask_hex": "ffffffffffff0000f800ffffffff",
+  "mask_q95": "ffffffffffff0000f800ffffffff",
+  "mask_q90": "ffffffffffff0000f800ffffffff"
+ },
+ "POLL-first": {
+  "n": 26,
+  "always_right_bits": 82,
+  "mask_hex": "ff1ecf17ffffffffffff011cff00",
+  "mask_q95": "ff1ecf17ffffffffffff011cff00",
+  "mask_q90": "ff1ecf17ffffffffffff011cff00"
+ },
+ "POLL": {
+  "n": 62,
+  "always_right_bits": 37,
+  "mask_hex": "010000006c000007bfff001cff34",
+  "mask_q95": "d1100801ffffffffffff001cfff4",
+  "mask_q90": "ffd0c801ffffffffffff00fcffff"
+ },
+ "all POLL": {
+  "n": 88,
+  "always_right_bits": 0,
+  "mask_hex": "0000000000000000000000000000"
+ },
+ "STATUS": {
+  "n": 13,
+  "always_right_bits": 102,
+  "mask_hex": "dffeffffffffffffffffff1cfff4",
+  "mask_q95": "dffeffffffffffffffffff1cfff4",
+  "mask_q90": "dffeffffffffffffffffff1cfff4"
+ },
+ "REQ": {
+  "n": 2,
+  "always_right_bits": 98,
+  "mask_hex": "f11efffffffffffffffffffef90f"
+ },
+ "DISCONNECT": {
+  "n": 13,
+  "always_right_bits": 104,
+  "mask_hex": "ffffffffffff00ffffffffffffff",
+  "mask_q95": "ffffffffffff00ffffffffffffff",
+  "mask_q90": "ffffffffffff00ffffffffffffff"
+ }
+}

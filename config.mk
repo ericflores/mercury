@@ -323,6 +323,24 @@ ifeq ($(DEBUG_IO),1)
   COMMON_CFLAGS += -DDEBUG_IO
 endif
 
+# Optional: on 32-bit x86, do float arithmetic in SSE registers instead of the
+# x87 unit (default: off, the build is as before).
+# Enable with: make I386_SSE_MATH=1
+# With x87 (FLT_EVAL_METHOD 2) intermediates keep 80 bits until the compiler
+# spills them, so the LDPC decoder's results depend on register allocation
+# and no two implementations agree to the last bit (tests/modem/fp_exact.h).
+# With this option every float operation rounds to float, as on x86-64 and
+# ARM: measured with gcc -m32, test_ldpc_flat then passes its bit-exact form
+# with all nine x86 kernels (0 failures), where the x87 build needs a
+# tolerance of two iterations.  The binary then needs a CPU with SSE2
+# (Pentium 4, Athlon 64 or later).  It has no effect on any other target.
+I386_SSE_MATH ?= 0
+ifeq ($(I386_SSE_MATH),1)
+  ifneq ($(shell echo | $(CC) $(CFLAGS) -dM -E - 2>/dev/null | grep -c '__i386__'),0)
+    COMMON_CFLAGS += -msse2 -mfpmath=sse
+  endif
+endif
+
 # Optional: build with sanitizers (default: off). Mutually exclusive.
 # Enable with:  make SANITIZE_TSAN=1 ...        (ThreadSanitizer)
 #          or:  make SANITIZE_ASAN_UBSAN=1 ...  (Address + UndefinedBehavior)

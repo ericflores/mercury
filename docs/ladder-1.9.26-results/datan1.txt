@@ -1,0 +1,51 @@
+$ ./rx_bench DATAN1 20 -4 16 2 awgn stock,t4f3+cp4,t4f3+cp4+pt
+DATAN1 245 B, burst 4.16 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock     t4f3+cp4  t4f3+cp4+pt   (acquired/delivered per 20)
+   -4.0    -4.00      18/0         18/0         18/0       any   0
+   -2.0    -2.00      20/13        20/17        20/17      any  17
+   +0.0    +0.00      20/20        20/20        20/20      any  20
+   +2.0    +2.00      20/20        20/20        20/20      any  20
+   +4.0    +4.00      20/20        20/20        20/20      any  20
+   +6.0    +6.00      20/20        20/20        20/20      any  20
+   +8.0    +8.00      20/20        20/20        20/20      any  20
+  +10.0   +10.00      20/20        20/20        20/20      any  20
+  +12.0   +12.00      20/20        20/20        20/20      any  20
+  +14.0   +14.00      20/20        20/20        20/20      any  20
+  +16.0   +16.00      20/20        20/20        20/20      any  20
+
+$ ./rx_bench DATAN1 60 -3.5 -0.5 0.5 awgn stock,t4f3+cp4
+DATAN1 245 B, burst 4.16 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock     t4f3+cp4   (acquired/delivered per 60)
+   -3.5    -3.50      60/0         60/26      any  26
+   -3.0    -3.00      60/0         60/51      any  51
+   -2.5    -2.50      60/15        60/51      any  51
+   -2.0    -2.00      60/41        60/55      any  55
+   -1.5    -1.50      60/59        60/59      any  59
+   -1.0    -1.00      60/60        60/60      any  60
+   -0.5    -0.50      60/60        60/60      any  60
+
+$ ./rx_bench DATAN1 40 -50 -26 3 ccir-poor stock,t4f3+cp4,t4f3+cp4+pt
+DATAN1 245 B, burst 4.16 s, chan CCIR 520 Poor: 2 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock     t4f3+cp4  t4f3+cp4+pt   (acquired/delivered per 40)
+  -50.0   +20.38      40/40        40/40        40/40      any  40
+  -47.0   +17.36      40/40        40/40        40/40      any  40
+  -44.0   +14.37      40/40        40/40        40/40      any  40
+  -41.0   +11.37      40/40        40/40        40/40      any  40
+  -38.0    +8.39      40/38        40/38        40/38      any  38
+  -35.0    +5.39      40/35        40/35        40/35      any  35
+  -32.0    +2.40      40/19        40/22        40/22      any  22
+  -29.0    -0.66      35/1         35/3         35/3       any   3
+  -26.0    -3.62      21/0         21/0         21/0       any   0
+
+$ ./rx_bench DATAN1 40 -50 -26 3 itur-mdv stock,t4f3+cp4,t4f3+cp4+pt
+DATAN1 245 B, burst 4.16 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock     t4f3+cp4  t4f3+cp4+pt   (acquired/delivered per 40)
+  -50.0   +20.37      40/0         40/0         40/11      any  11
+  -47.0   +17.35      40/0         40/0         40/13      any  13
+  -44.0   +14.37      40/0         40/0         40/10      any  10
+  -41.0   +11.35      40/1         40/1         40/13      any  13
+  -38.0    +8.39      40/0         40/0         40/4       any   4
+  -35.0    +5.38      40/0         40/0         40/2       any   2
+  -32.0    +2.39      40/0         40/0         40/0       any   0
+  -29.0    -0.67      35/0         35/0         35/0       any   0
+  -26.0    -3.63      18/0         18/0         18/0       any   0

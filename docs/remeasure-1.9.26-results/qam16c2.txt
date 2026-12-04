@@ -1,0 +1,35 @@
+$ ./rx_bench QAM16C2 60 6 12 0.5 awgn stock,t4f3+cp4,t4f3+cp4+pt,t4f3+cp4+pt+nw+es
+QAM16C2 1185 B, burst 2.88 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+SNR3k    meas            stock     t4f3+cp4  t4f3+cp4+pt t4f3+cp4+pt+nw+es   (acquired/delivered per 60)
+   +6.0    +6.00      60/0         60/0         60/0         60/0       any   0
+   +6.5    +6.50      60/0         60/0         60/0         60/0       any   0
+   +7.0    +7.00      60/0         60/0         60/0         60/0       any   0
+   +7.5    +7.50      60/0         60/1         60/1         60/1       any   1
+   +8.0    +8.00      60/0         60/52        60/52        60/52      any  52
+   +8.5    +8.50      60/0         60/60        60/60        60/60      any  60
+   +9.0    +9.00      60/0         60/60        60/60        60/60      any  60
+   +9.5    +9.50      60/15        60/60        60/60        60/60      any  60
+  +10.0   +10.00      60/60        60/60        60/60        60/60      any  60
+  +10.5   +10.50      60/60        60/60        60/60        60/60      any  60
+  +11.0   +11.00      60/60        60/60        60/60        60/60      any  60
+  +11.5   +11.50      60/60        60/60        60/60        60/60      any  60
+  +12.0   +12.00      60/60        60/60        60/60        60/60      any  60
+
+$ ./rx_bench QAM16C2 60 -50 -42 2 ccir-poor stock,t4f3+cp4,t4f3+cp4+pt,t4f3+cp4+pt+nw+es
+QAM16C2 1185 B, burst 2.88 s, chan CCIR 520 Poor: 2 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock     t4f3+cp4  t4f3+cp4+pt t4f3+cp4+pt+nw+es   (acquired/delivered per 60)
+  -50.0   +20.51      60/55        60/57        60/59        60/59      any  59
+  -48.0   +18.51      60/52        60/53        60/56        60/56      any  56
+  -46.0   +16.51      60/45        60/46        60/47        60/47      any  47
+  -44.0   +14.50      60/34        60/35        60/37        60/37      any  37
+  -42.0   +12.50      60/14        60/22        60/22        60/22      any  22
+
+$ ./rx_bench QAM16C2 40 -52 -44 2 itur-mdv stock,t4f3+cp4,t4f3+cp4+pt,t4f3+cp4+pt+nw+es
+QAM16C2 1185 B, burst 2.88 s, chan ITU-R F.1487 mid latitude, disturbed NVIS: 7 ms, 1 Hz, tone 0 Hz -99 dB, impulses 0.0/s +0 dB
+No       meas            stock     t4f3+cp4  t4f3+cp4+pt t4f3+cp4+pt+nw+es   (acquired/delivered per 40)
+  -52.0   +22.59      40/0         40/0         40/0         40/0       any   0
+  -50.0   +20.60      40/0         40/0         40/0         40/0       any   0
+  -48.0   +18.60      40/0         40/0         40/0         40/0       any   0
+  -46.0   +16.59      40/0         40/0         40/0         40/0       any   0
+  -44.0   +14.58      40/0         40/0         40/0         40/0       any   0
+

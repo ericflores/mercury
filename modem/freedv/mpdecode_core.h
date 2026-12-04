@@ -15,6 +15,8 @@
 
 #include "comp.h"
 
+struct ldpc_flat;
+
 struct LDPC {
   char name[32];
   int max_iter;
@@ -48,14 +50,29 @@ struct LDPC {
    * once by ldpc_codes_setup() so the decode path compares no names.  A
    * struct filled any other way leaves it 0: the rule never runs there. */
   int early_stop_code;
+
+  /* Mercury (docs/improvements/39-ldpc-speed.md): decode with the flat-array
+   * decoder of ldpc_flat.c, which gives the same results bit for bit.
+   * 0 = the stock decoder (the default; the code table leaves it zero).
+   * flat is built on the first decode with fast on and owned by this
+   * instance (freed by ldpc_flat_release()); flat_failed remembers that the
+   * graph was refused, so the stock decoder is kept without retrying. */
+  int fast;
+  struct ldpc_flat *flat;
+  int flat_failed;
 };
 
 int ldpc_early_stop_applies(const char *code_name);
+
+/* Free the flat decoder an instance built (no-op when it has none). */
+void ldpc_flat_release(struct LDPC *ldpc);
 
 void encode(struct LDPC *ldpc, unsigned char ibits[], unsigned char pbits[]);
 
 int run_ldpc_decoder(struct LDPC *ldpc, uint8_t out_char[], float input[],
                      int *parityCheckCount);
+int run_ldpc_decoder_post(struct LDPC *ldpc, uint8_t out_char[], float input[],
+                          int *parityCheckCount, float *posterior);
 
 void sd_to_llr(float llr[], float sd[], int n);
 void Demod2D(float symbol_likelihood[], COMP r[], COMP S_matrix[], int M,
@@ -64,6 +81,7 @@ void Somap(float bit_likelihood[], float symbol_likelihood[], int M, int bps,
            int number_symbols);
 void symbols_to_llrs(float llr[], COMP rx_qpsk_symbols[], float rx_amps[],
                      float EsNo, float mean_amp, int bps, int nsyms);
+void llrs_to_soft_symbols(COMP sym[], const float llr[], int bps, int nsyms);
 void fsk_rx_filt_to_llrs(float llr[], float rx_filt[], float v_est,
                          float SNRest, int M, int nsyms);
 

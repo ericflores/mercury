@@ -1,0 +1,31 @@
+attempts 16396 failed packets 2007
+
+bp_unsat quantiles (0,5,25,50,75,95,100%) by class, BP-failed attempts only, and OSD outcome
+nothing   n=  1457 bp-ok=    0 osd-ok=  550 q=[8, 47, 134, 171, 193, 222, 269] | osd-fail n=907 q=[85, 173, 202, 223, 240, 265, 312] wrong-acc=0
+true      n=  1457 bp-ok=  494 osd-ok=  777 q=[8, 24, 52, 103, 158, 211, 268] | osd-fail n=186 q=[112, 163, 192, 216, 231, 255, 265] wrong-acc=0
+wrongctl  n=  8025 bp-ok=    0 osd-ok=    0 q=[] | osd-fail n=8025 q=[18, 115, 201, 231, 254, 283, 352] wrong-acc=0
+garbage   n=  4491 bp-ok=    0 osd-ok=   60 q=[97, 145, 179, 202, 223, 264, 284] | osd-fail n=4431 q=[106, 198, 232, 252, 270, 295, 345] wrong-acc=0
+wrong     n=   966 bp-ok=    0 osd-ok=    0 q=[] | osd-fail n=966 q=[80, 150, 194, 221, 245, 272, 322] wrong-acc=0
+
+nconf/npin by true/wrong hypotheses (real set) and controls
+true n 1457 nconf q [1, 5, 13, 19, 23, 30, 37] frac q [0.043, 0.174, 0.234, 0.272, 0.321, 0.391, 0.522]
+wrong n 966 nconf q [10, 15, 20, 24, 32, 37, 45] frac q [0.179, 0.25, 0.304, 0.37, 0.482, 0.661, 0.75]
+wrongctl n 8025 nconf q [0, 9, 19, 31, 39, 53, 76] frac q [0.0, 0.25, 0.348, 0.446, 0.565, 0.719, 0.875]
+
+skip OSD when bp_unsat > T: recoveries lost (right OSD hits) / OSD calls saved / ms saved, over all attempts
+T=  40 lost-attempts=1241 lost-packets= 716 skipped= 15715/15902 ms-saved~33405/33753
+T=  60 lost-attempts=1123 lost-packets= 609 skipped= 15517/15902 ms-saved~33106/33753
+T=  80 lost-attempts=1034 lost-packets= 533 skipped= 15332/15902 ms-saved~32814/33753
+T= 100 lost-attempts= 933 lost-packets= 453 skipped= 15126/15902 ms-saved~32473/33753
+T= 120 lost-attempts= 839 lost-packets= 391 skipped= 14898/15902 ms-saved~32082/33753
+T= 140 lost-attempts= 718 lost-packets= 315 skipped= 14589/15902 ms-saved~31514/33753
+T= 160 lost-attempts= 566 lost-packets= 235 skipped= 14052/15902 ms-saved~30503/33753
+T= 180 lost-attempts= 365 lost-packets= 147 skipped= 13214/15902 ms-saved~28835/33753
+T= 200 lost-attempts= 183 lost-packets=  89 skipped= 11875/15902 ms-saved~26014/33753
+T= 250 lost-attempts=  16 lost-packets=  13 skipped=  4961/15902 ms-saved~10744/33753
+
+packet-level, real hypotheses + nothing-known (as the chain runs):
+packets 2007 garbage 550 recovered 1331 only by nothing-known 0
+rank of the OSD-recovered hypothesis by bp_unsat among BP-failed hyps (0=lowest): {0: 518, 1: 28}
+
+ms per attempt by stage: bp-hit [0.0636, 0.1245, 0.129, 0.1325, 0.1381, 0.1539, 0.2585] osd (bp failed) [1.1525, 1.4802, 1.6785, 1.9933, 2.3836, 3.2893, 6.8039]

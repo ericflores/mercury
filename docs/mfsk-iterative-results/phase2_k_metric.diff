@@ -1,0 +1,312 @@
+diff --git a/modem/mfsk/mfsk_logmap.c b/modem/mfsk/mfsk_logmap.c
+index 5b8783a4..7221fbef 100644
+--- a/modem/mfsk/mfsk_logmap.c
++++ b/modem/mfsk/mfsk_logmap.c
+@@ -19,6 +19,8 @@ struct mfsk_logmap
+     unsigned char lab[MFSK_LOGMAP_MAXM]; /* a tone's bits: the Gray code of its index */
+     float *mu;                /* nsym * nstreams * M: tone metrics, de-hopped */
+     float *r;                 /* nsym: strongest bin / N0 - 1 */
++    int metric;               /* MFSK_LOGMAP_RAYLEIGH or MFSK_LOGMAP_RICIAN_K */
++    float kfactor;            /* the last read's K estimate (RICIAN_K) */
+ };
+ 
+ void mfsk_logmap_free(mfsk_logmap_t *w)
+@@ -35,6 +37,7 @@ mfsk_logmap_t *mfsk_logmap_new(const mfsk_t *m, int nsym)
+         return NULL;
+     mfsk_logmap_t *w = (mfsk_logmap_t *)calloc(1, sizeof(*w));
+     if (!w) return NULL;
++    w->metric = MFSK_LOGMAP_RICIAN_K;
+     w->M = m->M;
+     w->nbits = m->nBits;
+     w->nstreams = m->nStreams;
+@@ -60,6 +63,63 @@ float *mfsk_logmap_metrics(mfsk_logmap_t *w)
+ 
+ /* ---- the read's tone metrics ---- */
+ 
++void mfsk_logmap_set_metric(mfsk_logmap_t *w, int metric)
++{
++    w->metric = metric;
++}
++
++float mfsk_logmap_kfactor(const mfsk_logmap_t *w)
++{
++    return w->kfactor;
++}
++
++/* log I0(x), Abramowitz and Stegun 9.8.1-2 (the bench's), in float */
++static float log_i0f(float x)
++{
++    if (x < 3.75f)
++    {
++        float t = x / 3.75f;
++        t *= t;
++        return logf(1.0f + t * (3.5156229f + t * (3.0899424f + t * (1.2067492f + t * (0.2659732f +
++                                t * (0.0360768f + t * 0.0045813f))))));
++    }
++    float t = 3.75f / x;
++    return x - 0.5f * logf(x) +
++           logf(0.39894228f + t * (0.01328592f + t * (0.00225319f + t * (-0.00157565f + t * (0.00916281f +
++                t * (-0.02057706f + t * (0.02635537f + t * (-0.01647633f + t * 0.00392377f))))))));
++}
++
++/* The read's Rician K-factor (LOS power over diffuse), by the method of
++ * moments on the strongest bin's energy over N0 over the whole read: for a
++ * Rician tone of mean SNR g that energy has mean 1 + g and variance
++ * (1 + d)(1 + 2g - d), d = g/(K+1) the diffuse power, so from the measured
++ * mean m and variance v, d = m - sqrt(m^2 - v) - 1, clamped to [0, g].
++ * The whole read's moments, not each symbol's against its window's g: the
++ * slow fading the window follows is fading too.  Normalised by the window,
++ * CCIR Poor read as K 5-10 and the loop gained +0.45 dB there, against
++ * +0.86 dB with the whole read's moments (phase 2 of
++ * docs/MFSK-ITERATIVE-FINDINGS.md).  The strongest bin is not always the
++ * tone sent (in a fade it is a noise peak), which reads a fading channel a
++ * little steadier than it is: on CCIR Poor and NVIS most reads come out
++ * at K 0-3.  0 is Rayleigh, infinity the steady tone (most AWGN reads). */
++static double read_kfactor(const mfsk_logmap_t *w)
++{
++    double es = 0.0, ee = 0.0;
++    for (int s = 0; s < w->nsym; s++)
++    {
++        double e = (double)w->r[s] + 1.0;
++        es += e;
++        ee += e * e;
++    }
++    double m = es / w->nsym, v = ee / w->nsym - m * m;
++    double g = m - 1.0 < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : m - 1.0;
++    double mm = 1.0 + g, vv = v / (m * m) * mm * mm, disc = mm * mm - vv;
++    double d = disc <= 0.0 ? g : mm - sqrt(disc) - 1.0;
++    if (d < 0.0) d = 0.0;
++    if (d > g) d = g;
++    return d > 1e-9 ? (g - d) / d : INFINITY;
++}
++
+ void mfsk_logmap_prepare(mfsk_logmap_t *w, const mfsk_cplx *rb)
+ {
+     const int M = w->M, S = w->nstreams;
+@@ -104,7 +164,12 @@ void mfsk_logmap_prepare(mfsk_logmap_t *w, const mfsk_cplx *rb)
+     /* The tone SNR g of a symbol: the mean of r over +-MFSK_LOGMAP_GWIN
+      * symbols, a running sum.  The Rayleigh metric of a tone of energy E is
+      * (E / N0) g / (1 + g): the log-likelihood ratio of "this tone carries
+-     * the signal" when its amplitude is Rayleigh with mean SNR g. */
++     * the signal" when its amplitude is Rayleigh with mean SNR g; the
++     * Rician one is in mfsk_logmap.h. */
++    double kf = 0.0;
++    if (w->metric == MFSK_LOGMAP_RICIAN_K)
++        kf = read_kfactor(w);
++    w->kfactor = (float)kf;
+     double run = 0.0;
+     int lo = 0, hi = -1;
+     for (int s = 0; s < w->nsym; s++)
+@@ -115,9 +180,22 @@ void mfsk_logmap_prepare(mfsk_logmap_t *w, const mfsk_cplx *rb)
+         while (lo < want_lo) run -= w->r[lo++];
+         float g = (float)(run / (hi - lo + 1));
+         if (!(g >= MFSK_LOGMAP_GMIN)) g = MFSK_LOGMAP_GMIN;
+-        float f = g / (1.0f + g);
+         float *mu = &w->mu[s * S * M];
+-        for (int k = 0; k < S * M; k++) mu[k] *= f;
++        if (w->metric == MFSK_LOGMAP_RICIAN_K && kf > 0.0)
++        {
++            /* Rician of K-factor kf: LOS power s2, diffuse power plus the
++             * noise v, both over N0 (see read_kfactor) */
++            float s2 = isinf(kf) ? g : (float)(g * kf / (kf + 1.0));
++            float v = isinf(kf) ? 1.0f : (float)(1.0 + g / (kf + 1.0));
++            float a = 1.0f - 1.0f / v, b = 2.0f * sqrtf(s2) / v;
++            for (int k = 0; k < S * M; k++)
++                mu[k] = mu[k] * a + log_i0f(b * sqrtf(mu[k]));
++        }
++        else
++        {
++            float f = g / (1.0f + g);
++            for (int k = 0; k < S * M; k++) mu[k] *= f;
++        }
+     }
+ }
+ 
+diff --git a/modem/mfsk/mfsk_logmap.h b/modem/mfsk/mfsk_logmap.h
+index d6795428..026b7be8 100644
+--- a/modem/mfsk/mfsk_logmap.h
++++ b/modem/mfsk/mfsk_logmap.h
+@@ -41,6 +41,22 @@ void mfsk_logmap_free(mfsk_logmap_t *d);
+ /* The read's tone metrics, kept in d until the next call. */
+ void mfsk_logmap_prepare(mfsk_logmap_t *d, const mfsk_cplx *rb);
+ 
++/* The tone metric mfsk_logmap_prepare computes.  MFSK_LOGMAP_RICIAN_K (the
++ * default with this patch): a Rician tone of K-factor K estimated per read
++ * from the moments of the strongest bins (read_kfactor), the metric
++ * (E/N0)(1 - 1/v) + log I0(2 sqrt((E/N0) s2) / v), s2 = g K/(K+1) the
++ * steady power and v = 1 + g/(K+1) the fading power plus the noise; K 0 is
++ * the Rayleigh metric, K infinite the steady tone's log I0(2 sqrt(g E/N0)).
++ * MFSK_LOGMAP_RAYLEIGH: (E/N0) g/(1+g) always.  Measured and not adopted
++ * (docs/MFSK-ITERATIVE-FINDINGS.md, phase 2): +0.17 dB on AWGN against
++ * Rayleigh among reached frames, 0.04-0.05 dB lost on CCIR Poor and NVIS,
++ * 0.08 dB on CCIR Poor end to end.  mfsk_logmap_kfactor gives the last
++ * read's K. */
++#define MFSK_LOGMAP_RAYLEIGH 0
++#define MFSK_LOGMAP_RICIAN_K 1
++void mfsk_logmap_set_metric(mfsk_logmap_t *d, int metric);
++float mfsk_logmap_kfactor(const mfsk_logmap_t *d);
++
+ /* The metrics prepare left, for a tool to write others over: nsym x
+  * streams x M floats, symbol-major, tones de-hopped, a tone's
+  * log-likelihood ratio of carrying the signal. */
+diff --git a/tests/modem/test_mfsk_iterative.c b/tests/modem/test_mfsk_iterative.c
+index d056bda5..3c43d4bf 100644
+--- a/tests/modem/test_mfsk_iterative.c
++++ b/tests/modem/test_mfsk_iterative.c
+@@ -14,7 +14,9 @@
+  *  - the demapper with no prior is the exact log-MAP over the tones,
+  *    computed here directly in double; with priors each bit's output is
+  *    extrinsic (its own prior has no effect on it); a pinned bit removes the
+- *    tones that disagree;
++ *    tones that disagree; the default metric's K-factor, estimated per read,
++ *    is large on a steady tone and small under Rayleigh fades, and its LLRs
++ *    are the definition's;
+  *  - the float sum-product decoder agrees with a double one;
+  *  - on reads where the stock decode fails the loop decodes some, every one
+  *    the frame sent; shuffled and noise-only reads never pass; the loop stops
+@@ -198,8 +200,27 @@ static void direct_symbol(const double *mu, const float *prior, const int *allow
+     }
+ }
+ 
+-/* The read's Rayleigh metrics in double, from the definition. */
+-static void direct_metrics(const mfsk_cplx *rb, double (*mu)[32])
++/* log I0(x) from its series, term by term in the log domain (no
++ * polynomial, no overflow) */
++static double direct_log_i0(double x)
++{
++    if (x < 1e-300) return 0.0;
++    double sum = 0.0;
++    for (int k = 0; k < (int)x + 80; k++)
++        sum += exp(2.0 * k * log(0.5 * x) - 2.0 * lgamma(k + 1.0) - x);
++    return x + log(sum);
++}
++
++/* The read's K-factor from the definition: the strongest bin's energy over
++ * N0, its mean m and variance v over the read; for a Rician tone of mean SNR
++ * g = m - 1 the diffuse power d solves (1 + d)(1 + 2g - d) = v. */
++static double g_direct_k;
++
++/* The read's metrics in double, from the definition: rician 0 the Rayleigh
++ * one, (E/N0) g/(1+g); rician 1 the Rician one with the K-factor above,
++ * (E/N0)(1 - 1/v) + log I0(2 sqrt((E/N0) s2)/v), s2 = gK/(K+1),
++ * v = 1 + g/(K+1). */
++static void direct_metrics_k(const mfsk_cplx *rb, double (*mu)[32], int rician)
+ {
+     static double E[NSYM][32], N0[NSYM], R[NSYM];
+     int off = gm.stream_offsets[0];
+@@ -215,21 +236,41 @@ static void direct_metrics(const mfsk_cplx *rb, double (*mu)[32])
+         R[s] = emax / N0[s] - 1.0;
+         for (int k = 0; k < 32; k++) E[s][k] = Er[(k + s * gm.tone_hop_step) % 32];
+     }
++    double m = 0.0, v = 0.0;
++    for (int s = 0; s < NSYM; s++) m += (R[s] + 1.0) / NSYM;
++    for (int s = 0; s < NSYM; s++) v += (R[s] + 1.0 - m) * (R[s] + 1.0 - m) / NSYM;
++    double gr = m - 1.0 < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : m - 1.0;
++    /* the variance in units of the read's (1 + g)^2 */
++    double vv = v / (m * m) * (1.0 + gr) * (1.0 + gr), d = gr;
++    for (double lo = 0.0, hi = gr, it = 0; it < 200; it++) {   /* bisection */
++        d = 0.5 * (lo + hi);
++        if ((1.0 + d) * (1.0 + 2.0 * gr - d) < vv) lo = d; else hi = d;
++    }
++    if ((1.0 + gr) * (1.0 + gr) <= vv) d = gr;
++    g_direct_k = d > 1e-9 ? (gr - d) / d : INFINITY;
+     for (int s = 0; s < NSYM; s++) {
+         double a = 0.0;
+         int n = 0;
+         for (int q = s - MFSK_LOGMAP_GWIN; q <= s + MFSK_LOGMAP_GWIN; q++)
+             if (q >= 0 && q < NSYM) { a += R[q]; n++; }
+-        double g = a / n < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : a / n;
+-        for (int k = 0; k < 32; k++) mu[s][k] = E[s][k] / N0[s] * g / (1.0 + g);
++        double g = a / n < MFSK_LOGMAP_GMIN ? MFSK_LOGMAP_GMIN : a / n, K = g_direct_k;
++        for (int k = 0; k < 32; k++) {
++            double e = E[s][k] / N0[s];
++            if (!rician || K <= 0.0) { mu[s][k] = e * g / (1.0 + g); continue; }
++            double s2 = isinf(K) ? g : g * K / (K + 1.0), vf = isinf(K) ? 1.0 : 1.0 + g / (K + 1.0);
++            mu[s][k] = e * (1.0 - 1.0 / vf) + direct_log_i0(2.0 * sqrt(e * s2) / vf);
++        }
+     }
+ }
+ 
++static void direct_metrics(const mfsk_cplx *rb, double (*mu)[32]) { direct_metrics_k(rb, mu, 0); }
++
+ static void test_demapper_is_the_exact_log_map(void)
+ {
+     geometry();
+     mfsk_iter_t *w = mfsk_iter_new(&gm, code, ilv, NN, NSYM);
+     TEST_ASSERT_NOT_NULL(w);
++    mfsk_logmap_set_metric(mfsk_iter_demapper(w), MFSK_LOGMAP_RAYLEIGH);
+     static mfsk_cplx rb[NSYM * NCAR];
+     static double mu[NSYM][32];
+     uint8_t frame[100];
+@@ -287,6 +328,7 @@ static void test_a_pinned_bit_removes_the_tones_that_disagree(void)
+     geometry();
+     mfsk_iter_t *w = mfsk_iter_new(&gm, code, ilv, NN, NSYM);
+     TEST_ASSERT_NOT_NULL(w);
++    mfsk_logmap_set_metric(mfsk_iter_demapper(w), MFSK_LOGMAP_RAYLEIGH);
+     static mfsk_cplx rb[NSYM * NCAR];
+     static double mu[NSYM][32];
+     static float prior[NN], out[NN];
+@@ -320,6 +362,55 @@ static void test_a_pinned_bit_removes_the_tones_that_disagree(void)
+     mfsk_iter_free(w);
+ }
+ 
++/* The default metric: a Rician tone whose K-factor comes from the read.  A
++ * steady tone reads as K large (infinite: the steady metric), Rayleigh fades
++ * as K small, and the bit LLRs are the exact log-MAP on that metric,
++ * computed here from the definition in double (the K too). */
++static void test_the_k_metric_reads_the_channel(void)
++{
++    geometry();
++    mfsk_iter_t *w = mfsk_iter_new(&gm, code, ilv, NN, NSYM);
++    TEST_ASSERT_NOT_NULL(w);
++    static mfsk_cplx rb[NSYM * NCAR];
++    static double mu[NSYM][32];
++    static float out[NN];
++    uint8_t frame[100];
++    int info[MFSK_LDPC_MAXK], cw[NN];
++    rng_s = 0x5eed5;
++    double maxd = 0.0;
++    float k_steady[3], k_faded[3];
++    for (int rep = 0; rep < 6; rep++) {
++        int faded = rep >= 3;
++        make_frame(frame, info, cw);
++        make_read(cw, faded ? 10.0 : 6.0, faded ? 8 : 0, rb);
++        mfsk_logmap_prepare(mfsk_iter_demapper(w), rb);
++        float kf = mfsk_logmap_kfactor(mfsk_iter_demapper(w));
++        if (faded) k_faded[rep - 3] = kf; else k_steady[rep] = kf;
++        direct_metrics_k(rb, mu, 1);
++        TEST_ASSERT_TRUE_MESSAGE(isinf(kf) == isinf(g_direct_k), "K infinite in one, not the other");
++        if (!isinf(kf)) TEST_ASSERT_FLOAT_WITHIN(1e-3f * (1.0f + kf), (float)g_direct_k, kf);
++        mfsk_logmap_demap(mfsk_iter_demapper(w), NULL, out);
++        for (int s = 0; s < NSYM; s++) {
++            double d[5];
++            direct_symbol(mu[s], NULL, NULL, d);
++            for (int b = 0; b < 5; b++) {
++                double ref = d[b] > 30 ? 30 : d[b] < -30 ? -30 : d[b];
++                double e = fabs(out[s * 5 + b] - ref) / (1.0 + fabs(ref));
++                if (e > maxd) maxd = e;
++            }
++        }
++    }
++    printf("    K of steady reads %.3g %.3g %.3g, of Rayleigh-faded reads %.3g %.3g %.3g; LLRs against the "
++           "definition: max error %.2g, relative\n", k_steady[0], k_steady[1], k_steady[2], k_faded[0], k_faded[1],
++           k_faded[2], maxd);
++    for (int i = 0; i < 3; i++) {
++        TEST_ASSERT_TRUE_MESSAGE(k_steady[i] > 5.0f, "a steady tone read as fading");
++        TEST_ASSERT_TRUE_MESSAGE(k_faded[i] < 3.0f, "Rayleigh fading read as steady");
++    }
++    TEST_ASSERT_TRUE(maxd < 1e-4);
++    mfsk_iter_free(w);
++}
++
+ /* ------------------------------------------------------------ the decoder */
+ 
+ /* The bench's sum-product (bicm_bench.c, kernel 1), double. */
+@@ -662,6 +753,7 @@ int main(void)
+     RUN_TEST(test_off_by_default_and_the_environment_wins);
+     RUN_TEST(test_demapper_is_the_exact_log_map);
+     RUN_TEST(test_a_pinned_bit_removes_the_tones_that_disagree);
++    RUN_TEST(test_the_k_metric_reads_the_channel);
+     RUN_TEST(test_float_decoder_agrees_with_double);
+     RUN_TEST(test_the_loop_stops_at_the_first_pass);
+     RUN_TEST(test_the_loop_decodes_reads_the_stock_decode_fails);

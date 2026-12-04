@@ -77,6 +77,7 @@ struct ldpc_vgroup {
 };
 
 struct ldpc_scalar2 {
+  struct ldpc_cw *cw, *cw_nat; /* the codeword test, on vq[] and on the plain decisions */
   int N, M, K, E;
   int maxdv;
   int use_ref;
@@ -227,6 +228,8 @@ static size_t align_up64(size_t n) {
 
 void ldpc_scalar2_destroy(struct ldpc_scalar2 *s) {
   if (!s) return;
+  ldpc_cw_destroy(s->cw);
+  ldpc_cw_destroy(s->cw_nat);
   free(s->cg);
   free(s->vg);
   free(s->vperm);
@@ -294,6 +297,8 @@ struct ldpc_scalar2 *ldpc_scalar2_create(const struct ldpc_graph *g) {
   s->vq = (struct ldpc_vslot *)(base + sz_em);
   s->cbuf = (float *)(base + sz_em + sz_vq);
 
+  s->cw_nat = ldpc_cw_create(g, NULL, 0);
+  if (!s->cw_nat) goto fail;
   if (bad_graph) {
     s->use_ref = 1;
     return s;
@@ -400,6 +405,11 @@ struct ldpc_scalar2 *ldpc_scalar2_create(const struct ldpc_graph *g) {
   free(vg_of_d0);
   free(vg_of_d1);
   free(cpos);
+  s->cw = ldpc_cw_create(g, s->vperm, g->N);
+  if (!s->cw) {
+    ldpc_scalar2_destroy(s);
+    return NULL;
+  }
   return s;
 
 fail:
@@ -500,6 +510,11 @@ static int decode_ref_fallback(struct ldpc_scalar2 *f, const struct LDPC *ldpc,
 
     *parityCheckCount = ssum;
     if (ssum == M) {
+      result = iter + 1;
+      break;
+    }
+    if (ldpc_cw_bits(f->cw_nat, out_char)) { /* the stock decoder's second stop */
+      *parityCheckCount = M;
       result = iter + 1;
       break;
     }
@@ -961,6 +976,12 @@ int ldpc_scalar2_decode(struct ldpc_scalar2 *s, const struct LDPC *ldpc, uint8_t
 
     *parityCheckCount = ssum;
     if (ssum == M) {
+      result = iter + 1;
+      break;
+    }
+    /* the stock decoder's second stop: the decisions are a codeword */
+    if (ldpc_cw_q(s->cw, &vq[0].post, sizeof(vq[0]))) {
+      *parityCheckCount = M;
       result = iter + 1;
       break;
     }

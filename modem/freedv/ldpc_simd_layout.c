@@ -39,8 +39,40 @@ void ldpc_simd_stall_params(int *min_iters, int *stall_iters, float *frac) {
   *frac = 0.70f;
 }
 
+struct ldpc_cw *ldpc_cw_create(const struct ldpc_graph *g, const int *vperm, int P) {
+  struct ldpc_cw *c = calloc(1, sizeof(*c));
+  int *pos = malloc(sizeof(int) * (size_t)(g->N > 0 ? g->N : 1));
+  if (c) {
+    c->cstart = malloc(sizeof(int) * (size_t)(g->M + 1));
+    c->eq = malloc(sizeof(int) * (size_t)(g->E > 0 ? g->E : 1));
+  }
+  if (!c || !pos || !c->cstart || !c->eq) {
+    free(pos);
+    ldpc_cw_destroy(c);
+    return NULL;
+  }
+  c->M = g->M;
+  memcpy(c->cstart, g->cstart, sizeof(int) * (size_t)(g->M + 1));
+  for (int i = 0; i < g->N; i++) pos[i] = i;
+  if (vperm)
+    for (int p = 0; p < P; p++)
+      if (vperm[p] >= 0) pos[vperm[p]] = p;
+  for (int i = 0; i < g->N; i++)
+    for (int k = g->vstart[i]; k < g->vstart[i + 1]; k++) c->eq[g->vedge[k]] = pos[i];
+  free(pos);
+  return c;
+}
+
+void ldpc_cw_destroy(struct ldpc_cw *c) {
+  if (!c) return;
+  free(c->cstart);
+  free(c->eq);
+  free(c);
+}
+
 void ldpc_simd_destroy(struct ldpc_simd *s) {
   if (!s) return;
+  ldpc_cw_destroy(s->cw);
   free(s->cg);
   free(s->vg);
   free(s->cpos);
@@ -179,6 +211,8 @@ struct ldpc_simd *ldpc_simd_create(const struct ldpc_graph *g, int W) {
   s->q = (float *)p; p += sz_q;
   s->inp = (float *)p; p += sz_q;
   s->cbuf = (float *)p;
+  s->cw = ldpc_cw_create(g, s->vperm, s->P);
+  if (!s->cw) goto fail;
   free(ccnt); free(vcnt); free(cnext); free(vnext);
   return s;
 

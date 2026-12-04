@@ -62,6 +62,43 @@ struct ldpc_simd_group {
   int ibase; /* variables: first index in gidx */
 };
 
+/* The stock decoder's second way to stop (mpdecode_core.c,
+ * decisions_are_codeword): the hard decisions of this iteration satisfy
+ * every parity check, whatever the count of satisfied checks (which is taken
+ * from the messages into the checks and trails the decisions) says.  eq[e]
+ * is where the variable of edge e keeps its posterior in a kernel's own
+ * order; the test walks the checks in the stock order and stops at the
+ * first that fails, so a decode far from a codeword pays a few checks. */
+struct ldpc_cw {
+  int M;
+  int *cstart; /* M+1 */
+  int *eq;     /* E */
+};
+/* vperm[p] = the variable at position p (-1: padding), P positions; NULL:
+ * positions are the variables themselves. */
+struct ldpc_cw *ldpc_cw_create(const struct ldpc_graph *g, const int *vperm, int P);
+void ldpc_cw_destroy(struct ldpc_cw *c);
+/* decisions as the stock decoder makes them: 1 where the posterior is < 0 */
+static inline int ldpc_cw_q(const struct ldpc_cw *c, const float *q, size_t stride) {
+  const int *cs = c->cstart, *eq = c->eq;
+  for (int j = 0; j < c->M; j++) {
+    int par = 0;
+    for (int e = cs[j]; e < cs[j + 1]; e++)
+      par ^= *(const float *)((const char *)q + stride * (size_t)eq[e]) < 0.0f;
+    if (par) return 0;
+  }
+  return 1;
+}
+static inline int ldpc_cw_bits(const struct ldpc_cw *c, const uint8_t *bits) {
+  const int *cs = c->cstart, *eq = c->eq;
+  for (int j = 0; j < c->M; j++) {
+    int par = 0;
+    for (int e = cs[j]; e < cs[j + 1]; e++) par ^= bits[eq[e]];
+    if (par) return 0;
+  }
+  return 1;
+}
+
 struct ldpc_simd {
   int W, N, M, K, E;
   int ncg, nvg;
@@ -82,6 +119,7 @@ struct ldpc_simd {
   float *inp;       /* P: input in permuted order */
   float *cbuf;      /* maxdv * W */
   void *mem;        /* the aligned block holding the arrays above */
+  struct ldpc_cw *cw; /* the codeword test on q[] */
 };
 
 struct ldpc_simd_ops {

@@ -67,6 +67,7 @@ struct s3_vslot {
 };
 
 struct ldpc_scalar3 {
+  struct ldpc_cw *cw; /* the codeword test on vq[] */
   int N, M, K, E;
   int ncg, nvg;
   struct s3_cgroup *cg;
@@ -152,6 +153,7 @@ static inline uint32_t s3_phi(const struct ldpc_scalar3 *restrict s, float f) {
 
 void ldpc_scalar3_destroy(struct ldpc_scalar3 *s) {
   if (!s) return;
+  ldpc_cw_destroy(s->cw);
   free(s->cg);
   free(s->vg);
   free(s->vperm);
@@ -242,6 +244,10 @@ struct ldpc_scalar3 *ldpc_scalar3_create(const struct ldpc_graph *g) {
     }
   }
   free(ccnt), free(cgi), free(cnext), free(vcnt), free(vgi), free(vnext), free(cpos);
+  if (ok) {
+    s->cw = ldpc_cw_create(g, s->vperm, N);
+    ok = s->cw != NULL;
+  }
   if (!ok) {
     ldpc_scalar3_destroy(s);
     return NULL;
@@ -403,6 +409,12 @@ int ldpc_scalar3_decode(struct ldpc_scalar3 *s, const struct LDPC *ldpc, uint8_t
     }
     *parityCheckCount = ssum;
     if (ssum == M) {
+      result = iter + 1;
+      break;
+    }
+    /* the stock decoder's second stop: the decisions are a codeword */
+    if (ldpc_cw_q(s->cw, &s->vq[0].post, sizeof(s->vq[0]))) {
+      *parityCheckCount = M;
       result = iter + 1;
       break;
     }

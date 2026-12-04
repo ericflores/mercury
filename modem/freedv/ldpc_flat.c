@@ -64,6 +64,7 @@ void init_c_v_nodes(struct c_node *c_nodes, int shift, int NumberParityBits,
 #define STALL_FRAC 0.70f
 
 struct ldpc_flat {
+  struct ldpc_cw *cw; /* the codeword test on the decisions (ldpc_simd.h) */
   int N, M, E;
   int *cstart;  /* M+1: first edge of each check; edge = cstart[j] + position */
   int *vstart;  /* N+1: first slot of each variable in vedge[] */
@@ -135,6 +136,7 @@ void ldpc_flat_free(struct ldpc_flat *f) {
   ldpc_neon3_destroy(f->n3);
   ldpc_neon4_destroy(f->n4);
   ldpc_neon5_destroy(f->n5);
+  ldpc_cw_destroy(f->cw);
   FREE(f->cstart);
   FREE(f->vstart);
   FREE(f->vedge);
@@ -589,6 +591,11 @@ static struct ldpc_flat *ldpc_flat_build(struct LDPC *ldpc) {
     }
   FREE(seen);
   if (!ok) goto fail;
+  {
+    struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
+    f->cw = ldpc_cw_create(&g, NULL, 0);
+    if (!f->cw) goto fail;
+  }
 
   for (int j = 0; j < M; j++) FREE(c_nodes[j].subs);
   for (int i = 0; i < N; i++) FREE(v_nodes[i].subs);
@@ -704,6 +711,12 @@ int ldpc_flat_step(struct ldpc_flat *f, const struct LDPC *ldpc, uint8_t out_cha
       result = iter + 1;
       break;
     }
+    if (ldpc_cw_bits(f->cw, out_char)) { /* the stock decoder's second stop */
+      *parityCheckCount = M;
+      if (converged) *converged = 1;
+      result = iter + 1;
+      break;
+    }
   }
   return result;
 }
@@ -790,6 +803,13 @@ int ldpc_flat_decode(struct ldpc_flat *f, struct LDPC *ldpc, uint8_t out_char[],
 
     *parityCheckCount = ssum;
     if (ssum == M) {
+      result = iter + 1;
+      break;
+    }
+    /* the stock decoder's second stop (mpdecode_core.c,
+     * decisions_are_codeword): this iteration's decisions are a codeword */
+    if (ldpc_cw_bits(f->cw, out_char)) {
+      *parityCheckCount = M;
       result = iter + 1;
       break;
     }

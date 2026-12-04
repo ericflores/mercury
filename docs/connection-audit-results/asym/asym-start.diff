@@ -1,0 +1,18 @@
+--- datalink_arq/arq_fsm.c	2026-12-03 05:21:41.423612204 +0000
++++ datalink_arq/arq_fsm.c (experiment)	2026-12-03 12:53:02.862908217 +0000
+@@ -2006,9 +2006,14 @@
+          * frame's worth of bad luck put a good link's control on the floor
+          * (sim, nvis: a callee's DISCONNECT 12.4 -> 17.1 s).  For good from a
+          * callee that transmits only MFSK (CAR_DEAF_MFSK_TX). */
++        /* EXPERIMENT (scratch): an MFSK connect on a link where the callee
++         * says it heard my CALL weakly and I hear its ACCEPT well is a weak
++         * transmitter of mine, not a deaf receiver. */
++        bool x_asym = getenv("X_ASYM_START") && mercury_mode_is_mfsk(ev->mode) &&
++                      ev->rx_snr >= 6.0f && ev->car_call_snr != 0.0f && ev->car_call_snr < 0.0f;
+         sess->car_ctl_deaf = ev->tx_mfsk ? CAR_DEAF_MFSK_TX
+                            : ev->rx_snr < ARQ_SNR_MIN_DATAC15_DB ||
+-                             (mercury_mode_is_mfsk(ev->mode) && mercury_mode_is_mfsk(sess->call_carrier));
++                             (mercury_mode_is_mfsk(ev->mode) && mercury_mode_is_mfsk(sess->call_carrier) && !x_asym);
+         if (sess->car_ctl_deaf) sess->car_rx_level = 0;
+         sess->car_my_snr   = ev->rx_snr;
+         if (g_cbs.crypto_negotiate)

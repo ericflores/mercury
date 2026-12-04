@@ -430,6 +430,12 @@ void freedv_get_osd_counts(struct freedv *freedv, long *calls, long *bp_iters,
  * was), 1 = on.  Kept across freedv_set_osd(). */
 void freedv_set_osd_gate(struct freedv *freedv, int on);
 int freedv_get_osd_gate(struct freedv *freedv);
+/* The chain's margin rule (decode_chain.h, DCHAIN_OSD_MARGIN): > 0, only the
+ * OSD list's first word is offered to the CRC, and only when the second is
+ * that much further from the soft bits.  0 = off (default: the chain as it
+ * was).  Kept across freedv_set_osd(). */
+void freedv_set_osd_margin(struct freedv *freedv, float min_margin);
+float freedv_get_osd_margin(struct freedv *freedv);
 void freedv_set_timing_mx_thresh(struct freedv *freedv, float val);
 void freedv_set_bad_uw_errors(struct freedv *freedv, int val);
 float freedv_get_timing_mx_thresh(struct freedv *freedv);

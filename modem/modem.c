@@ -235,9 +235,9 @@ void modem_set_rx_blanker(float k)
 }
 
 /* Automatic notch for steady carriers on the captured audio
- * (docs/improvements/07, "Notch for strong carriers"): off by default.  Read
- * once, when the receive thread starts; MERCURY_NOTCH=1 overrides the ini
- * value (any other value switches it off). */
+ * (modem/rx_notch.c, docs/RX-NOTCH-FINDINGS.md): off by default.  Read once,
+ * when the receive thread starts; MERCURY_NOTCH overrides the ini value when
+ * set ("1" switches it on, any other value off). */
 static _Atomic bool g_rx_notch = false;
 
 void modem_set_rx_notch(bool on)
@@ -759,6 +759,20 @@ static void modem_kb_publish(const arq_kb_set_t *set)
  * frame: there are at most ARQ_KB_MAX_HYP.  Returns the frame's byte count
  * (0: none recovered) and, through hit, the hypothesis that recovered it.
  * Caller holds the instance's lock. */
+/* What the recovery of failed control frames did since the last report:
+ * failed frames handed to each path, decodes tried, frames delivered, and
+ * the CRC tests the decode chain made (each one a 2^-16 chance of taking a
+ * frame that was never sent).  Counted only inside known_bits_try, which
+ * runs only with a switch on; reported in one INFO line when a session ends
+ * (rx_recovery_report), so nobody has to raise the timing log's lines to
+ * count them.  With the switches off every count stays 0 and nothing is
+ * logged; with one on, a session with nothing to recover logs the zeros. */
+static struct {
+    atomic_ulong kb_frames, kb_hyps, kb_ok;   /* known bits on the control mode */
+    atomic_ulong osd_frames, osd_ok;          /* the chain with nothing known */
+    atomic_long  chain_crc;                   /* CRC tests of the chain, both of the above */
+} g_rec;
+
 static size_t known_bits_try(const modem_backend_t *be, void *ctx, uint8_t *out, size_t cap,
                              arq_kb_hyp_t *hit, int *osd_class)
 {
@@ -768,25 +782,56 @@ static size_t known_bits_try(const modem_backend_t *be, void *ctx, uint8_t *out,
     pthread_mutex_unlock(&g_kb_lock);
     if (cap < ARQ_KB_BYTES + 2)
         return 0;
-    for (int i = 0; i < set.n && i < ARQ_KB_MAX_HYP; i++)
+    long crc0 = be->kb_crc_checks ? be->kb_crc_checks(ctx) : 0;
+    size_t got = 0;
+    if (set.n > 0)
+        atomic_fetch_add(&g_rec.kb_frames, 1);
+    for (int i = 0; i < set.n && i < ARQ_KB_MAX_HYP && !got; i++)
     {
+        atomic_fetch_add(&g_rec.kb_hyps, 1);
         int n = be->kb_redecode(ctx, set.h[i].value, set.h[i].mask, ARQ_KB_BYTES,
                                 set.h[i].crc_class, out);
         if (n > 0 && (size_t)n <= cap)
         {
             *hit = set.h[i];
-            return (size_t)n;
+            atomic_fetch_add(&g_rec.kb_ok, 1);
+            got = (size_t)n;
         }
     }
     /* The decode chain with nothing known but the code's own unused bits: a
      * frame no hypothesis matched, or none was held. */
-    if (g_osd_on && be->kb_osd)
+    if (!got && g_osd_on && be->kb_osd)
     {
+        atomic_fetch_add(&g_rec.osd_frames, 1);
         int n = be->kb_osd(ctx, out, osd_class);
         if (n > 0 && (size_t)n <= cap)
-            return (size_t)n;
+        {
+            atomic_fetch_add(&g_rec.osd_ok, 1);
+            got = (size_t)n;
+        }
     }
-    return 0;
+    if (be->kb_crc_checks)
+        atomic_fetch_add(&g_rec.chain_crc, be->kb_crc_checks(ctx) - crc0);
+    return got;
+}
+
+/* One line for the session that just ended, and the counts start again.
+ * `m` holds the MFSK instances' counts, gathered by the caller. */
+static void rx_recovery_report(const modem_rx_recovery_t *m)
+{
+    unsigned long kf = atomic_exchange(&g_rec.kb_frames, 0), kh = atomic_exchange(&g_rec.kb_hyps, 0),
+                  ko = atomic_exchange(&g_rec.kb_ok, 0), of = atomic_exchange(&g_rec.osd_frames, 0),
+                  oo = atomic_exchange(&g_rec.osd_ok, 0);
+    long cc = atomic_exchange(&g_rec.chain_crc, 0);
+    /* with a recovery switch of the control mode on, a session that needed
+     * none says so (zeros are the per-attempt figure too) */
+    if (!g_kb_on && !g_osd_on && !(kf | of | m->loop_reads | m->kb_reads | m->kbloop_reads))
+        return;
+    HLOGI("modem-rx",
+          "rx recovery: known-bits frames=%lu decodes=%lu ok=%lu; chain frames=%lu ok=%lu; chain crc_tests=%ld;"
+          " mfsk-loop reads=%lu ok=%lu; floor known-bits reads=%lu ok=%lu; floor kb-loop reads=%lu ok=%lu",
+          kf, kh, ko, of, oo, cc, m->loop_reads, m->loop_ok, m->kb_reads, m->kb_ok, m->kbloop_reads,
+          m->kbloop_ok);
 }
 
 /* The floor's decoders (the payload plane on an MFSK floor, the MFSK call
@@ -2421,6 +2466,7 @@ static void modem_apply_crc_seed(uint16_t seed)
      * nominal until its first MFSK frame says where it is. */
     mfsk_pattern_set_session(seed);
     mfsk_pattern_set_rx_offset(0.0f);
+    modem_rx_recovery_t rec = {0};
     pthread_mutex_lock(&modem_pool_lock);
     for (int i = 0; i < modem_mode_pool_n; i++)
     {
@@ -2440,10 +2486,14 @@ static void modem_apply_crc_seed(uint16_t seed)
             c->be->harq_reset(c->ctx);
         if (c->be->set_harq)
             c->be->set_harq(c->ctx, !seed && !control && harq_enabled());
+        if (!seed && c->be->rx_recovery)
+            c->be->rx_recovery(c->ctx, &rec);
         pthread_mutex_unlock(l);
     }
     pthread_mutex_unlock(&modem_pool_lock);
     HLOGD("modem", "session CRC seed %s", seed ? "set" : "cleared");
+    if (!seed)
+        rx_recovery_report(&rec);
     /* The value, in the timing log: a recording of the session
      * (MERCURY_RX_DUMP) can only be decoded offline (utils/rx_replay) with
      * the seed its payload frames carry in their CRC. */
@@ -3582,13 +3632,6 @@ void *rx_thread(void *g_modem)
     rx_blanker_init(&blanker, rx_blanker_setting(), 8000);
     if (blanker.k > 0.0f)
         HLOGI("modem-rx", "impulse blanker on, threshold %.2f", (double)blanker.k);
-    /* The carrier notch: off, it is never called.  Static: its spectra are
-     * 33 kB, and there is one receive thread. */
-    static rx_notch_t notch;
-    uint64_t notch_engaged_seen = 0, notch_released_seen = 0;
-    rx_notch_init(&notch, rx_notch_setting(), 8000);
-    if (notch.on)
-        HLOGI("modem-rx", "carrier notch on");
     /* The band-stop (docs/improvements/30-spectrum-sharing.md, phase 1): off,
      * it is never called and every plane gets the audio exactly as before.
      * On, its detector sees the audio as captured and only the payload plane
@@ -3599,6 +3642,10 @@ void *rx_thread(void *g_modem)
     rx_bandstop_init(&bandstop, rx_bandstop_setting(), 8000);
     if (bandstop.on)
         HLOGI("modem-rx", "band-stop on");
+    /* What the decoders get: the notched copy when the notch is on, else
+     * capture_i16 itself.  capture_i16 stays as captured for the channel-busy
+     * detector and the waterfall, which must keep seeing carriers. */
+    int16_t *notched_i16 = NULL;
     int capture_cap = 0;
     /* One worker per plane.  rx_thread keeps ownership of reading
      * capture_buffer, the flush policy and the spectrum/busy work; the workers
@@ -3633,6 +3680,15 @@ void *rx_thread(void *g_modem)
         HLOGE("modem-rx", "could not allocate decoder rings; RX disabled");
         return NULL;
     }
+    /* The carrier notch, this thread's own.  Off, rx_notch_new() allocates
+     * nothing and returns NULL, and the notch is never called. */
+    bool notch_wanted = rx_notch_setting();
+    rx_notch_t *notch = rx_notch_new(notch_wanted, 8000);
+    uint64_t notch_engaged_seen = 0, notch_released_seen = 0;
+    if (notch)
+        HLOGI("modem-rx", "carrier notch on");
+    else if (notch_wanted)
+        HLOGE("modem-rx", "carrier notch: cannot allocate its state, running without it");
     atomic_store(&w_ctrl.mode, ARQ_CONTROL_MODE);
     atomic_store(&w_pay.mode,  FREEDV_MODE_DATAC15);
     atomic_store(&w_ctrl.running, true);
@@ -3950,6 +4006,21 @@ void *rx_thread(void *g_modem)
             bandstop_out = new_bs;
             capture_i32 = new_i32;
             capture_i16 = new_i16;
+            if (notch)
+            {
+                int16_t *new_n = (int16_t *)realloc(notched_i16, sizeof(int16_t) * (size_t)chunk_samples);
+                if (!new_n)
+                {
+                    /* receive on without the notch rather than stop */
+                    HLOGE("modem-rx", "Failed to allocate the notch's output buffer: notch off");
+                    rx_notch_free(notch);
+                    notch = NULL;
+                    free(notched_i16);
+                    notched_i16 = NULL;
+                }
+                else
+                    notched_i16 = new_n;
+            }
             capture_cap = chunk_samples;
         }
 
@@ -3982,30 +4053,32 @@ void *rx_thread(void *g_modem)
         }
         rx_dump_chunk(capture_i16, chunk_samples);
 
-        /* After the dump, so a recording stays raw and the blanker can be
-         * tried on it offline (utils/rx_replay); before the tee, so every
-         * plane gets the same audio. */
-        /* The notch first: a carrier that is still there would sit in the
-         * blanker's level. */
-        if (notch.on)
+        /* After the dump, so a recording stays raw; before the tee, so every
+         * plane, the monitor decoders and the pattern-ACK detector get the
+         * same audio.  Into its own buffer: capture_i16 stays raw for the
+         * channel-busy detector and the waterfall below (a steady carrier is
+         * someone on the channel; review of upstream PR 703). */
+        int16_t *dec_i16 = capture_i16;
+        if (notch)
         {
-            rx_notch_process(&notch, capture_i16, chunk_samples);
-            if (notch.engaged != notch_engaged_seen || notch.released != notch_released_seen)
+            rx_notch_process_into(notch, capture_i16, notched_i16, chunk_samples);
+            dec_i16 = notched_i16;
+            if (notch->engaged != notch_engaged_seen || notch->released != notch_released_seen)
             {
                 float nf[RX_NOTCH_MAX];
-                int nn = rx_notch_active(&notch, nf, RX_NOTCH_MAX);
+                int nn = rx_notch_active(notch, nf, RX_NOTCH_MAX);
                 char msg[96] = "none";
                 int off = 0;
                 for (int q = 0; q < nn && off < (int)sizeof(msg) - 16; q++)
                     off += snprintf(msg + off, sizeof(msg) - (size_t)off, "%s%.1f Hz", q ? ", " : "", (double)nf[q]);
-                HLOGI("modem-rx", "carrier notch: %s", msg);
-                notch_engaged_seen = notch.engaged;
-                notch_released_seen = notch.released;
+                HLOGD("modem-rx", "carrier notch: %s", msg);
+                notch_engaged_seen = notch->engaged;
+                notch_released_seen = notch->released;
             }
         }
         if (blanker.k > 0.0f)
         {
-            rx_blanker_process(&blanker, capture_i16, chunk_samples);
+            rx_blanker_process(&blanker, dec_i16, chunk_samples);
             if (blanker.seen - blanker_mark_seen >= 10u * 8000u)
             {
                 uint64_t nb = blanker.blanked - blanker_mark_blanked;
@@ -4031,7 +4104,7 @@ void *rx_thread(void *g_modem)
          * ring is given its output.  A change of the payload mode to a wide one
          * moves that ring's stream by the filter's 25 ms delay once, between
          * bursts (the mode changes between rounds, and the ring is flushed). */
-        const int16_t *pay_audio = capture_i16;
+        const int16_t *pay_audio = dec_i16;
         if (bandstop.on)
         {
             /* The PSK rung is kept out by mode, not by sync: its backend never
@@ -4047,8 +4120,8 @@ void *rx_thread(void *g_modem)
                               atomic_load(&w_listen.synced) || atomic_load(&w_listen_alt.synced) ||
                               mercury_mode_is_psk(pay_mode) ||
                               (atomic_load(&w_pay.synced) && !bandstop_wide_mode(pay_mode));
-            rx_bandstop_analyse(&bandstop, capture_i16, chunk_samples, own_narrow);
-            rx_bandstop_filter(&bandstop, capture_i16, bandstop_out, chunk_samples,
+            rx_bandstop_analyse(&bandstop, dec_i16, chunk_samples, own_narrow);
+            rx_bandstop_filter(&bandstop, dec_i16, bandstop_out, chunk_samples,
                                !atomic_load(&w_pay.synced));
             if (bandstop_wide_mode(atomic_load(&w_pay.mode)))
                 pay_audio = bandstop_out;
@@ -4089,7 +4162,7 @@ void *rx_thread(void *g_modem)
                           atomic_load(&tee[t]->mode), d);
                 continue;
             }
-            write_buffer(tee[t]->ring, (uint8_t *)(tee[t] == &w_pay ? pay_audio : capture_i16), tee_bytes);
+            write_buffer(tee[t]->ring, (uint8_t *)(tee[t] == &w_pay ? pay_audio : dec_i16), tee_bytes);
         }
 
         /* Tee the same chunk to the monitor decoders (one per mode). */
@@ -4106,7 +4179,7 @@ void *rx_thread(void *g_modem)
                           atomic_load(&w->mode), d);
                 continue;
             }
-            write_buffer(w->ring, (uint8_t *)capture_i16, tee_bytes);
+            write_buffer(w->ring, (uint8_t *)dec_i16, tee_bytes);
         }
 
         /* --- Pattern ACK detector (3rd consumer) ---
@@ -4143,7 +4216,7 @@ void *rx_thread(void *g_modem)
         if (pat_armed)
         {
             mfsk_pattern_ev_t pev[8];
-            int npev = mfsk_pattern_window_events(&pat_win, capture_i16, chunk_samples, pev, 8);
+            int npev = mfsk_pattern_window_events(&pat_win, dec_i16, chunk_samples, pev, 8);
             long long pat_now = mfsk_pattern_window_samples(&pat_win);
             int best = -1, best_kind = -1;
             for (int e = 0; e < npev; e++)
@@ -4448,6 +4521,8 @@ void *rx_thread(void *g_modem)
     free(capture_i32);
     free(capture_i16);
     free(bandstop_out);
+    free(notched_i16);
+    rx_notch_free(notch);
     mfsk_pattern_window_free(&pat_win);
 
     pthread_mutex_lock(&g_spectrum_lock);

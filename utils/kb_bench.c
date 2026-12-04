@@ -72,6 +72,39 @@
  *       packet it completes decoded again under every type's hypothesis and
  *       with nothing known.
  *
+ *   kb_bench fa POP TRIALS SEED [nodisc]
+ *       The false-accept measurement at the decoder's input, at a scale the
+ *       bursts cannot reach (docs/FALSE-ACCEPT-FINDINGS.md): soft bits made
+ *       here, no receiver in front.  POP is what they hold:
+ *         noise   no codeword: Gaussian soft bits, their mean magnitude drawn
+ *                 in 1.5..6 (failed packets of the real receiver show 3..6);
+ *         other   a real control frame of another session (other callsigns,
+ *                 session id and CRC seed; every type), BPSK over AWGN at an
+ *                 Eb/N0 drawn in -4..+2 dB, either side of the code's cliff;
+ *         clean   another session's seeded frame (STATUS, REQ, POLL) at
+ *                 8 dB: it decodes at once and only its CRC is wrong;
+ *         own     the frame the state expects, of this session, at -4..+2
+ *                 dB: what the recovery is for (the frames it must keep).
+ *       The receiver is a station in a state drawn per attempt (the one that
+ *       expects each type in turn), with that state's hypotheses and CRC
+ *       rule.  The stock decode comes first; a frame it accepts is not a
+ *       failed frame (counted apart, wrong ones too: the stock decoder's own
+ *       rate).  Each failed frame then gets what modem.c gives it with
+ *       rx_known_bits and rx_osd on: every hypothesis through the chain, then
+ *       the chain with nothing known, both CRC classes.  Counted: failed
+ *       frames, calls of the CRC function, frames accepted, and those of
+ *       them that are not the frame sent (all of them, on noise).  nodisc:
+ *       the DISCONNECT hypothesis left out.  KB_OSD_GATE=1: the OSD gate.
+ *       KB_OSD_MARGIN=x: the chain's margin rule (also in `chain`).
+ *       HIST lines: for every word offered to the CRC, and for the frames
+ *       accepted right and wrong, its soft distance from what was received
+ *       (the magnitudes of the soft bits it contradicts over the sum of all
+ *       640, in steps of 0.005): what an acceptance gate on that distance
+ *       would keep of the one and of the other.  And the margin: how much
+ *       further the OSD list's second word is than its first (steps of
+ *       0.002), for every OSD run and for the frames accepted from the first
+ *       word; the FROM line counts those accepted from the sum-product's
+ *       own word and from a later word of the list.
  * Prints one summary line per run.  Not part of the modem: a bench tool.
  *
  * Copyright (C) 2026 Rhizomatica
@@ -210,7 +243,9 @@ static int make_frame(int ty, const world_t *w, bench_rng *r, uint8_t *f, arq_kb
 static struct LDPC L;
 static FILE *g_dump;
 /* KB_OSD_GATE=1: the chain's OSD gate on (decode_chain.h, DCHAIN_OSD_GATE) */
-static int osd_gate_env(void) { const char *e = getenv("KB_OSD_GATE"); return e && e[0] == '1'; }   /* KB_DUMP: per-hypothesis signals of chain_bench */
+static int osd_gate_env(void) { const char *e = getenv("KB_OSD_GATE"); return e && e[0] == '1'; }
+/* KB_OSD_MARGIN=x: the chain's margin rule (decode_chain.h, DCHAIN_OSD_MARGIN is 0.008); unset or 0: off */
+static float osd_margin_env(void) { const char *e = getenv("KB_OSD_MARGIN"); return e ? (float)atof(e) : 0.0f; }   /* KB_DUMP: per-hypothesis signals of chain_bench */
 
 typedef struct { long tried, converged, accepted; } hstat_t;
 
@@ -1159,8 +1194,11 @@ static int chain_bench(const char *chan_name, double x, int trials, unsigned lon
     freedv_set_known_bits(r_ch, 1);
     freedv_set_osd(r_ch, 1);
     freedv_set_osd_gate(r_ch, osd_gate_env());   /* KB_OSD_GATE=1: the chain's OSD gate */
+    freedv_set_osd_margin(r_ch, osd_margin_env());   /* KB_OSD_MARGIN=x: the margin rule */
     if (!freedv_get_osd(r_ch)) { fprintf(stderr, "the chain is not available\n"); return 1; }
     decode_chain_t *dc = decode_chain_new(&L, NULL);   /* for the controls: soft bits of our own */
+    decode_chain_set_osd_gate(dc, osd_gate_env() ? DCHAIN_OSD_GATE(decode_chain_checks(dc)) : 0);
+    decode_chain_set_osd_margin(dc, osd_margin_env());
     if (getenv("KB_DUMP") && !g_dump) {
         g_dump = fopen(getenv("KB_DUMP"), "a");
         if (g_dump) fprintf(g_dump, "# chan x type trial garbage raw_errors hyp(-1 none) true npinned nconflict sconflict spinned mean_abs_llr bp_unsat bp_iters hit_bp hit_osd accepted right ms\n");
@@ -1493,6 +1531,221 @@ static int chain_noise(int trials, unsigned long long seed)
     return 0;
 }
 
+/* ---- false accepts at the decoder's input (kb_bench fa) ---- */
+#define FA_BINS 140
+#define FA_BIN_W 0.005
+typedef struct {
+    crc_rule_t rule;
+    const float *llr;      /* the 640 soft bits as received (no pins) */
+    double sumabs;
+    long *tested;          /* histogram of every word offered */
+    int last_bin;
+} fa_crc_t;
+
+/* The word's soft distance from what was received, then the CRC rule.  The
+ * 640 sent bits are the 128 data bits and the 512 parity bits of the 768. */
+static int fa_crc(void *u, const uint8_t *cw, int cls)
+{
+    fa_crc_t *x = u;
+    double d = 0.0;
+    for (int i = 0; i < 640; i++) {
+        int b = cw[i < 128 ? i : i + 128] & 1;
+        if ((x->llr[i] < 0.0f) != (b != 0)) d += fabsf(x->llr[i]);
+    }
+    int bin = x->sumabs > 0.0 ? (int)(d / x->sumabs / FA_BIN_W) : 0;
+    if (bin >= FA_BINS) bin = FA_BINS - 1;
+    x->last_bin = bin;
+    x->tested[bin]++;
+    return rule_crc(&x->rule, cw, cls);
+}
+
+static void fa_hist(const char *pop, int gate, bool nodisc, float margin, const char *kind, const long *h)
+{
+    printf("HIST %s gate %d nodisc %d margin %.3f %s", pop, gate, nodisc ? 1 : 0, margin, kind);
+    for (int i = 0; i < FA_BINS; i++)
+        if (h[i]) printf(" %d:%ld", i, h[i]);
+    printf("\n");
+}
+
+static int false_accept(const char *pop, long trials, unsigned long long seed, bool nodisc)
+{
+    enum { P_NOISE, P_OTHER, P_CLEAN, P_OWN };
+    int p = !strcmp(pop, "noise") ? P_NOISE : !strcmp(pop, "other") ? P_OTHER : !strcmp(pop, "clean") ? P_CLEAN
+            : !strcmp(pop, "own") ? P_OWN : -1;
+    if (p < 0) { fprintf(stderr, "bad population %s\n", pop); return 1; }
+    static const int types[6] = { ARQ_KB_CALL, ARQ_KB_ACCEPT, ARQ_KB_STATUS, ARQ_KB_REQ, ARQ_KB_POLL, ARQ_KB_DISCONNECT };
+    static const int seeded_types[3] = { ARQ_KB_STATUS, ARQ_KB_REQ, ARQ_KB_POLL };
+    bench_rng rng;
+    bench_rng_seed(&rng, seed);
+    decode_chain_t *dc = decode_chain_new(&L, NULL);
+    if (!dc) { fprintf(stderr, "the chain is not available\n"); return 1; }
+    int gate = osd_gate_env();
+    decode_chain_set_osd_gate(dc, gate ? DCHAIN_OSD_GATE(decode_chain_checks(dc)) : 0);
+    float margin = osd_margin_env();
+    decode_chain_set_osd_margin(dc, margin);
+
+    long n_failed = 0, n_stock = 0, n_stock_wrong = 0, n_right = 0, n_wrong = 0, wrong_hyp = 0, wrong_osd0 = 0;
+    long decodes = 0, checks = 0, osd_runs = 0, gated = 0, hyps_held = 0;
+    long failed_by[NTYPES] = {0}, wrong_by[NTYPES] = {0};
+    static long h_tested[FA_BINS], h_right[FA_BINS], h_wrong[FA_BINS];
+    /* the margin: how much further from the input the list's second word is
+     * than its first, over the sum of the 640 magnitudes, in steps of 0.002.
+     * m_runs: every OSD run, by its margin and by the CRC classes its first
+     * word was offered to (1 or 2); m_right, m_wrong: the frames accepted
+     * from the list's first word.  Accepted elsewhere: the sum-product's own
+     * word (bp), a later word of the list (rank). */
+    static long m_runs1[FA_BINS], m_runs2[FA_BINS], m_right[FA_BINS], m_wrong[FA_BINS];
+    long right_bp = 0, right_rank = 0, wrong_bp = 0, wrong_rank = 0, bp_words = 0;
+    double t0 = cpu_thread_s();
+    for (long t = 0; t < trials; t++) {
+        /* the receiving station and the state it is in */
+        world_t w;
+        random_call(&rng, w.me);
+        random_call(&rng, w.peer);
+        w.sid = (uint8_t)(((int)(bench_rng_uniform(&rng) * 63) + 1) << 1);
+        w.seed = (uint16_t)(1 + bench_rng_uniform(&rng) * 65534.0);
+        int expects = types[(int)(bench_rng_uniform(&rng) * 6)];
+        uint8_t f[NB];
+        arq_kb_in_t in;
+        (void)make_frame(expects, &w, &rng, f, &in);       /* for the state; the frame is not sent */
+        arq_kb_set_t set;
+        arq_kb_predict(&in, &set);
+        if (nodisc) {
+            int n = 0;
+            for (int k = 0; k < set.n; k++)
+                if (set.h[k].type != ARQ_KB_DISCONNECT) set.h[n++] = set.h[k];
+            set.n = n;
+        }
+        crc_rule_t rule = { in.seeded ? w.seed : 0, 1 };
+
+        /* what arrives */
+        float llr[640];
+        bool have_frame = p != P_NOISE;
+        double ebn0 = 8.0;
+        if (!have_frame) {
+            double sd = (1.5 + 4.5 * bench_rng_uniform(&rng)) / 0.7978845608;   /* E|N(0,sd)| = 0.798 sd */
+            for (int i = 0; i < 640; i++) llr[i] = (float)(sd * bench_rng_gauss(&rng));
+        } else {
+            world_t o;
+            random_call(&rng, o.me);
+            random_call(&rng, o.peer);
+            o.sid = (uint8_t)(((int)(bench_rng_uniform(&rng) * 63) + 1) << 1);
+            do o.seed = (uint16_t)(1 + bench_rng_uniform(&rng) * 65534.0); while (o.seed == w.seed);
+            int ty = p == P_CLEAN ? seeded_types[(int)(bench_rng_uniform(&rng) * 3)]
+                                  : types[(int)(bench_rng_uniform(&rng) * 6)];
+            arq_kb_in_t in2;
+            if (p != P_OWN) (void)make_frame(ty, &o, &rng, f, &in2);   /* own: f is already the frame expected */
+            unsigned char bits[NB * 8];
+            int cw[768];
+            freedv_unpack(bits, f, NB * 8);
+            ldpc_encode_frame(&L, cw, bits);
+            ebn0 = p == P_CLEAN ? 8.0 : -4.0 + 6.0 * bench_rng_uniform(&rng);
+            double sig = sqrt(1.0 / (2.0 * (128.0 / 640.0) * pow(10.0, ebn0 / 10.0)));
+            for (int i = 0; i < 640; i++) {
+                double y = (cw[i] ? -1.0 : 1.0) + sig * bench_rng_gauss(&rng);
+                llr[i] = (float)(2.0 * y / (sig * sig));
+            }
+        }
+
+        fa_crc_t fx = { rule, llr, 0.0, h_tested, 0 };
+        for (int i = 0; i < 640; i++) fx.sumabs += fabsf(llr[i]);
+
+        /* the stock decode: the hard decisions and the CRC, as the receiver judges them */
+        uint8_t cwo[768], by[NB];
+        {
+            float l2[640];
+            memcpy(l2, llr, sizeof(l2));
+            int pcc = 0, it = 0;
+            ldpc_decode_frame(&L, &pcc, &it, cwo, l2);
+            if (rule_crc(&rule, cwo, 2) || rule_crc(&rule, cwo, 1)) {
+                freedv_pack(by, cwo, NB * 8);
+                n_stock++;
+                if (!have_frame || memcmp(by, f, NB)) {
+                    n_stock_wrong++;
+                    printf("WRONG stock pop %s seed %llu trial %ld\n", pop, seed, t);
+                }
+                continue;
+            }
+        }
+
+        /* a failed frame: the hypotheses in order, then nothing known (modem.c, known_bits_try) */
+        n_failed++;
+        failed_by[expects]++;
+        hyps_held += set.n;
+        int rc = 0, src = -1, mbin = 0;
+        decode_chain_stats_t st;
+#define FA_NOTE(ncls)                                                                             \
+    do {                                                                                          \
+        decodes++; checks += st.crc_checks; osd_runs += st.osd_runs; gated += st.osd_gated;       \
+        bp_words += st.bp_codeword;                                                               \
+        if (st.osd_runs) {                                                                        \
+            double m = st.osd_n >= 2 ? (st.osd_metric[1] - st.osd_metric[0]) / fx.sumabs : 1.0;   \
+            mbin = (int)(m / 0.002);                                                              \
+            if (mbin >= FA_BINS) mbin = FA_BINS - 1;                                              \
+            if (mbin < 0) mbin = 0;                                                               \
+            ((ncls) == 2 ? m_runs2 : m_runs1)[mbin]++;                                            \
+        }                                                                                         \
+    } while (0)
+        for (int k = 0; k < set.n && !rc; k++) {
+            int cls = set.h[k].crc_class;
+            rc = decode_chain_run(dc, llr, set.h[k].value, set.h[k].mask, ARQ_KB_BYTES, &cls, 1, fa_crc, &fx, cwo, &st);
+            FA_NOTE(1);
+            if (rc) src = set.h[k].type;
+        }
+        if (!rc) {
+            int cl[2], ncl = 0;
+            if (rule.seed) cl[ncl++] = 2;
+            cl[ncl++] = 1;
+            rc = decode_chain_run(dc, llr, NULL, NULL, 0, cl, ncl, fa_crc, &fx, cwo, &st);
+            FA_NOTE(ncl);
+            if (rc) src = 0;
+        }
+#undef FA_NOTE
+        if (!rc) continue;
+        freedv_pack(by, cwo, NB * 8);
+        if (have_frame && !memcmp(by, f, NB)) {   /* the frame as sent: ours, or another station's plain one */
+            n_right++;
+            h_right[fx.last_bin]++;
+            if (st.hit_bp) right_bp++;
+            else if (st.hit_rank[0]) m_right[mbin]++;
+            else right_rank++;
+            continue;
+        }
+        n_wrong++;
+        h_wrong[fx.last_bin]++;
+        if (st.hit_bp) wrong_bp++;
+        else if (st.hit_rank[0]) m_wrong[mbin]++;
+        else wrong_rank++;
+        wrong_by[expects]++;
+        if (src) wrong_hyp++; else wrong_osd0++;
+        printf("WRONG chain pop %s seed %llu trial %ld state-expects %s by %s class %d from %s distance %.3f margin %.3f ebn0 %.1f "
+               "bytes ", pop, seed, t, arq_kb_type_name(expects), src ? arq_kb_type_name(src) : "osd0", rc,
+               st.hit_bp ? "bp" : st.hit_rank[0] ? "list1" : "list2+", (fx.last_bin + 0.5) * FA_BIN_W,
+               st.hit_bp ? -1.0 : (mbin + 0.5) * 0.002, have_frame ? ebn0 : -99.0);
+        for (int i = 0; i < NB; i++) printf("%02x", by[i]);
+        printf("\n");
+    }
+    double cpu = cpu_thread_s() - t0;
+    printf("FA pop %s trials %ld seed %llu gate %d nodisc %d margin %.3f | stock accepted %ld wrong %ld | failed %ld hyps %ld decodes %ld "
+           "crc_checks %ld osd_runs %ld gated %ld | accepted right %ld wrong %ld (hyp %ld osd0 %ld) | cpu_s %.1f | failed/wrong by state",
+           pop, trials, seed, gate, nodisc ? 1 : 0, margin, n_stock, n_stock_wrong, n_failed, hyps_held, decodes, checks, osd_runs, gated,
+           n_right, n_wrong, wrong_hyp, wrong_osd0, cpu);
+    for (int k = 0; k < 6; k++) printf(" %s %ld/%ld", arq_kb_type_name(types[k]), failed_by[types[k]], wrong_by[types[k]]);
+    printf("\n");
+    fa_hist(pop, gate, nodisc, margin, "tested", h_tested);
+    fa_hist(pop, gate, nodisc, margin, "right", h_right);
+    fa_hist(pop, gate, nodisc, margin, "wrong", h_wrong);
+    fa_hist(pop, gate, nodisc, margin, "margin_runs_1class", m_runs1);
+    fa_hist(pop, gate, nodisc, margin, "margin_runs_2classes", m_runs2);
+    fa_hist(pop, gate, nodisc, margin, "margin_right_list1", m_right);
+    fa_hist(pop, gate, nodisc, margin, "margin_wrong_list1", m_wrong);
+    printf("FROM pop %s gate %d nodisc %d margin %.3f | sum-product words that were codewords holding their pins %ld | "
+           "accepted right: bp %ld list2+ %ld | accepted wrong: bp %ld list2+ %ld\n", pop, gate, nodisc ? 1 : 0, margin, bp_words,
+           right_bp, right_rank, wrong_bp, wrong_rank);
+    decode_chain_free(dc);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     init_model();
@@ -1524,10 +1777,13 @@ int main(int argc, char **argv)
         return floor_deliver(argv[2], atof(argv[3]), atoi(argv[4]), strtoull(argv[5], NULL, 10), ty,
                              argc >= 8 && !strcmp(argv[7], "wrongseed"));
     }
+    if (argc >= 5 && !strcmp(argv[1], "fa"))
+        return false_accept(argv[2], atol(argv[3]), strtoull(argv[4], NULL, 10), argc >= 6 && !strcmp(argv[5], "nodisc"));
     if (argc >= 4 && !strcmp(argv[1], "floornoise"))
         return floor_noise(atoi(argv[2]), strtoull(argv[3], NULL, 10));
     fprintf(stderr,
             "usage: kb_bench deliver CHAN X TRIALS SEED TYPE [wrongseed]\n"
+            "       kb_bench fa noise|other|clean|own TRIALS SEED [nodisc]\n"
             "       kb_bench chain CHAN X TRIALS SEED TYPE [wrongseed]\n"
             "       kb_bench chainnoise TRIALS SEED\n"
             "       kb_bench noise TRIALS SEED\n"

@@ -76,7 +76,6 @@
 #define CFG_KEY_RX_PROFILE_TRACK    "audio:rx_profile_track"
 #define CFG_KEY_RX_NOISE_WEIGHT     "audio:rx_noise_weight"
 #define CFG_KEY_RX_BLANKER          "audio:rx_blanker"
-#define CFG_KEY_RX_NOTCH            "audio:rx_notch"
 #define CFG_KEY_RX_BANDSTOP         "audio:rx_bandstop"
 #define CFG_KEY_RX_IMPROVEMENTS     "audio:rx_improvements"
 #define CFG_KEY_CHANSTATS           "main:chanstats"
@@ -87,6 +86,7 @@
 #define CFG_KEY_RX_MFSK_ITERATIVE   "audio:rx_mfsk_iterative"
 #define CFG_KEY_RX_MFSK_KB_LOOP     "audio:rx_mfsk_kb_loop"
 #define CFG_KEY_PULSE_KEEPALIVE     "audio:pulse_keepalive"
+#define CFG_KEY_RX_NOTCH            "audio:rx_notch"
 #define CFG_KEY_RX_EARLY_STOP       "audio:rx_early_stop"
 #define CFG_KEY_TNC_KEEPALIVE_S     "tnc:keepalive_s"
 #define CFG_KEY_TNC_BUFFER_REPORT_MS "tnc:buffer_report_ms"
@@ -201,9 +201,6 @@ typedef struct {
     float    rx_blanker;            /* Impulse blanker threshold on the captured
                                     * audio (issue #8): 0 off (default), else
                                     * 1..100; 8 is the recommended value. */
-    bool     rx_notch;              /* Automatic notch for steady carriers on
-                                    * the captured audio (issue #7).  false
-                                    * (default) off. */
     bool     rx_bandstop;           /* Band-stop for a narrow keyed foreign
                                     * signal inside a wide mode's passband
                                     * (issue #30, phase 1).  false (default)
@@ -251,6 +248,10 @@ typedef struct {
     bool     pulse_keepalive;       /* PulseAudio: keep playback fed with
                                     * silence between transmissions (#591);
                                     * costs idle CPU, so off by default. */
+    bool     rx_notch;              /* Automatic notch for steady carriers in
+                                    * the captured audio, before every
+                                    * decoder.  false (default): the audio
+                                    * reaches the decoders as always. */
     bool     rx_early_stop;         /* Abandon LDPC decodes that are going
                                     * nowhere (DATAC1 only).  false
                                     * (default) runs every decode to its

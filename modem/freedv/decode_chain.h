@@ -47,7 +47,18 @@ typedef struct {
    * half); <= 0: never skip, the chain as it was.  DCHAIN_OSD_GATE() is the
    * measured value. */
   int osd_max_unsat;
+  /* The margin rule (docs/FALSE-ACCEPT-FINDINGS.md): > 0, only the OSD
+   * list's first word is offered to the CRC, and only when the second word
+   * is at least this much further from the input than the first, as a
+   * fraction of the sum of the input's magnitudes.  On soft bits with no
+   * frame in them the first two words are almost as far as each other, so
+   * the rule keeps nearly all of them from the CRC; 0: the chain as it was
+   * (every word of the list offered).  DCHAIN_OSD_MARGIN is the measured
+   * value. */
+  float osd_min_margin;
 } decode_chain_cfg_t;
+
+#define DCHAIN_OSD_MARGIN 0.008f
 
 /* The OSD gate for a code of m parity checks: 135/256 of them, 270 of
  * DATAC16's 512 (a random word leaves about half).  Measured with
@@ -67,7 +78,14 @@ typedef struct {
   long hit_osd;       /* delivered from the OSD list */
   long hit_rank[DCHAIN_MAX_LIST]; /* ...at each list position */
   long osd_gated;     /* OSD runs skipped by the gate (osd_max_unsat) */
+  long osd_margin_refused; /* OSD lists the margin rule kept from the CRC */
   int bp_unsat;       /* a call's only: parity checks the capped BP left unsatisfied */
+  /* a call's only: the OSD list as it came, best first -- how many words and
+   * each one's soft distance from the input (the magnitudes of the soft bits
+   * it contradicts).  For the benches: the chain itself accepts on the CRC
+   * alone. */
+  int osd_n;
+  float osd_metric[DCHAIN_MAX_LIST];
 } decode_chain_stats_t;
 
 /* Is the frame in cw (the codeword in the decoder's layout, data bits first,
@@ -81,6 +99,8 @@ void            decode_chain_free(decode_chain_t *c);
 
 /* Change a chain's gate (cfg.osd_max_unsat; <= 0: off). */
 void decode_chain_set_osd_gate(decode_chain_t *c, int max_unsat);
+/* Change a chain's margin rule (cfg.osd_min_margin; <= 0: off). */
+void decode_chain_set_osd_margin(decode_chain_t *c, float min_margin);
 /* The code's number of parity checks, for DCHAIN_OSD_GATE(). */
 int  decode_chain_checks(const decode_chain_t *c);
 

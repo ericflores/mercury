@@ -57,7 +57,49 @@ interferers). The answer wanted: the shortest knock that is found nine
 times in ten at the MFSK floor's threshold with fewer than one false alarm
 an hour.
 
-### Phase 1: the knock
+### Phase 0, measured (2026-12-03)
+
+Raw output in `docs/connection-audit-results/scan/` and `knock/`; the
+reasoning in `CONNECTION-AUDIT-AND-PLAN.md`, section 4.2.
+
+- **The problem is geometry.** `utils/scan_bench.sh` (real binaries, a
+  host that scans, a channel stayed on 4, 8 or 15 s, 0.5 s deaf, +5 and
+  −9 dB, 8 calls a cell): with 2 channels 6 or 7 of 8 calls connect
+  within 30 s; with 4 channels 4 of 8, at every stay and both levels. The
+  connects come from CALLs 1 to 3.
+  Without the 27 s CALLs (`call_mfsk500 = false`) the count is the same.
+- **The existing 0.64 s pattern is short enough.** Through the streaming
+  window (`utils/pattern_probe wcurve 200`): 91 % at −13 dB, 99 % at
+  −12 dB, 100 % from −11 dB, the same 25 Hz off tune. On white noise it
+  is about as sensitive as a DATAC16 CALL, not more; upstream measured it
+  about 3 dB worse on fast fading. Its gain is time. Shorter patterns were
+  not built: one every 1.8 s already falls inside every stay of 3 s or
+  more.
+- **False detections:** 3 in 24 h of white noise; none on Mercury's own
+  modes. Real bands: not measured; needs recordings.
+- **The gateway side exists.** `arrival_hold` (`datalink_arq/arq.c`)
+  reports PENDING when a CALL decoder locks, repeats it while the lock
+  lasts, and cancels 2 s after a lock that was not a CALL for this
+  station. A knock needs the same hold with its own, shorter, limit.
+- **A knock for one gateway exists too:** the hail pattern with a
+  4-symbol suffix that hashes a callsign (`mfsk_set_hail_target`,
+  `modem/mfsk/mfsk.h`); no live path sends it.
+- **Arithmetic for phase 1:** a knock every 1.8 s for one scan cycle,
+  then the CALL: 16 to 25 s to a connect against 4 channels of 4 s,
+  whatever the moment of the call.
+
+### Phase 1 as now planned
+
+1. Caller, `call_knock = N`: after a first plain CALL (which costs
+   nothing against a gateway that is listening), knocks every 1.8 s for N
+   seconds, listening between them; on the gateway's answer pattern, or at
+   the end, the CALL.
+2. Listener, `knock_pending = true`: a knock sets the arrival hold for one
+   CALL's worth of time and, optionally, is answered with a pattern.
+3. Bench: `scan_bench.sh` with both switches, 4 channels of 4 s and of
+   3 s. Target: 95 % connected within 30 s.
+
+### Phase 1: the knock (as first written)
 
 - Caller: `call_knock = N` sends the knock repeated for N seconds (one scan
   cycle of the gateway it calls) and then the CALL as today.

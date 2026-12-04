@@ -52,6 +52,94 @@ date: tick what is done, and correct what turns out wrong.
   merged 2026-12-01. Only difference: ours also moved the postamble
   search's restart (`SCAN_OVERLAP_SYMB + 2`); no measured effect.
 
+## Upstream's reply of 2026-12-04 (Pedro Messetti, issue 699)
+
+**Merged into `mercuryv2`: #702 (LDPC early stop) and #703 (carrier
+notch).** "The method worked well: small PRs, off by default, measured
+on the stock tools, and reviewed one at a time. Let's keep that pace."
+No upstream PR of this fork is open now.
+
+What he asked for next, each as its own PR:
+
+1. **The agreed order continues:** the impulse blanker, then the
+   telemetry line, the band-stop, the noise weights. (The blanker is on
+   hold by the owner's decision of 2026-12-01, below; whether to lift it
+   or to tell upstream why it waits is the owner's call.)
+2. **`rx_ldpc_fast` may come earlier** than its place: many stations run
+   on a Raspberry Pi, "a 5x faster failed decode matters more there than
+   any dB". Conditions, and where each stands on the development branch:
+
+   | condition | state |
+   |---|---|
+   | a test that runs every code through the stock decoder and the fast one on random codewords at each code's cliff, and requires identical bits, iteration counts and `parityCheckCount` | done (2026-12-04): `test_identical_at_each_codes_cliff` in `tests/modem/test_ldpc_flat.c`: the 25 codes of `ldpc_codes[]`, the cliff found per code by bisection, decodes there and 0.4 dB either side, each code required to show both failed and converged decodes (converging in up to 98 of 100 iterations); posterior compared too. Seven kernels on the x86 runner |
+   | each path (scalar, SSE2, AVX2, AVX-512, NEON) forced through a function call, not an environment variable read in the decoder | done: `ldpc_flat_force()` and `ldpc_flat_new_variant()`; `getenv("MERCURY_LDPC_SIMD")` is gone from `ldpc_flat.c` and read once in `modem/modem_freedv.c` instead. The tests loop over `ldpc_flat_variants()`, so a runner covers every kernel its CPU executes. NEON runs only in the macOS arm64 unit-test job; the Linux arm64 and armhf builds are cross-compiled and not run, so a Raspberry Pi is covered by a run on the owner's machines (`utils/pi_ldpc_simd.sh`): to say in the PR |
+   | a scalar fallback for every other CPU | there since the first version (`"scalar"`, always first in `ldpc_flat_variants()`) |
+
+   "If that holds, a separate switch may not be needed at all": the fast
+   decoder could replace the old one, perhaps after one release behind
+   the switch. The branch `feat/ldpc-fast` was **authorised by the owner
+   on 2026-12-04**. **Pushed 2026-12-04** (three commits on upstream
+   `86f218b7`; the text and the steps for the owner are in
+   `docs/improvements/pr-texts/ldpc-fast.md`). The upstream version builds
+   the decoder when the instance is opened (`ldpc_flat_attach()`), takes
+   the first of AVX-512, AVX2, SSE2, NEON by a fixed order (no timing, no
+   lock, no global), ships four kernels (the AVX2 and SSE2 ones are the
+   fork's no-gather variants under the plain names) and adds a
+   per-instance decode count so the tests can see the switch reach the
+   decoder. Verified there: `make -C tests test`, ASan/UBSan, TSan, a
+   32-bit x87 build of the two tests, `make integration-test` off and on,
+   three mutations. The PR is the flat decoder
+   and its kernels only (proposal 39), not the OSD kernels
+   (`ldpc_osd.c` still reads `MERCURY_OSD_SIMD` with `getenv`: to change
+   the same way before OSD is sent).
+3. **`rx_known_bits` and `rx_osd` need a measurement before they are
+   PRs.** Every frame is protected only by its CRC16; each extra decode
+   of a failed frame is one more chance in 65,536 of a wrong codeword
+   passing. With 2 known-bit guesses and 4 OSD candidates, about 8
+   candidates a failed frame: a false accept about every 8,000 failed
+   control frames, and a frame recovered with pinned bits looks exactly
+   like the frame the ARQ expected. "No wrong frame in 2,117 recoveries"
+   does not measure it. To measure:
+   - noise only, and the frames of another session (a different CRC
+     seed), with every recovery switch on, for at least 10^6 failed-frame
+     attempts: wrong frames per attempt, enough to see a rate near 10^-4
+     and to bound it below 10^-5;
+   - the effective number of CRC tests per failed frame, as a figure in
+     the findings document;
+   - consider leaving DISCONNECT out of the guesses: a wrong one ends a
+     working session, a missed one costs a timeout.
+
+   **State (2026-12-04): measured locally, and the bound is not met as
+   built** (`docs/FALSE-ACCEPT-FINDINGS.md`). 13.3 CRC tests per failed
+   frame on noise, 2.5e-4 wrong frames per failed frame measured (9 in
+   35,999; 21 in 135,088 over every population, 24.8 predicted from the
+   tests). A margin rule added to the chain as an option, off by default
+   (only the OSD list's first word, and only when the second is 0.008 of
+   the soft bits' magnitudes further): 0.049 tests per failed noise frame,
+   7.5e-7 predicted, for 81 % of the recoveries kept (82 % of the chain's
+   gain over known bits alone on real bursts, 4 rows of 300). Without the
+   DISCONNECT guess: a fifth fewer tests; 3 of the 21 wrong frames were a
+   DISCONNECT. The 10^6 run that counts it is `utils/amd_false_accept.sh`
+   on the owner's desktop (about 35 core-hours). To decide with its
+   result: whether the margin rule becomes part of `rx_osd` (then with a
+   modem switch or built in), and whether DISCONNECT leaves the guesses.
+   Not a PR before that.
+4. **`rx_mfsk_iterative`** fits the usual pattern and comes after the
+   list above.
+5. **`rx_improvements` / `MERCURY_RX_ALL` last**, once most switches are
+   upstream. On the fork it now also turns on `rx_ldpc_fast` and
+   `rx_mfsk_iterative`, so results taken with it do not compare with
+   upstream's.
+6. **For the outside bench (Shaun):** the commit of the branch and the
+   exact switches of each run; first all switches off, checked against
+   plain `mercuryv2`; above all, any frame delivered that was not the one
+   sent.
+
+Order of work that follows (owner to confirm): `rx_ldpc_fast` as the next
+PR; the false-accept measurement of item 3 in parallel, since it is a
+bench run and no PR; then the telemetry line, the band-stop and the
+noise weights; the blanker when its question is answered.
+
 ## What upstream asked for (requirements for every PR)
 
 1. **Code and tests only**: the feature, its switch (ini key and

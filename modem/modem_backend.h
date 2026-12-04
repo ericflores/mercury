@@ -48,6 +48,15 @@ typedef struct {
     uint8_t mask[MODEM_KB_MAX_BYTES];     /* MSB first, as the frame's bytes */
 } modem_kb_hyp_t;
 
+/* Reads a backend's optional receive paths took and those they delivered
+ * (rx_recovery).  A read is one decode of a frame's symbols that the stock
+ * decode had failed; the MFSK receiver may read a frame more than once. */
+typedef struct {
+    unsigned long loop_reads, loop_ok;       /* the demodulator-decoder loop (rx_mfsk_iterative) */
+    unsigned long kb_reads, kb_ok;           /* known bits on the floor (rx_known_bits) */
+    unsigned long kbloop_reads, kbloop_ok;   /* known bits through the loop (rx_mfsk_kb_loop) */
+} modem_rx_recovery_t;
+
 /* Every function takes the instance context. TX builders write int16 passband
  * samples and return the sample count; rawdata_rx returns decoded frame bytes
  * (0 when no CRC-valid frame is available yet). All rates are 8 kHz passband.
@@ -155,6 +164,13 @@ struct modem_backend {
      * under the instance lock. */
     int   (*kb_set)(void *ctx, const modem_kb_hyp_t *h, int n);
     int   (*kb_hit)(void *ctx, int *npinned);
+    /* What the recovery switches did, for the one INFO line a session ends
+     * with (modem.c, rx_recovery_report; both optional, under the instance
+     * lock).  kb_crc_checks: the CRC tests the decode chain has made on
+     * this instance since it was opened.  rx_recovery: add this instance's
+     * counts of reads to *sum and zero them. */
+    long  (*kb_crc_checks)(void *ctx);
+    void  (*rx_recovery)(void *ctx, modem_rx_recovery_t *sum);
 };
 
 static inline bool modem_codec_valid(const modem_codec_t *c)

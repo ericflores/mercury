@@ -6,6 +6,7 @@
 
 #include "modem_freedv.h"
 #include "freedv_api.h"
+#include "ldpc_flat.h"
 #include "codec2_ofdm.h"
 #include "../common/hermes_log.h"
 #include "../datalink_arq/arq_protocol.h" /* ARQ_CONTROL_MODE */
@@ -187,6 +188,16 @@ void modem_freedv_set_ldpc_fast(int on)
 
 static int ldpc_fast_setting(void)
 {
+    /* MERCURY_LDPC_SIMD=<kernel> for benches: read here, once, and handed to
+     * the decoder by a call (the decoder itself reads no environment).  A
+     * kernel this CPU does not run falls back to the static order. */
+    static int simd_read;
+    if (!simd_read) {
+        simd_read = 1;
+        const char *s = getenv("MERCURY_LDPC_SIMD");
+        if (s && *s && ldpc_flat_force(s) != 0)
+            ldpc_flat_force("fixed");
+    }
     const char *e = getenv("MERCURY_LDPC_FAST");
     if (!e || !*e)
         return g_ldpc_fast || modem_freedv_rx_all();
@@ -429,6 +440,13 @@ static int  fdv_kb_redecode(void *ctx, const uint8_t *known, const uint8_t *mask
     return freedv_get_bits_per_modem_frame(FDV(ctx)) / 8;
 }
 
+static long fdv_kb_crc_checks(void *ctx)
+{
+    long calls, bp, osd, crc = 0, hb, ho;
+    freedv_get_osd_counts(FDV(ctx), &calls, &bp, &osd, &crc, &hb, &ho);
+    return crc;
+}
+
 static int  fdv_kb_osd(void *ctx, uint8_t *bytes_out, int *crc_class)
 {
     int cls = freedv_redecode_osd(FDV(ctx), bytes_out);
@@ -468,4 +486,5 @@ const modem_backend_t modem_backend_freedv = {
     .kb_failed        = fdv_kb_failed,
     .kb_redecode      = fdv_kb_redecode,
     .kb_osd           = fdv_kb_osd,
+    .kb_crc_checks    = fdv_kb_crc_checks,
 };

@@ -84,11 +84,11 @@ static void test_masks_are_part_a(void)
 {
     arq_kb_hyp_t h;
     TEST_ASSERT_TRUE(arq_kb_accept(&h, 0x34, "TESTA", "TESTB"));
-    check_mask(&h, "ecffffffffff0000f000ffffffff", 81, ARQ_KB_CRC_PLAIN);
+    check_mask(&h, "ecffffffffff0000e000ffffffff", 80, ARQ_KB_CRC_PLAIN);
     TEST_ASSERT_TRUE(arq_kb_call(&h, "TESTB"));
     check_mask(&h, "ec80ffff00000000000000000000", 22, ARQ_KB_CRC_PLAIN);
-    /* an ACCEPT of a session whose CALL offered encryption: its answer is the
-     * callee's */
+    /* the same whether or not the CALL offered encryption: the answer bit is
+     * a field of the parser's, never pinned */
     TEST_ASSERT_TRUE(arq_kb_accept(&h, 0x35, "TESTA", "TESTB"));
     check_mask(&h, "ecffffffffff0000e000ffffffff", 80, ARQ_KB_CRC_PLAIN);
     TEST_ASSERT_TRUE(arq_kb_carousel(&h, ARQ_KB_STATUS));
@@ -179,6 +179,143 @@ static void test_values_match_the_builders(void)
         TEST_ASSERT_TRUE(arq_kb_disconnect(&h, (uint8_t)(sid ^ 0x02)));
         TEST_ASSERT_FALSE(matches(&h, f));
     }
+}
+
+/* The masks follow the parsers.  Every CALL, ACCEPT and DISCONNECT the
+ * builders make, with every legal value of each field, (1) is taken by the
+ * receiver's own checks and (2) matches the hypothesis; and (3) flipping any
+ * one pinned bit must make the receiver drop the frame.  A pinned bit whose
+ * flip the receiver still takes is a bit the parser reads as variable: the
+ * mask knows more than the parser, and a build whose connect frame grows a
+ * field there would lose every recovery of that frame with nothing to show
+ * for it.  `loose` gathers those bits; for the CALL and the ACCEPT there
+ * must be none.  The DISCONNECT's are listed: its flags, sequence, ack and
+ * delay bytes, which the receiver does not read and this minor's builder
+ * always sends as zero (arq_known_bits.c says why that holds). */
+static bool accept_taken(const uint8_t *f, uint8_t sid, const char *me, const char *peer)
+{
+    arq_accept_t a;
+    return arq_protocol_connect_compatible(f) &&
+           arq_protocol_parse_accept(f, ARQ_CONTROL_FRAME_SIZE, &a) == 0 &&
+           a.session_id == (sid & ARQ_CONNECT_SESSION_MASK) &&
+           arq_protocol_connect_dst_matches(f, ARQ_CONTROL_FRAME_SIZE, me) &&
+           a.called_crc == arq_protocol_callsign_crc16(peer);
+}
+
+static bool call_taken(const uint8_t *f, const char *me)
+{
+    uint8_t sid; char caller[CALLSIGN_MAX_SIZE]; int bw; bool txm;
+    return arq_protocol_connect_version_ok(f, ARQ_CONTROL_FRAME_SIZE) &&
+           !(f[ARQ_CONNECT_SESSION_IDX] & ARQ_CONNECT_ACCEPT_FLAG) &&
+           arq_protocol_connect_compatible(f) &&
+           arq_protocol_parse_call(f, ARQ_CONTROL_FRAME_SIZE, &sid, caller, &bw, &txm) == 0 &&
+           arq_protocol_connect_dst_matches(f, ARQ_CONTROL_FRAME_SIZE, me);
+}
+
+static bool disconnect_taken(const uint8_t *f, uint8_t sid)
+{
+    arq_frame_hdr_t hdr;
+    return arq_protocol_decode_hdr(f, ARQ_CONTROL_FRAME_SIZE, &hdr) == 0 &&
+           hdr.packet_type == PACKET_TYPE_ARQ_CONTROL && hdr.subtype == ARQ_SUBTYPE_DISCONNECT &&
+           hdr.session_id == sid;                  /* arq.c's frame handler, fsm's session check */
+}
+
+typedef bool (*taken_fn)(const uint8_t *f, const void *who);
+typedef struct { uint8_t sid; const char *me, *peer; } who_t;
+static bool t_accept(const uint8_t *f, const void *w) { const who_t *x = w; return accept_taken(f, x->sid, x->me, x->peer); }
+static bool t_call(const uint8_t *f, const void *w) { const who_t *x = w; return call_taken(f, x->me); }
+static bool t_disc(const uint8_t *f, const void *w) { const who_t *x = w; return disconnect_taken(f, x->sid); }
+
+static long g_flip_frames;
+static void flip_pinned(const arq_kb_hyp_t *h, const uint8_t *f, taken_fn taken, const who_t *w, uint8_t *loose)
+{
+    TEST_ASSERT_TRUE_MESSAGE(taken(f, w), "the receiver does not take a frame its own builder made");
+    TEST_ASSERT_TRUE_MESSAGE(matches(h, f), "a built frame does not carry what is pinned");
+    g_flip_frames++;
+    for (int i = 0; i < ARQ_KB_BYTES; i++)
+        for (int b = 0; b < 8; b++) {
+            if (!(h->mask[i] >> b & 1)) continue;
+            uint8_t g[ARQ_CONTROL_FRAME_SIZE];
+            memcpy(g, f, sizeof(g));
+            g[i] ^= (uint8_t)(1u << b);
+            if (taken(g, w)) loose[i] |= (uint8_t)(1u << b);
+        }
+}
+
+static void test_masks_follow_the_parsers(void)
+{
+    static const int bws[] = { ARQ_BANDWIDTH_NARROW_HZ, ARQ_BANDWIDTH_FULL_HZ, ARQ_BANDWIDTH_TACTICAL_HZ };
+    static const float snrs[] = { NAN, -30.0f, 0.0f, 29.0f };
+    static const uint16_t nonces[] = { 0x0000, 0xFFFF, 0x5A5A, 0x0001, 0x8000 };
+    static const char *calls[][2] = { { "TESTA", "TESTB" }, { "K1ABC-15", "PY2XYZ" }, { "AB1", "ZZ9ZZZ-1" } };
+    uint8_t loose[ARQ_KB_BYTES], f[ARQ_CONTROL_FRAME_SIZE + 2];
+    char got[2 * ARQ_KB_BYTES + 1];
+    arq_kb_hyp_t h;
+    init_model();
+    TEST_ASSERT_EQUAL_INT(ARQ_KB_BYTES, ARQ_CONTROL_FRAME_SIZE);
+
+    /* ACCEPT: every bandwidth, start rung, deaf bit, encryption answer (only
+     * to an offer), TX-MFSK bit, session id, and a spread of SNR and nonce */
+    memset(loose, 0, sizeof(loose));
+    g_flip_frames = 0;
+    for (int c = 0; c < 3; c++)
+    for (int sid = 2; sid < 128; sid++)
+    for (int bw = 0; bw < 3; bw++)
+    for (int lv = 0; lv < 7; lv++)
+    for (int v = 0; v < 8; v++) {          /* deaf, tx_mfsk, crypto */
+        bool crypto = v & 4;
+        if (crypto && !(sid & ARQ_CALL_CRYPTO_OFFER)) continue;
+        who_t w = { (uint8_t)sid, calls[c][0], calls[c][1] };
+        memset(f, 0, sizeof(f));
+        TEST_ASSERT_EQUAL_INT(ARQ_CONTROL_FRAME_SIZE,
+                              arq_protocol_build_accept(f, sizeof(f), w.sid, w.peer, w.me, bws[bw], lv, v & 1,
+                                                        snrs[(sid + lv) % 4], nonces[(sid + bw + v) % 5],
+                                                        (v & 2) != 0, crypto));
+        TEST_ASSERT_TRUE(arq_kb_accept(&h, w.sid, w.me, w.peer));
+        flip_pinned(&h, f, t_accept, &w, loose);
+    }
+    hex14(loose, got);
+    printf("# ACCEPT: %ld frames, each pinned bit flipped; still taken: %s\n", g_flip_frames, got);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("0000000000000000000000000000", got,
+                                     "arq_kb_accept pins a bit that arq_protocol_parse_accept reads as variable");
+
+    /* CALL: every session id (its low bit the encryption offer), bandwidth
+     * and TX-MFSK bit */
+    memset(loose, 0, sizeof(loose));
+    g_flip_frames = 0;
+    for (int c = 0; c < 3; c++)
+    for (int sid = 2; sid < 128; sid++)
+    for (int bw = 0; bw < 3; bw++)
+    for (int txm = 0; txm < 2; txm++) {
+        who_t w = { (uint8_t)sid, calls[c][0], calls[c][1] };
+        memset(f, 0, sizeof(f));
+        TEST_ASSERT_EQUAL_INT(ARQ_CONTROL_FRAME_SIZE,
+                              arq_protocol_build_call(f, sizeof(f), w.sid, w.peer, w.me, bws[bw], txm));
+        TEST_ASSERT_TRUE(arq_kb_call(&h, w.me));
+        flip_pinned(&h, f, t_call, &w, loose);
+    }
+    hex14(loose, got);
+    printf("# CALL: %ld frames, each pinned bit flipped; still taken: %s\n", g_flip_frames, got);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("0000000000000000000000000000", got,
+                                     "arq_kb_call pins a bit that arq_protocol_parse_call reads as variable");
+
+    /* DISCONNECT: every session id and SNR byte.  The receiver reads the
+     * type, the subtype and the session id; the flags, sequence, ack and
+     * delay bytes are this minor's builder's zeros. */
+    memset(loose, 0, sizeof(loose));
+    g_flip_frames = 0;
+    for (int sid = 0; sid < 256; sid++)
+    for (int snr = 0; snr < 256; snr++) {
+        who_t w = { (uint8_t)sid, NULL, NULL };
+        memset(f, 0, sizeof(f));
+        TEST_ASSERT_EQUAL_INT(ARQ_FRAME_HDR_SIZE, arq_protocol_build_disconnect(f, sizeof(f), w.sid, (uint8_t)snr));
+        TEST_ASSERT_TRUE(arq_kb_disconnect(&h, w.sid));
+        flip_pinned(&h, f, t_disc, &w, loose);
+    }
+    hex14(loose, got);
+    printf("# DISCONNECT: %ld frames, each pinned bit flipped; still taken: %s\n", g_flip_frames, got);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("1f00ff00ffff00ff000000000000", got,
+                                     "the DISCONNECT's builder-constant pins changed: see arq_known_bits.c");
 }
 
 static int types(const arq_kb_set_t *s, int i) { return i < s->n ? s->h[i].type : ARQ_KB_NONE; }
@@ -500,7 +637,7 @@ static void test_floor_layouts(void)
     arq_kb_hyp_t h;
     uint8_t v[ARQ_KB_FLOOR_BYTES], m[ARQ_KB_FLOOR_BYTES];
     struct { int ty; int bits; } want[] = {
-        { ARQ_KB_CALL, 22 + 84 * 8 }, { ARQ_KB_ACCEPT, 81 + 84 * 8 }, { ARQ_KB_DISCONNECT, 56 + 90 * 8 },
+        { ARQ_KB_CALL, 22 + 84 * 8 }, { ARQ_KB_ACCEPT, 80 + 84 * 8 }, { ARQ_KB_DISCONNECT, 56 + 90 * 8 },
         { ARQ_KB_STATUS, 8 + 92 + 83 * 8 }, { ARQ_KB_REQ, 8 + 81 + 83 * 8 }, { ARQ_KB_POLL, 8 + 64 + 83 * 8 },
     };
     for (size_t k = 0; k < sizeof(want) / sizeof(want[0]); k++) {
@@ -582,6 +719,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_masks_are_part_a);
     RUN_TEST(test_values_match_the_builders);
+    RUN_TEST(test_masks_follow_the_parsers);
     RUN_TEST(test_predict_by_state);
     RUN_TEST(test_publish_only_when_asked);
     RUN_TEST(test_sessions_every_control_frame);

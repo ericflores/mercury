@@ -73,11 +73,68 @@ struct ldpc_flat {
   float *cmsg;  /* E: check-to-variable message */
   const struct ldpc_simd_ops *ops; /* NULL: the scalar loop below */
   struct ldpc_simd *simd;
+  struct ldpc_scalar2 *s2; /* the "scalar2" variant: plain C, laid out for CPUs without SIMD */
+  struct ldpc_scalar3 *s3; /* "scalar3": the same aim, one message word per edge (ldpc_scalar3.c) */
+  struct ldpc_neon3 *n3;   /* "neon3": NEON with phi0 as a pass of its own (ldpc_neon3.c) */
+  struct ldpc_neon4 *n4;   /* "neon4", "neon4p": NEON, phi0 where the value is made (ldpc_neon4.c) */
+  int n4_prefetch;
+  struct ldpc_neon5 *n5;   /* "neon5": NEON, phi0 from the float-keyed tables (ldpc_neon5.c) */
 };
+
+struct ldpc_scalar2;
+struct ldpc_scalar2 *ldpc_scalar2_create(const struct ldpc_graph *g);
+void ldpc_scalar2_destroy(struct ldpc_scalar2 *s);
+int ldpc_scalar2_decode(struct ldpc_scalar2 *s, const struct LDPC *ldpc, uint8_t out_char[],
+                        const float input[], int *parityCheckCount, float *posterior);
+struct ldpc_scalar3;
+struct ldpc_scalar3 *ldpc_scalar3_create(const struct ldpc_graph *g);
+void ldpc_scalar3_destroy(struct ldpc_scalar3 *s);
+int ldpc_scalar3_decode(struct ldpc_scalar3 *s, const struct LDPC *ldpc, uint8_t out_char[],
+                        const float input[], int *parityCheckCount, float *posterior);
+
+struct ldpc_neon3;
+struct ldpc_neon3 *ldpc_neon3_create(const struct ldpc_graph *g);
+void ldpc_neon3_destroy(struct ldpc_neon3 *s);
+int ldpc_neon3_decode(struct ldpc_neon3 *s, const struct LDPC *ldpc, uint8_t out_char[],
+                      const float input[], int *parityCheckCount, float *posterior);
+int ldpc_neon3_phi0_batch(const float *in, float *out, int n);
+struct ldpc_neon4;
+struct ldpc_neon4 *ldpc_neon4_create(const struct ldpc_graph *g, int prefetch);
+void ldpc_neon4_destroy(struct ldpc_neon4 *s);
+int ldpc_neon4_decode(struct ldpc_neon4 *s, const struct LDPC *ldpc, uint8_t out_char[],
+                      const float input[], int *parityCheckCount, float *posterior);
+int ldpc_neon4_phi0_batch(const float *in, float *out, int n);
+struct ldpc_neon5;
+struct ldpc_neon5 *ldpc_neon5_create(const struct ldpc_graph *g);
+void ldpc_neon5_destroy(struct ldpc_neon5 *s);
+int ldpc_neon5_decode(struct ldpc_neon5 *s, const struct LDPC *ldpc, uint8_t out_char[],
+                      const float input[], int *parityCheckCount, float *posterior);
+int ldpc_neon5_phi0_batch(const float *in, float *out, int n);
+
+static const struct ldpc_simd_ops *simd_variant(const char *name);
+
+/* The kernels that keep their own state rather than a struct ldpc_simd:
+ * 2 or 3 for the plain C ones asked for by name; 4 to 7 for "neon3",
+ * "neon4", "neon4p", "neon5" where the CPU has NEON; else 0. */
+static int scalar_kernel(const char *name) {
+  if (!name) return 0;
+  if (!strcmp(name, "scalar2")) return 2;
+  if (!strcmp(name, "scalar3")) return 3;
+  if (!strcmp(name, "neon3")) return simd_variant("neon") ? 4 : 0;
+  if (!strcmp(name, "neon4")) return simd_variant("neon") ? 5 : 0;
+  if (!strcmp(name, "neon4p")) return simd_variant("neon") ? 6 : 0;
+  if (!strcmp(name, "neon5")) return simd_variant("neon") ? 7 : 0;
+  return 0;
+}
 
 void ldpc_flat_free(struct ldpc_flat *f) {
   if (!f) return;
   ldpc_simd_destroy(f->simd);
+  ldpc_scalar2_destroy(f->s2);
+  ldpc_scalar3_destroy(f->s3);
+  ldpc_neon3_destroy(f->n3);
+  ldpc_neon4_destroy(f->n4);
+  ldpc_neon5_destroy(f->n5);
   FREE(f->cstart);
   FREE(f->vstart);
   FREE(f->vedge);
@@ -335,15 +392,20 @@ static const struct ldpc_simd_ops *auto_variant(const struct LDPC *ldpc,
 }
 
 int ldpc_flat_variants(const char *names[], int max) {
-  static const char *const all[] = {"scalar", "sse2", "sse2ng", "avx2", "avx2ng", "avx512", "avx512ng", "neon"};
+  static const char *const all[] = {"scalar", "scalar2", "scalar3", "sse2",     "sse2ng", "avx2",
+                                    "avx2ng", "avx512",  "avx512ng", "neon",    "neon3",
+                                    "neon4",  "neon4p",  "neon5"};
   int n = 0;
   for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]) && n < max; i++)
-    if (i == 0 || simd_variant(all[i])) names[n++] = all[i];
+    if (i == 0 || scalar_kernel(all[i]) || simd_variant(all[i])) names[n++] = all[i];
   return n;
 }
 
 int ldpc_flat_phi0_batch(const char *name, const float *in, float *out, int n) {
-  if (!strcmp(name, "scalar")) {
+  if (scalar_kernel(name) == 4) return ldpc_neon3_phi0_batch(in, out, n);
+  if (scalar_kernel(name) == 7) return ldpc_neon5_phi0_batch(in, out, n);
+  if (scalar_kernel(name) >= 5) return ldpc_neon4_phi0_batch(in, out, n);
+  if (!strcmp(name, "scalar") || scalar_kernel(name)) {
     for (int i = 0; i < n; i++) out[i] = phi0(in[i]);
     return 1;
   }
@@ -353,16 +415,37 @@ int ldpc_flat_phi0_batch(const char *name, const float *in, float *out, int n) {
   return 1;
 }
 
-const char *ldpc_flat_variant(const struct ldpc_flat *f) { return f && f->ops ? f->ops->name : "scalar"; }
+const char *ldpc_flat_variant(const struct ldpc_flat *f) {
+  return f && f->ops ? f->ops->name : f && f->s2 ? "scalar2" : f && f->s3 ? "scalar3" : f && f->n3 ? "neon3" : f && f->n4 ? (f->n4_prefetch ? "neon4p" : "neon4") : f && f->n5 ? "neon5" : "scalar";
+}
 
 const char *ldpc_flat_kernel_name(const struct ldpc_flat *f) { return ldpc_flat_variant(f); }
+
+/* The kernel an "auto" build takes: "" = time them and take the fastest.
+ * Set by a call, never read from the environment here: the tests force each
+ * path through ldpc_flat_force() or ldpc_flat_new_variant(), and whoever
+ * wants an environment override reads it in the application. */
+static char g_force[16];
+
+int ldpc_flat_force(const char *name) {
+  if (!name || !*name || !strcmp(name, "auto")) {
+    g_force[0] = 0;
+    return 0;
+  }
+  if (strlen(name) >= sizeof(g_force)) return -1;
+  if (strcmp(name, "scalar") && !scalar_kernel(name) && strcmp(name, "fixed") && !simd_variant(name))
+    return -1; /* not a kernel this CPU runs: nothing changes */
+  strcpy(g_force, name);
+  return 0;
+}
 
 struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
   if (!ldpc) return NULL;
   const struct ldpc_simd_ops *ops = NULL;
   struct ldpc_simd *cal_simd = NULL;
   int want_auto = !name || !strcmp(name, "auto");
-  int want_scalar = name && !strcmp(name, "scalar");
+  int want_s2 = scalar_kernel(name); /* 0, 2 or 3 */
+  int want_scalar = (name && !strcmp(name, "scalar")) || want_s2;
 
   if (!want_auto && !want_scalar) {
     ops = simd_variant(name);
@@ -373,16 +456,26 @@ struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
   if (!f) return NULL;
 
   if (want_auto) {
-    const char *e = getenv("MERCURY_LDPC_SIMD");
-    if (e && *e && strcmp(e, "auto")) {
+    const char *e = g_force;
+    if (*e) {
       if (!strcmp(e, "scalar")) {
         want_scalar = 1;
+      } else if (scalar_kernel(e)) {
+        want_scalar = 1;
+        want_s2 = scalar_kernel(e);
       } else if (!strcmp(e, "fixed")) {
         ops = fixed_variant();
       } else {
-        ops = simd_variant(e);
-        if (!ops) ops = fixed_variant(); /* unknown or unavailable: static order */
+        ops = simd_variant(e); /* ldpc_flat_force() checked it runs here */
       }
+    } else if (scalar_kernel("neon4")) {
+      /* NEON here: neon4, with no timing at start-up.  On a Pi 3B+ it was
+       * 1.9 to 2.5 times faster than "neon" on all seven codes of the OFDM
+       * modes and ahead of every other kernel (docs/LDPC-SIMD-FINDINGS.md,
+       * docs/pi-results/pi3b+-ldpc-neon-round2-2026-12-04.txt). */
+      struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
+      f->n4 = ldpc_neon4_create(&g, 0);
+      if (!f->n4) ops = fixed_variant(); /* a graph neon4 does not take: "neon" */
     } else {
       struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
       ops = auto_variant(ldpc, &g, &cal_simd);
@@ -397,6 +490,21 @@ struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
       struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
       f->simd = ldpc_simd_create(&g, ops->lanes);
       if (f->simd) f->ops = ops; /* else the scalar loop */
+    }
+  }
+  if (want_s2) {
+    struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
+    if (want_s2 == 2)
+      f->s2 = ldpc_scalar2_create(&g); /* NULL: the scalar loop */
+    else if (want_s2 == 3)
+      f->s3 = ldpc_scalar3_create(&g);
+    else if (want_s2 == 4)
+      f->n3 = ldpc_neon3_create(&g);
+    else if (want_s2 == 7)
+      f->n5 = ldpc_neon5_create(&g);
+    else {
+      f->n4_prefetch = want_s2 == 6;
+      f->n4 = ldpc_neon4_create(&g, f->n4_prefetch);
     }
   }
   return f;
@@ -593,6 +701,14 @@ int ldpc_flat_decode(struct ldpc_flat *f, struct LDPC *ldpc, uint8_t out_char[],
   if (f->simd)
     return f->ops->decode(f->simd, ldpc, out_char, input, parityCheckCount,
                           posterior, NULL, NULL, ldpc->max_iter, 1, NULL);
+  if (f->s2) return ldpc_scalar2_decode(f->s2, ldpc, out_char, input, parityCheckCount, posterior);
+  if (f->s3) return ldpc_scalar3_decode(f->s3, ldpc, out_char, input, parityCheckCount, posterior);
+  if (f->n3 && ldpc->dec_type == 0)
+    return ldpc_neon3_decode(f->n3, ldpc, out_char, input, parityCheckCount, posterior);
+  if (f->n4 && ldpc->dec_type == 0)
+    return ldpc_neon4_decode(f->n4, ldpc, out_char, input, parityCheckCount, posterior);
+  if (f->n5 && ldpc->dec_type == 0)
+    return ldpc_neon5_decode(f->n5, ldpc, out_char, input, parityCheckCount, posterior);
   const int N = f->N, M = f->M, K = N - M;
   const int max_iter = ldpc->max_iter, dec_type = ldpc->dec_type;
   const int early_stop = ldpc->early_stop && ldpc->early_stop_code;

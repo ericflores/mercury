@@ -81,7 +81,6 @@ void cfg_set_defaults(mercury_config *cfg)
     cfg->rx_profile_track      = false;
     cfg->rx_noise_weight       = false;
     cfg->rx_blanker            = 0.0f;
-    cfg->rx_notch              = false;
     cfg->rx_bandstop           = false;
     cfg->rx_ldpc_fast          = false;
     cfg->rx_known_bits         = false;
@@ -93,6 +92,7 @@ void cfg_set_defaults(mercury_config *cfg)
     cfg->rx_improvements       = false;
     cfg->tx_delay_ms           = 10;
     cfg->pulse_keepalive       = false;
+    cfg->rx_notch              = false;
     cfg->rx_early_stop         = false;
     cfg->retry_stagger_ms            = ARQ_RETRY_STAGGER_MS_DEFAULT;
     cfg->silence_fallback_s          = ARQ_SILENCE_FALLBACK_S_DEFAULT;
@@ -519,8 +519,6 @@ bool cfg_read(mercury_config *cfg, const char *ini_path)
     cfg->rx_noise_weight = (bool) b;
     d = iniparser_getdouble(ini, CFG_KEY_RX_BLANKER, (double)cfg->rx_blanker);
     if (d == 0.0 || (d >= 1.0 && d <= 100.0)) cfg->rx_blanker = (float)d;
-    b = iniparser_getboolean(ini, CFG_KEY_RX_NOTCH, cfg->rx_notch ? 1 : 0);
-    cfg->rx_notch = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_BANDSTOP, cfg->rx_bandstop ? 1 : 0);
     cfg->rx_bandstop = (bool) b;
     b = iniparser_getboolean(ini, CFG_KEY_RX_LDPC_FAST, cfg->rx_ldpc_fast ? 1 : 0);
@@ -544,6 +542,8 @@ bool cfg_read(mercury_config *cfg, const char *ini_path)
     if (i >= 0 && i <= 2000) cfg->tx_delay_ms = i;
     cfg->pulse_keepalive = (bool) iniparser_getboolean(ini, CFG_KEY_PULSE_KEEPALIVE,
                                                        cfg->pulse_keepalive ? 1 : 0);
+    cfg->rx_notch = (bool) iniparser_getboolean(ini, CFG_KEY_RX_NOTCH,
+                                                cfg->rx_notch ? 1 : 0);
     cfg->rx_early_stop = (bool) iniparser_getboolean(ini, CFG_KEY_RX_EARLY_STOP,
                                                      cfg->rx_early_stop ? 1 : 0);
 
@@ -729,7 +729,6 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "rx_profile_track = %s\n", cfg->rx_profile_track ? "true" : "false");
     fprintf(f, "rx_noise_weight = %s\n", cfg->rx_noise_weight ? "true" : "false");
     fprintf(f, "rx_blanker = %g\n", (double)cfg->rx_blanker);
-    fprintf(f, "rx_notch = %s\n", cfg->rx_notch ? "true" : "false");
     fprintf(f, "rx_bandstop = %s\n", cfg->rx_bandstop ? "true" : "false");
     fprintf(f, "rx_ldpc_fast = %s\n", cfg->rx_ldpc_fast ? "true" : "false");
     fprintf(f, "rx_known_bits = %s\n", cfg->rx_known_bits ? "true" : "false");
@@ -739,6 +738,7 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "rx_mfsk_kb_loop = %s\n", cfg->rx_mfsk_kb_loop ? "true" : "false");
     fprintf(f, "rx_improvements = %s\n", cfg->rx_improvements ? "true" : "false");
     fprintf(f, "pulse_keepalive = %s\n", cfg->pulse_keepalive ? "true" : "false");
+    fprintf(f, "rx_notch = %s\n", cfg->rx_notch ? "true" : "false");
     fprintf(f, "rx_early_stop = %s\n", cfg->rx_early_stop ? "true" : "false");
 
     fprintf(f, "\n[tnc]\n");

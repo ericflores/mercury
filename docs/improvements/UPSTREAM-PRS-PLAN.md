@@ -77,8 +77,8 @@ What he asked for next, each as its own PR:
 
    "If that holds, a separate switch may not be needed at all": the fast
    decoder could replace the old one, perhaps after one release behind
-   the switch. The branch (`feat/ldpc-fast`) is **not among those the
-   owner authorised**: ask before creating it. The PR is the flat decoder
+   the switch. The branch `feat/ldpc-fast` was **authorised by the owner
+   on 2026-12-04**. The PR is the flat decoder
    and its kernels only (proposal 39), not the OSD kernels
    (`ldpc_osd.c` still reads `MERCURY_OSD_SIMD` with `getenv`: to change
    the same way before OSD is sent).
@@ -98,6 +98,22 @@ What he asked for next, each as its own PR:
      the findings document;
    - consider leaving DISCONNECT out of the guesses: a wrong one ends a
      working session, a missed one costs a timeout.
+
+   **State (2026-12-04): measured locally, and the bound is not met as
+   built** (`docs/FALSE-ACCEPT-FINDINGS.md`). 13.3 CRC tests per failed
+   frame on noise, 2.5e-4 wrong frames per failed frame measured (9 in
+   35,999; 21 in 135,088 over every population, 24.8 predicted from the
+   tests). A margin rule added to the chain as an option, off by default
+   (only the OSD list's first word, and only when the second is 0.008 of
+   the soft bits' magnitudes further): 0.049 tests per failed noise frame,
+   7.5e-7 predicted, for 81 % of the recoveries kept (82 % of the chain's
+   gain over known bits alone on real bursts, 4 rows of 300). Without the
+   DISCONNECT guess: a fifth fewer tests; 3 of the 21 wrong frames were a
+   DISCONNECT. The 10^6 run that counts it is `utils/amd_false_accept.sh`
+   on the owner's desktop (about 35 core-hours). To decide with its
+   result: whether the margin rule becomes part of `rx_osd` (then with a
+   modem switch or built in), and whether DISCONNECT leaves the guesses.
+   Not a PR before that.
 4. **`rx_mfsk_iterative`** fits the usual pattern and comes after the
    list above.
 5. **`rx_improvements` / `MERCURY_RX_ALL` last**, once most switches are

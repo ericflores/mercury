@@ -207,6 +207,12 @@ decides. The list of 4 can be cut to 1 (`decode_chain_cfg_t`, `osd_list`)
 at a price in recoveries not measured here; the bench rows say 75 % of
 what the chain delivers came from the OSD list, not the BP word.
 
+Measured since (2026-12-04, `docs/FALSE-ACCEPT-FINDINGS.md`): 13.3 CRC tests
+and 2.5e-4 wrong frames per failed frame when nothing real is underneath,
+and a margin rule (`osd_min_margin`, off by default: the list's first word
+only, and only when it stands out from the second) that brings the tests to
+0.049 for a fifth of the recoveries.
+
 ### CPU
 
 One core of a shared 2.1 GHz Xeon VM, `CLOCK_THREAD_CPUTIME_ID`, only on a

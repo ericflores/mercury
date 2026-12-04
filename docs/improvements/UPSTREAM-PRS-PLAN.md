@@ -78,8 +78,10 @@ What he asked for next, each as its own PR:
    "If that holds, a separate switch may not be needed at all": the fast
    decoder could replace the old one, perhaps after one release behind
    the switch. The branch `feat/ldpc-fast` was **authorised by the owner
-   on 2026-12-04**. **Pushed 2026-12-04** (three commits on upstream
-   `86f218b7`; the text and the steps for the owner are in
+   on 2026-12-04**. **Pushed 2026-12-04**, rebuilt the same day on upstream
+   `70b878b4` with the stock decoder's second stop followed (forced push,
+   authorised for this branch only), and **opened by the owner as upstream
+   pull request 735** (three commits, head `e2427b41`; the text and the steps for the owner are in
    `docs/improvements/pr-texts/ldpc-fast.md`). The upstream version builds
    the decoder when the instance is opened (`ldpc_flat_attach()`), takes
    the first of AVX-512, AVX2, SSE2, NEON by a fixed order (no timing, no

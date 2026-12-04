@@ -1,5 +1,7 @@
 # Pull request text: `feat/ldpc-fast` (the fast LDPC decoder)
 
+**Opened on 2026-12-04: https://github.com/Rhizomatica/mercury/pull/735.**
+
 For the owner, who opens the pull request by hand. Branch `feat/ldpc-fast`
 of this fork: three commits (`a8841328`, `05cfae4a`, `e2427b41`) on upstream `mercuryv2`
 at `70b878b4` (up to its pull request 730). Rebuilt on 2026-12-04 (forced

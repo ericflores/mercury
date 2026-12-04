@@ -1,6 +1,7 @@
 /* decode_chain -- see decode_chain.h. */
 #include "decode_chain.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -90,6 +91,10 @@ int decode_chain_cw_bytes(const decode_chain_t *c) { return c->N; }
 
 void decode_chain_set_osd_gate(decode_chain_t *c, int max_unsat) {
   if (c) c->cfg.osd_max_unsat = max_unsat > 0 ? max_unsat : 0;
+}
+
+void decode_chain_set_osd_margin(decode_chain_t *c, float min_margin) {
+  if (c) c->cfg.osd_min_margin = min_margin > 0.0f ? min_margin : 0.0f;
 }
 
 int decode_chain_checks(const decode_chain_t *c) { return c ? ldpc_flat_bp_m(c->bp) : 0; }
@@ -184,6 +189,18 @@ int decode_chain_run(decode_chain_t *c, const float *llr, const uint8_t *known,
   int n = ldpc_osd_decode(c->osd, c->rel, c->in, c->pinned, c->cfg.osd_order,
                           c->cfg.osd_list, c->out, c->metric);
   st.osd_runs = 1;
+  st.osd_n = n;
+  for (int k = 0; k < n && k < DCHAIN_MAX_LIST; k++) st.osd_metric[k] = c->metric[k];
+  if (c->cfg.osd_min_margin > 0.0f) {
+    /* the margin rule: the first word only, and only when it stands out */
+    double sum = 0.0;
+    for (int i = 0; i < N - unused; i++) sum += fabsf(llr[i]);
+    if (n < 2 || (double)c->metric[1] - (double)c->metric[0] < (double)c->cfg.osd_min_margin * sum) {
+      st.osd_margin_refused = 1;
+      goto done;
+    }
+    n = 1;
+  }
   for (int k = 0; k < n; k++) {
     const uint8_t *cand = c->out + (size_t)k * (size_t)N;
     if (!pins_held(c, cand)) continue;
@@ -206,6 +223,7 @@ done:
   c->total.hit_bp += st.hit_bp;
   c->total.hit_osd += st.hit_osd;
   c->total.osd_gated += st.osd_gated;
+  c->total.osd_margin_refused += st.osd_margin_refused;
   for (int k = 0; k < DCHAIN_MAX_LIST; k++) c->total.hit_rank[k] += st.hit_rank[k];
   if (st_out) *st_out = st;
   return result;

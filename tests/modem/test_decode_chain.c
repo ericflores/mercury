@@ -470,6 +470,104 @@ static void test_osd_gate(void)
     decode_chain_free(g);
 }
 
+/* The margin rule (decode_chain.h, osd_min_margin): only the OSD list's
+ * first word reaches the CRC, and only when the second is further from the
+ * input by the margin.  Anything the sum-product's own word delivers is
+ * untouched; a frame delivered with the rule is the frame delivered without
+ * it; pure noise is almost never offered to the CRC. */
+static void test_osd_margin(void)
+{
+    decode_chain_cfg_t cfg = {0};
+    cfg.osd_min_margin = DCHAIN_OSD_MARGIN;
+    decode_chain_t *g = decode_chain_new(&L, &cfg);
+    TEST_ASSERT_NOT_NULL(g);
+    int trials = DC_TSAN ? 30 : 200;
+    rng_s = 0x3a961ULL;
+    int rec_off = 0, rec_on = 0, refused = 0, noise_calls = 0;
+    long noise_checks_off = 0, noise_checks_on = 0;
+    for (int t = 0; t < trials; t++) {
+        uint8_t p[NB], c0[768], c1[768];
+        int cw[NSENT];
+        float llr[NSENT];
+        frame(p, 0);
+        encode_frame(p, cw);
+        for (int k = 0; k < 3; k++) {
+            /* nothing known at the cliff, ACCEPT's bits further down, pure noise */
+            if (k == 0) channel(cw, 0.75, llr);
+            else if (k == 1) channel(cw, -1.75, llr);
+            else for (int i = 0; i < NSENT; i++) llr[i] = (float)(4.0 * gauss());
+            int cls[2] = {2, 1}, one = 1, ncl = k == 1 ? 1 : 2;
+            crcctx_t x0 = {0, 0}, x1 = {0, 0};
+            decode_chain_stats_t s0, s1;
+            int r0 = decode_chain_run(chain, llr, k == 1 ? p : NULL, k == 1 ? ACCEPT81 : NULL, k == 1 ? 14 : 0,
+                                      k == 1 ? &one : cls, ncl, crc_is, &x0, c0, &s0);
+            int r1 = decode_chain_run(g, llr, k == 1 ? p : NULL, k == 1 ? ACCEPT81 : NULL, k == 1 ? 14 : 0,
+                                      k == 1 ? &one : cls, ncl, crc_is, &x1, c1, &s1);
+            /* the same sum-product and the same OSD list */
+            TEST_ASSERT_EQUAL_INT(s0.bp_iters, s1.bp_iters);
+            TEST_ASSERT_EQUAL_INT(s0.hit_bp, s1.hit_bp);
+            TEST_ASSERT_EQUAL_INT(0, s0.osd_margin_refused);
+            if (s0.hit_bp) {
+                TEST_ASSERT_EQUAL_INT(r0, r1);
+                TEST_ASSERT_EQUAL_MEMORY(c0, c1, 768);
+                TEST_ASSERT_EQUAL_INT(s0.crc_checks, s1.crc_checks);
+            } else {
+                TEST_ASSERT_EQUAL_INT(1, s1.osd_runs);
+                TEST_ASSERT_EQUAL_INT(s0.osd_n, s1.osd_n);
+                TEST_ASSERT_TRUE(s1.osd_n >= 2);
+                TEST_ASSERT_EQUAL_FLOAT(s0.osd_metric[0], s1.osd_metric[0]);
+                TEST_ASSERT_EQUAL_FLOAT(s0.osd_metric[1], s1.osd_metric[1]);
+                TEST_ASSERT_TRUE(s1.osd_metric[0] <= s1.osd_metric[1]);
+                double sum = 0.0;
+                for (int i = 0; i < NSENT; i++) sum += fabsf(llr[i]);
+                int stands_out = (double)s1.osd_metric[1] - (double)s1.osd_metric[0] >= (double)DCHAIN_OSD_MARGIN * sum;
+                TEST_ASSERT_EQUAL_INT(!stands_out, s1.osd_margin_refused);
+                /* at most the sum-product's word and the list's first, in the classes asked for */
+                TEST_ASSERT_TRUE(s1.crc_checks <= (s1.bp_codeword + (stands_out ? 1 : 0)) * ncl);
+                if (r1) {                         /* delivered with the rule: the list's first word, as without it */
+                    TEST_ASSERT_TRUE(stands_out);
+                    TEST_ASSERT_EQUAL_INT(1, s1.hit_rank[0]);
+                    TEST_ASSERT_EQUAL_INT(r0, r1);
+                    TEST_ASSERT_EQUAL_MEMORY(c0, c1, 768);
+                }
+                refused += s1.osd_margin_refused;
+            }
+            if (k < 2) {
+                rec_off += r0 != 0;
+                rec_on += r1 != 0;
+            } else {
+                noise_calls++;
+                noise_checks_off += s0.crc_checks;
+                noise_checks_on += s1.crc_checks;
+            }
+        }
+    }
+    decode_chain_stats_t tot;
+    decode_chain_totals(g, &tot);
+    TEST_ASSERT_EQUAL_INT(refused, tot.osd_margin_refused);
+    printf("    margin %.3f: recovered %d without, %d with; pure noise: %ld CRC checks in %d calls without, %ld with\n",
+           (double)DCHAIN_OSD_MARGIN, rec_off, rec_on, noise_checks_off, noise_calls, noise_checks_on);
+    /* x86-64: three quarters or more of the frames kept, and of 1,600 CRC
+     * checks on noise about 20 left; half and a tenth leave room for another
+     * platform's arithmetic */
+    TEST_ASSERT_TRUE_MESSAGE(rec_on * 2 >= rec_off, "the margin rule loses too many frames");
+    TEST_ASSERT_TRUE_MESSAGE(noise_checks_on * 10 <= noise_checks_off, "the margin rule does not keep noise from the CRC");
+    /* off again: the chain as it was */
+    decode_chain_set_osd_margin(g, 0.0f);
+    {
+        float llr[NSENT];
+        for (int i = 0; i < NSENT; i++) llr[i] = (float)(4.0 * gauss());
+        int cls[2] = {2, 1};
+        crcctx_t x = {0, 0};
+        uint8_t c[768];
+        decode_chain_stats_t s;
+        decode_chain_run(g, llr, NULL, NULL, 0, cls, 2, crc_is, &x, c, &s);
+        TEST_ASSERT_EQUAL_INT(0, s.osd_margin_refused);
+        TEST_ASSERT_EQUAL_INT(8, s.crc_checks);
+    }
+    decode_chain_free(g);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -481,6 +579,7 @@ int main(void)
     RUN_TEST(test_only_codewords_that_hold_the_pins_are_offered);
     RUN_TEST(test_no_state_between_calls);
     RUN_TEST(test_osd_gate);
+    RUN_TEST(test_osd_margin);
     decode_chain_free(chain);
     return UNITY_END();
 }

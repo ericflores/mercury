@@ -253,9 +253,121 @@ lookup. `utils/ldpc_speed 2.5 1 scalar,scalar2,scalar3,neon` on a Pi
 answers it. Neither is taken by the automatic choice, and the decoder in
 instalments still runs the old scalar loop under both.
 
+## NEON, second round: `neon3` and `neon4` (2026-12-04)
+
+**Not timed yet.** There is no ARM hardware where this was written; under an
+emulator only the results can be checked. `utils/pi_ldpc_simd.sh` runs the
+identity test and the timings on a Pi and uploads the result. Nothing below
+is a speed claim, and neither kernel is taken by the automatic choice.
+
+Why a second round: on the Pi 3B+ the NEON kernel is only 2.0 to 2.1 times
+the scalar flat loop (`docs/pi-results/pi3b+-ldpc-neon-2026-12-02.txt`),
+and on x86 the plain C `scalar3` reached the 4-lane SSE2 kernel, which
+shares its body with the NEON one. The NEON kernel was never written for
+ARM: its `phi0` goes float to int to float, moves four keys through memory
+and does twelve scalar loads from a 20 kB table per vector, and its gathers
+and scatters go through arrays on the stack (four narrow stores, then one
+wide load).
+
+The method was the one that gave `scalar3`: the same specification (the
+reference loop, the present NEON kernel, `scalar3`, the Cortex-A53 as the
+target, bit-identical results as the only hard rule) was given to an outside
+author in one request ($1.02), and the answer was then joined with what the
+plain C kernels had taught.
+
+**`neon3` (`ldpc_neon3.c`), the answer as received** but for a test hook:
+523 lines, no warning on aarch64 or ARMv7, bit-identical at the first run.
+
+- `phi0` as **one table load per edge**. The index is worked out in the
+  vector registers: the argument in 1/65536ths (one fixed-point conversion),
+  the bit length of that integer and of the integer times 46341 (below 1.0
+  `phi0` changes value near powers of two and near powers of two times
+  sqrt 2; two bit lengths tell the steps apart), plus the integer shifted by
+  12 from 1.0 up, where `phi0.c` itself works on those bins. The sign is one
+  more index bit: 512 words, 2 kB. The table builder checks the index
+  against `phi0()` for every argument and refuses the kernel on any clash.
+- `phi0` as **a pass of its own** over a tile of the messages (about 4 kB),
+  before and after the checks of that tile, so the table loads run over
+  consecutive words and no vector is loaded from words just stored one by
+  one. The variable pass stores arguments, not `phi0` values.
+- One word per edge, overwritten in place (as `scalar3`); gathers by lane
+  loads; the parity count kept in a vector; the data bits scanned as a
+  prefix of each degree group.
+- Frames whose numbers could leave the table's domain (an input of 16384 or
+  more, infinities, NaN; on ARMv7 also subnormal inputs, which NEON flushes
+  there) run scalar loops with `phi0()` itself.
+
+**`neon4` (`ldpc_neon4.c`), the two joined.** From `neon3`: the in-register
+index and its 2 kB table, the in-place words, the lane gathers, the vector
+parity count, the scalar path for the odd frames. From the plain C kernels:
+`phi0` applied where the value is produced, so each pass visits its memory
+once and the three passes over each tile become one; a straight-line loop
+for every node degree from 1 to 12 (`neon3` has five check degrees and seven
+variable degrees, and keeps its vectors in an array the compiler may leave
+in memory); and the index arithmetic written a stage at a time across up to
+four edges, so that an in-order core has independent work between an
+instruction and its use. `neon4p` is the same with a prefetch of the
+message words two vectors ahead in the variable pass: on the long codes the
+messages (100 to 250 kB) do not fit the A53's 32 kB L1, and an in-order core
+waits for each gather that misses.
+
+What could be measured here is **instructions executed**, not time: one
+failing decode (noise, 100 iterations) under `qemu-aarch64` with one
+instruction per block and the execution log counted, the count of three
+decodes less the count of one, halved (gcc 13 `-O2`). Millions of
+instructions per decode:
+
+| code | scalar flat | `scalar3` | `neon` | `neon3` | `neon4` | `neon4p` |
+|---|---|---|---|---|---|---|
+| H_128_256_5 | 7.94 | 4.26 | 3.53 | 2.91 | 1.79 | 2.02 |
+| H_256_768_22 | 19.61 | 10.16 | 8.31 | 6.49 | 3.93 | 4.49 |
+| H_1024_2048_4f | 75.90 | 45.42 | 34.32 | 29.23 | 19.55 | 21.00 |
+
+`neon4` executes 47 to 57 % of the present kernel's instructions and 61 to
+67 % of `neon3`'s. That is a count, and time is not proportional to it: it
+says nothing of cache misses (what the prefetch is for, and what the count
+charges as pure cost), of the store-to-load delays the present kernel was
+suspected of, or of how many of those instructions an A53 runs side by
+side. `scalar3` executing more instructions than `neon` on ARM while being
+level with SSE2 on x86 is itself a warning against reading the table as
+speed. The Pi decides, and it may decide against `neon4`: `neon3`'s tiles
+were a deliberate trade of instructions for regular memory traffic.
+
+Identity (results only, emulated):
+
+- `tests/test_ldpc_flat` (all 25 codes at their cliff, noise, absurd inputs,
+  early stop on and off) with `neon`, `neon3`, `neon4`, `neon4p`: 4 tests,
+  0 failures under `qemu-aarch64` and under `qemu-arm` (ARMv7-A,
+  `-mfpu=neon-vfpv4`).
+- The table form of `phi0` of both kernels against `phi0()` on every
+  non-negative float below 32768, under `qemu-aarch64`: 1,191,182,336
+  inputs each, 0 differ.
+- ASan and UBSan cannot start under `qemu-aarch64`. The three kernels'
+  source was instead built on x86 against a lane-by-lane C stand-in for the
+  intrinsics and run through the same test under ASan+UBSan with the leak
+  check on: clean. (The old `neon` kernel fails its `phi0` test in that
+  arrangement, as it must: it leans on ARM's saturating conversion where
+  x86's `phi0()` gives another value. The new kernels call `phi0()` itself
+  outside their table's domain.)
+- Three mutations of `neon4`, each run under `qemu-aarch64`, each failed the
+  test: the sign rule at zero (`>=` for `>`: caught by the tiny-input case
+  only), the check's sum (operands swapped and 2^-20 added at one edge),
+  and the reply's sign taken from all edges rather than the others.
+
+The macOS arm64 unit-test job runs the same test natively on Apple Silicon,
+so each push has the new kernels on real ARM hardware, though not on a
+Cortex-A.
+
+Other things the request's answer raised and that were not done: a vector
+check pass with a `scalar3`-style variable pass (it judged the choice open
+on an A53); software prefetch in the plain C kernels, which have the same
+gathers; eight nodes per step.
+
 ## What was not run
 
-- **NEON on ARM hardware.** There is none here. The file compiles for
+- **NEON on ARM hardware here.** There is none (the Pi 3B+ runs are in
+  `docs/pi-results/`; the second-round kernels above have not been on a Pi
+  yet). The first kernel's file compiles for
   aarch64 with `clang --target=aarch64-linux-gnu -c -O2 -Wall -Wextra`
   without a warning and its object has no fused multiply-add. Its source was
   also run through the whole identity test on x86 with a small emulation of

@@ -127,6 +127,60 @@ difference in decisions or parity counts was on pure noise, a frame that
 fails either way. The identity tests ask exactly that under x87
 (`tests/modem/fp_exact.h`) and stay bit-exact on x86-64, aarch64 and armhf.
 
+## A scalar kernel for CPUs without SIMD (2026-12-04)
+
+`modem/freedv/ldpc_scalar2.c`, the variant `scalar2`: the same decoder in
+plain C for a CPU that has neither SSE2 nor NEON (ARMv6, RISC-V and MIPS
+boards, or a build without the kernels). The design came from an outside
+model asked for a scalar loop as near the SIMD kernels as plain C gets,
+with the usual dense-linear-algebra techniques offered as hints; what is in
+the repository is what passed the identity tests here. It changes where the
+data lies, not one float operation:
+
+- `phi0` from a compact table (5 kB) indexed by the float's bit pattern,
+  with no branch on the value. In the scalar flat loop `phi0()` was 39-58 %
+  of the time (above).
+- Each edge's variable-to-check and check-to-variable message in one 8-byte
+  slot, the sign kept in the float: the variable pass writes the cache line
+  it has just read.
+- Checks and variables grouped by degree, one unrolled loop a degree; data
+  and parity variables apart; `out_char` and the posterior written once.
+
+CPU ms per decode of noise, 100 iterations, x86-64, `utils/ldpc_speed 2.5 1
+stock,scalar,scalar2,sse2`:
+
+| code | stock | scalar | **scalar2** | sse2 | scalar2 over stock | over scalar | of sse2's speed |
+|---|---|---|---|---|---|---|---|
+| H_128_256_5 | 0.64 | 0.55 | **0.49** | 0.34 | 1.3x | 1.1x | 69 % |
+| H_256_512_4 | 1.25 | 1.32 | **0.80** | 0.53 | 1.6x | 1.7x | 66 % |
+| H_256_768_22 (DATAC16) | 3.91 | 2.87 | **1.04** | 0.70 | 3.8x | 2.8x | 67 % |
+| H_1024_2048_4f | 17.50 | 12.51 | **4.80** | 3.11 | 3.6x | 2.6x | 65 % |
+| H_IRA_3072_1536 | 17.16 | 12.34 | **4.35** | 2.81 | 3.9x | 2.8x | 65 % |
+| H_4096_8192_3d | 70.63 | 52.21 | **16.62** | 10.17 | 4.2x | 3.1x | 61 % |
+| H_16200_9720 | 195.51 | 107.62 | **36.28** | 25.66 | 5.4x | 3.0x | 71 % |
+
+Converging decodes gain the same (DATAC16's code: 1.05 ms stock, 0.79
+scalar, 0.25 scalar2, 0.17 sse2).
+
+Identity: `scalar2` is in `ldpc_flat_variants()`, so every test above runs
+it: all 25 codes at their cliff, noise, the absurd inputs, early stop on
+and off; clean under ASan/UBSan.
+
+Of the hints, what carried over was packing (contiguous edges, the paired
+slot), unrolling by degree and overlapping independent work in the loop
+body. Cache blocking does not: a Tanner graph is an expander, a
+half-iteration touches every edge once and nothing is reused inside it.
+Reordering the sums is forbidden by the bit-identity rule (float addition
+is not associative). Prefetching was left out.
+
+Caveats: measured on x86-64 only, where "scalar" C still runs on SSE
+registers; the ratio on an ARMv6 or a RISC-V core is not known. The
+decoder in instalments (`ldpc_flat_step`, the decode chain's capped
+sum-product) still runs the old scalar loop under this variant. It is
+asked for by name (`MERCURY_LDPC_SIMD=scalar2`); the start-up timing does
+not consider it, so a CPU without a SIMD kernel still gets the old loop
+until it is measured on one.
+
 ## What was not run
 
 - **NEON on ARM hardware.** There is none here. The file compiles for

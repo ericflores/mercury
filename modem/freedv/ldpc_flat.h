@@ -27,7 +27,8 @@ struct ldpc_flat;
  * (or on allocation failure); the caller then keeps the stock decoder. */
 struct ldpc_flat *ldpc_flat_new(struct LDPC *ldpc);
 
-/* The same, with the kernel named: "scalar", "sse2", "sse2ng", "avx2",
+/* The same, with the kernel named: "scalar", "scalar2" (ldpc_scalar2.c: plain
+ * C laid out for CPUs without SIMD), "sse2", "sse2ng", "avx2",
  * "avx2ng", "avx512", "avx512ng", "neon", or "auto" (NULL = auto).
  * Auto takes the kernel set with ldpc_flat_force() if any, else times the
  * kernels this CPU runs on a short synthetic frame once per code per process

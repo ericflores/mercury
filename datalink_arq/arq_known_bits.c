@@ -67,10 +67,12 @@ bool arq_kb_call(arq_kb_hyp_t *h, const char *called)
  * one our CALL carried); 4-5 that of the station we called -- the caller
  * takes an ACCEPT only with all three (fsm_calling); byte 8's top three bits
  * and bytes 10-13 zero (arq_protocol_parse_accept drops the frame
- * otherwise).  Byte 8's encryption answer (ARQ_ACCEPT_CRYPTO_BIT) is zero
- * unless our session id offered encryption (ARQ_CALL_CRYPTO_OFFER); then it
- * is the callee's.  The nonce, the start rung, the deaf bit and the SNR byte
- * are the callee's.  81 bits, 80 when we offered encryption. */
+ * otherwise).  The nonce, the start rung, the deaf bit, the encryption
+ * answer and the SNR byte are the callee's: every bit that parser reads as
+ * a field is left free, whatever this build's callee would put there (the
+ * answer is zero to a session id that offered nothing, but the parser does
+ * not say so, and a mask that knows more than the parser goes stale
+ * unnoticed the day the frame gains a field).  80 bits. */
 bool arq_kb_accept(arq_kb_hyp_t *h, uint8_t session_id, const char *caller, const char *called)
 {
     memset(h, 0, sizeof(*h));
@@ -83,16 +85,30 @@ bool arq_kb_accept(arq_kb_hyp_t *h, uint8_t session_id, const char *caller, cons
     set_crc16_le(h, ARQ_CONNECT_PAYLOAD_IDX, arq_protocol_callsign_crc16(caller));
     set_crc16_le(h, ARQ_ACCEPT_CALLED_CRC_IDX, arq_protocol_callsign_crc16(called));
     set_byte(h, ARQ_ACCEPT_LEVEL_IDX, 0,
-             (uint8_t)~(ARQ_ACCEPT_LEVEL_MASK | ARQ_ACCEPT_CTL_DEAF_BIT |
-                        ((session_id & ARQ_CALL_CRYPTO_OFFER) ? ARQ_ACCEPT_CRYPTO_BIT : 0)));
+             (uint8_t)~(ARQ_ACCEPT_LEVEL_MASK | ARQ_ACCEPT_CTL_DEAF_BIT | ARQ_ACCEPT_CRYPTO_BIT));
     for (int i = ARQ_ACCEPT_SNR_IDX + 1; i < ARQ_CONTROL_FRAME_SIZE; i++) set_byte(h, i, 0, 0xFF);
     return true;
 }
 
+/* The masks of the CALL and the ACCEPT pin only what the parsers enforce
+ * (tests/sim/test_car_known_bits.c, test_masks_follow_the_parsers, flips
+ * every pinned bit of every frame the builders make and requires the
+ * receiver to drop the frame).  The session's own frames are different: the
+ * receiver reads a DISCONNECT's type, subtype and session id and nothing
+ * else, and the carousel's frames are pinned from its encoder
+ * (car_ctl_known), so their other pins say what a sender of THIS minor
+ * builds.  That is sound only while a session's peer is of this minor, which
+ * the connect guarantees today: a station connects to no other. */
+_Static_assert(ARQ_CONNECT_MINOR_MIN == ARQ_CONNECT_MINOR,
+               "a session's peer may now be of another minor: pin a DISCONNECT's and the carousel "
+               "frames' builder-constant bits only for a peer of ARQ_CONNECT_MINOR (arq_kb_predict)");
+
 /* The session's DISCONNECT (arq_protocol_build_disconnect): framer byte 0,
  * subtype 4, flags 0, the session id, sequence and ack 0, delay 0.  The SNR
  * byte is the peer's; bytes 8-13 are padding (zero from this build, but
- * nothing checks them).  56 bits. */
+ * nothing checks them).  56 bits, of which the receiver enforces the type,
+ * the subtype and the session id; the rest is what this minor builds (see
+ * above). */
 bool arq_kb_disconnect(arq_kb_hyp_t *h, uint8_t session_id)
 {
     memset(h, 0, sizeof(*h));

@@ -78,7 +78,17 @@ What he asked for next, each as its own PR:
    "If that holds, a separate switch may not be needed at all": the fast
    decoder could replace the old one, perhaps after one release behind
    the switch. The branch `feat/ldpc-fast` was **authorised by the owner
-   on 2026-12-04**. The PR is the flat decoder
+   on 2026-12-04**. **Pushed 2026-12-04** (two commits on upstream
+   `86f218b7`; the text and the steps for the owner are in
+   `docs/improvements/pr-texts/ldpc-fast.md`). The upstream version builds
+   the decoder when the instance is opened (`ldpc_flat_attach()`), takes
+   the first of AVX-512, AVX2, SSE2, NEON by a fixed order (no timing, no
+   lock, no global), ships four kernels (the AVX2 and SSE2 ones are the
+   fork's no-gather variants under the plain names) and adds a
+   per-instance decode count so the tests can see the switch reach the
+   decoder. Verified there: `make -C tests test`, ASan/UBSan, TSan, a
+   32-bit x87 build of the two tests, `make integration-test` off and on,
+   three mutations. The PR is the flat decoder
    and its kernels only (proposal 39), not the OSD kernels
    (`ldpc_osd.c` still reads `MERCURY_OSD_SIMD` with `getenv`: to change
    the same way before OSD is sent).

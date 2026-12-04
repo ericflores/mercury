@@ -74,6 +74,7 @@ struct ldpc_flat {
   const struct ldpc_simd_ops *ops; /* NULL: the scalar loop below */
   struct ldpc_simd *simd;
   struct ldpc_scalar2 *s2; /* the "scalar2" variant: plain C, laid out for CPUs without SIMD */
+  struct ldpc_scalar3 *s3; /* "scalar3": the same aim, one message word per edge (ldpc_scalar3.c) */
 };
 
 struct ldpc_scalar2;
@@ -81,11 +82,22 @@ struct ldpc_scalar2 *ldpc_scalar2_create(const struct ldpc_graph *g);
 void ldpc_scalar2_destroy(struct ldpc_scalar2 *s);
 int ldpc_scalar2_decode(struct ldpc_scalar2 *s, const struct LDPC *ldpc, uint8_t out_char[],
                         const float input[], int *parityCheckCount, float *posterior);
+struct ldpc_scalar3;
+struct ldpc_scalar3 *ldpc_scalar3_create(const struct ldpc_graph *g);
+void ldpc_scalar3_destroy(struct ldpc_scalar3 *s);
+int ldpc_scalar3_decode(struct ldpc_scalar3 *s, const struct LDPC *ldpc, uint8_t out_char[],
+                        const float input[], int *parityCheckCount, float *posterior);
+
+/* 2 or 3 for the plain C kernels asked for by name, else 0 */
+static int scalar_kernel(const char *name) {
+  return !name ? 0 : !strcmp(name, "scalar2") ? 2 : !strcmp(name, "scalar3") ? 3 : 0;
+}
 
 void ldpc_flat_free(struct ldpc_flat *f) {
   if (!f) return;
   ldpc_simd_destroy(f->simd);
   ldpc_scalar2_destroy(f->s2);
+  ldpc_scalar3_destroy(f->s3);
   FREE(f->cstart);
   FREE(f->vstart);
   FREE(f->vedge);
@@ -343,15 +355,15 @@ static const struct ldpc_simd_ops *auto_variant(const struct LDPC *ldpc,
 }
 
 int ldpc_flat_variants(const char *names[], int max) {
-  static const char *const all[] = {"scalar", "scalar2", "sse2", "sse2ng", "avx2", "avx2ng", "avx512", "avx512ng", "neon"};
+  static const char *const all[] = {"scalar", "scalar2", "scalar3", "sse2", "sse2ng", "avx2", "avx2ng", "avx512", "avx512ng", "neon"};
   int n = 0;
   for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]) && n < max; i++)
-    if (i <= 1 || simd_variant(all[i])) names[n++] = all[i];
+    if (i <= 2 || simd_variant(all[i])) names[n++] = all[i];
   return n;
 }
 
 int ldpc_flat_phi0_batch(const char *name, const float *in, float *out, int n) {
-  if (!strcmp(name, "scalar") || !strcmp(name, "scalar2")) {
+  if (!strcmp(name, "scalar") || scalar_kernel(name)) {
     for (int i = 0; i < n; i++) out[i] = phi0(in[i]);
     return 1;
   }
@@ -362,7 +374,7 @@ int ldpc_flat_phi0_batch(const char *name, const float *in, float *out, int n) {
 }
 
 const char *ldpc_flat_variant(const struct ldpc_flat *f) {
-  return f && f->ops ? f->ops->name : f && f->s2 ? "scalar2" : "scalar";
+  return f && f->ops ? f->ops->name : f && f->s2 ? "scalar2" : f && f->s3 ? "scalar3" : "scalar";
 }
 
 const char *ldpc_flat_kernel_name(const struct ldpc_flat *f) { return ldpc_flat_variant(f); }
@@ -379,7 +391,7 @@ int ldpc_flat_force(const char *name) {
     return 0;
   }
   if (strlen(name) >= sizeof(g_force)) return -1;
-  if (strcmp(name, "scalar") && strcmp(name, "scalar2") && strcmp(name, "fixed") && !simd_variant(name))
+  if (strcmp(name, "scalar") && !scalar_kernel(name) && strcmp(name, "fixed") && !simd_variant(name))
     return -1; /* not a kernel this CPU runs: nothing changes */
   strcpy(g_force, name);
   return 0;
@@ -390,7 +402,7 @@ struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
   const struct ldpc_simd_ops *ops = NULL;
   struct ldpc_simd *cal_simd = NULL;
   int want_auto = !name || !strcmp(name, "auto");
-  int want_s2 = name && !strcmp(name, "scalar2");
+  int want_s2 = scalar_kernel(name); /* 0, 2 or 3 */
   int want_scalar = (name && !strcmp(name, "scalar")) || want_s2;
 
   if (!want_auto && !want_scalar) {
@@ -406,8 +418,9 @@ struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
     if (*e) {
       if (!strcmp(e, "scalar")) {
         want_scalar = 1;
-      } else if (!strcmp(e, "scalar2")) {
-        want_scalar = want_s2 = 1;
+      } else if (scalar_kernel(e)) {
+        want_scalar = 1;
+        want_s2 = scalar_kernel(e);
       } else if (!strcmp(e, "fixed")) {
         ops = fixed_variant();
       } else {
@@ -431,7 +444,10 @@ struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
   }
   if (want_s2) {
     struct ldpc_graph g = {f->N, f->M, f->E, f->cstart, f->vstart, f->vedge};
-    f->s2 = ldpc_scalar2_create(&g); /* NULL: the scalar loop */
+    if (want_s2 == 2)
+      f->s2 = ldpc_scalar2_create(&g); /* NULL: the scalar loop */
+    else
+      f->s3 = ldpc_scalar3_create(&g);
   }
   return f;
 }
@@ -628,6 +644,7 @@ int ldpc_flat_decode(struct ldpc_flat *f, struct LDPC *ldpc, uint8_t out_char[],
     return f->ops->decode(f->simd, ldpc, out_char, input, parityCheckCount,
                           posterior, NULL, NULL, ldpc->max_iter, 1, NULL);
   if (f->s2) return ldpc_scalar2_decode(f->s2, ldpc, out_char, input, parityCheckCount, posterior);
+  if (f->s3) return ldpc_scalar3_decode(f->s3, ldpc, out_char, input, parityCheckCount, posterior);
   const int N = f->N, M = f->M, K = N - M;
   const int max_iter = ldpc->max_iter, dec_type = ldpc->dec_type;
   const int early_stop = ldpc->early_stop && ldpc->early_stop_code;

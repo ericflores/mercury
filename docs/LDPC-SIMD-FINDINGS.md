@@ -181,6 +181,78 @@ asked for by name (`MERCURY_LDPC_SIMD=scalar2`); the start-up timing does
 not consider it, so a CPU without a SIMD kernel still gets the old loop
 until it is measured on one.
 
+## Two designs joined: `scalar3` (2026-12-04)
+
+A second outside model was given the same request. Its answer
+(220 lines, not compiled by its author) passed the identity tests unchanged
+and took a different road from `scalar2`:
+
+- **One message word per edge**, in check order, overwritten in place: a
+  variable's message (the sign in the sign bit), then the check's reply,
+  then the variable's next message. Nothing in a pass needs the word a node
+  has just replaced, so the flooding schedule is intact. 4 bytes an edge
+  instead of 8, and the variable pass writes the words it has just read.
+- **phi0 keyed by the bit pattern of its float argument**: 64 bins a binary
+  exponent from 1 to 16 (one float each; every step of `phi0.c` there falls
+  on a bin edge), 4 bins a binary exponent from 2^-14 to 1 with one
+  threshold each. 1.7 kB against `scalar2`'s 5 kB, and no float-to-integer
+  conversion nor count of leading zeros on the way to the table. Anything
+  else (32768 and over, NaN) goes to `phi0()` itself, so the platform's own
+  conversion answers.
+- Plain loops over the nodes in their own order: no grouping by degree.
+
+`modem/freedv/ldpc_scalar3.c` (the variant `scalar3`, 420 lines) joins them:
+the single in-place word and the float-keyed table of the second design,
+with the degree groups, unrolled loops, data/parity split and deferred
+outputs of `scalar2`. The table's claims are checked against `phi0()` at
+the edges of every bin when the kernel is built (a kernel whose table does
+not hold is not built and the scalar loop runs).
+
+CPU ms per decode of noise, 100 iterations, x86-64, the same inputs for
+every column, `utils/ldpc_speed 2.5 1 scalar,scalar2,<second design>,scalar3,sse2ng,avx2ng`
+(the second design as received was timed in a scratch build and is not in
+the repository):
+
+| code | scalar | scalar2 | second design | **scalar3** | sse2ng | avx2ng | scalar3 over scalar2 | of sse2ng's speed |
+|---|---|---|---|---|---|---|---|---|
+| H_128_256_5 | 0.56 | 0.46 | 0.32 | **0.23** | 0.31 | 0.21 | 2.0x | 135 % |
+| H_256_512_4 | 1.03 | 0.78 | 0.57 | **0.42** | 0.51 | 0.35 | 1.9x | 121 % |
+| H_256_768_22 (DATAC16) | 2.90 | 1.03 | 0.97 | **0.71** | 0.69 | 0.49 | 1.5x | 97 % |
+| H_1024_2048_4f | 12.21 | 4.89 | 4.15 | **2.96** | 3.13 | 2.23 | 1.7x | 106 % |
+| H_IRA_3072_1536 | 11.84 | 3.98 | 3.52 | **2.39** | 2.71 | 1.84 | 1.7x | 113 % |
+| H_4096_8192_3d (DATAC1) | 46.63 | 13.57 | 15.59 | **9.99** | 9.05 | 6.21 | 1.4x | 91 % |
+| H_16200_9720 (DATAC17) | 102.81 | 35.89 | 33.88 | **27.25** | 25.52 | 17.88 | 1.3x | 94 % |
+
+A second run of the same command gave the same order on every code
+(scalar3 0.23, 0.43, 0.69, 2.95, 2.41, 9.73, 27.41). Converging decodes:
+DATAC1's code 11.57 ms scalar, 4.00 scalar2, 2.72 scalar3, 2.69 sse2ng.
+
+So on this machine the joined kernel is faster than either design on every
+code (1.3 to 2.0 times `scalar2`, 1.2 to 1.6 times the second design), and
+level with the 4-lane SSE2 kernel: ahead of it on four codes (6 to 35 %),
+behind on three (3 to 9 %). It is 3.7 to 4.9 times the scalar flat loop on
+the codes from DATAC16's up.
+
+Identity: `scalar3` is in `ldpc_flat_variants()`, so every test above runs
+it (all 25 codes at their cliff, noise, absurd inputs, early stop on and
+off), clean under ASan/UBSan. Its phi table was also compared with `phi0()` on every non-negative
+float below 32768: 1,191,182,336 inputs, 0 differ.
+
+Tried and not kept: the same lookup without branches (both regions read,
+the result selected). In one run it was 7 to 15 % slower on the three short
+codes and 2 to 13 % faster on the four long ones; the branching form is the one in
+the file because it reads less memory, which is what a CPU with a 16 kB
+cache is short of. Worth timing again on such a CPU.
+
+Caveats, the same as `scalar2`'s: x86-64 only so far, an out-of-order core
+with SSE registers under the "scalar" C. Which of `scalar2` and `scalar3`
+wins on an in-order core (a Cortex-A53 with NEON left unused is the nearest
+the owner has; an ARM1176 the real target) is not known: `scalar2` was
+written to avoid unpredictable branches and `scalar3` has two in its phi
+lookup. `utils/ldpc_speed 2.5 1 scalar,scalar2,scalar3,neon` on a Pi
+answers it. Neither is taken by the automatic choice, and the decoder in
+instalments still runs the old scalar loop under both.
+
 ## What was not run
 
 - **NEON on ARM hardware.** There is none here. The file compiles for

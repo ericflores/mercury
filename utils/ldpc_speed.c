@@ -85,8 +85,8 @@ int main(int argc, char **argv)
   if (!strcmp(modearg, "all")) {
     add_mode("stock");
     add_mode("flat");
-    const char *v[8];
-    int nv = ldpc_flat_variants(v, 8);
+    const char *v[12];
+    int nv = ldpc_flat_variants(v, 12);
     for (int i = 1; i < nv; i++) add_mode(v[i]);
   } else {
     for (char *t = strtok(modearg, ","); t; t = strtok(NULL, ",")) add_mode(t);

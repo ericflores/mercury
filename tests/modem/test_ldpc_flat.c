@@ -55,7 +55,7 @@ static double gauss(void)
 static const char *CODES[] = { "H_128_256_5", "H_256_512_4", "H_256_768_22", "H_1024_2048_4f",
                                "H_IRA_3072_1536", "H_4096_8192_3d", "H_16200_9720" };
 
-#define MAXV 8
+#define MAXV 12
 static const char *g_name[MAXV];
 static struct ldpc_flat *g_fl[MAXV];
 static int g_nv;

@@ -482,6 +482,18 @@ struct ldpc_flat *ldpc_flat_new_variant(struct LDPC *ldpc, const char *name) {
     }
   }
 
+  /* No SIMD kernel here (an ARMv6, a 32-bit ARM build without NEON, RISC-V,
+   * MIPS...): scalar3, not the flat loop.  It executes 2.0 to 2.5 times
+   * fewer instructions than the stock decoder on seven architectures and
+   * never more, where scalar2 needs a count-leading-zeros instruction and
+   * executes more than stock without one (RV64GC); on the one in-order core
+   * timed (Cortex-A53) it is at most 26 % behind scalar2 and 2.8 to 5.5
+   * times the stock decoder (docs/LDPC-SIMD-FINDINGS.md). */
+  if (want_auto && !*g_force && !ops && !f->n4) {
+    want_scalar = 1;
+    want_s2 = 3;
+  }
+
   if (ops && !want_scalar) {
     if (cal_simd) {
       f->simd = cal_simd;

@@ -526,6 +526,15 @@ under `qemu-aarch64` ("auto picks neon4", 4 tests, 0 failures). It has not
 been timed on a Pi 4 or 5, a Zero 2 W (the same core as the 3B+) or Apple
 Silicon: one core type decided this.
 
+**Where there is no SIMD kernel the automatic choice is now `scalar3`**
+(it was the flat loop). It is the one of the two plain C kernels that never
+executes more instructions than the stock decoder on any of the seven
+architectures counted; `scalar2` is up to 26 % faster on the Cortex-A53 but
+slower than stock without a count-leading-zeros instruction. With that
+choice `tests/test_ldpc_flat` passed under `qemu-riscv64` and `qemu-arm`
+(ARMv6): "auto picks scalar3", 4 tests, 0 failures each. Not timed on a CPU
+without SIMD; an ARM1176 would say whether `scalar2` should be taken there.
+
 ## What was not run
 
 - **NEON on ARM hardware here.** There is none (the Pi 3B+ runs are in

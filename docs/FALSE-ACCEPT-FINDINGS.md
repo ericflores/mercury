@@ -10,7 +10,8 @@ attempts, bounded below 10^-5; the number of CRC tests per failed frame; and
 whether the DISCONNECT guess should stay.
 
 This is the first, local part (2026-12-04, x86-64, about 186,000 attempts in
-all). The 10^6 run is `utils/amd_false_accept.sh`, on the owner's desktop.
+all). The 10^6 run, made on the owner's desktop with
+`utils/amd_false_accept.sh`, has its own section below.
 
 ## Answer
 
@@ -40,7 +41,8 @@ bits alone, 82 % kept; the CRC tests of the controls fell from 5,904 to 67
 The rule is in the chain as an option, **off by default**
 (`decode_chain_cfg_t.osd_min_margin`, `decode_chain_set_osd_margin()`,
 `freedv_set_osd_margin()`, `KB_OSD_MARGIN` in the bench). It has no modem
-switch yet: the 10^6 run decides whether it becomes part of `rx_osd` itself.
+switch yet. The 10^6 run (below) supports making it part of `rx_osd` itself;
+that change has not been made.
 
 Two things put the bound in proportion. The stock decoder tests the CRC
 once or twice on whatever reaches it: 1.5e-5 to 3e-5 per frame of garbage,
@@ -152,7 +154,57 @@ these counts says nothing.
 - The other optional attempts of the OFDM receiver (`MERCURY_RX_ALL`) are
   not in this measurement: `fa` has no receiver in front.
 
-## Reproducing, and the 10^6 run
+## The 10^6 run (Ryzen 5 5600X, 2026-12-04)
+
+`bash amd_false_accept.sh 1000000 "" llr` at commit `ec5b624`: the `llr`
+stage only (frames as LLR vectors into the chain), 10^6 failed frames a row,
+601 processes on 12 threads, 9957 s. Raw output:
+`docs/false-accept-results/false-accept-ryzen5600x-llr-2026-12-04.txt`.
+
+| what arrives | rule | CRC tests / failed frame | wrong | rate (95 %) | predicted |
+|---|---|---|---|---|---|
+| noise | as built | 13.33 | 200 | 2.0e-4 (1.72e-4 to 2.31e-4) | 2.03e-4 |
+| noise | as built, OSD gate on | 9.38 | 118 | 1.18e-4 (0.97e-4 to 1.42e-4) | 1.43e-4 |
+| noise | as built, no DISCONNECT | 10.67 | 169 | 1.69e-4 (1.44e-4 to 1.97e-4) | 1.63e-4 |
+| noise | margin 0.008 | 0.048 | 1 | 1e-6 (0 to 5.96e-6) | 7.3e-7 |
+| another session's frame, -4 to 2 dB | as built | 13.03 | 180 | 1.79e-4 (1.53e-4 to 2.09e-4) | 1.99e-4 |
+| another session's frame, -4 to 2 dB | as built, no DISCONNECT | 10.37 | 165 | 1.65e-4 (1.39e-4 to 1.93e-4) | 1.58e-4 |
+| another session's frame, -4 to 2 dB | margin 0.008 | 0.47 | 0 | 0 (0 to 2.99e-6) | 7.1e-6 |
+| another session's frame, 8 dB | as built | 13.33 | 192 | 1.92e-4 (1.65e-4 to 2.22e-4) | 2.03e-4 |
+| another session's frame, 8 dB | margin 0.008 | 2.06 | 3 | 3e-6 (0 to 9.39e-6) | 3.1e-5 |
+| the session's own frame, -4 to 2 dB | as built | 4.12 | 54 | 5.3e-5 (3.9e-5 to 7.0e-5) | 6.3e-5 |
+| the session's own frame, -4 to 2 dB | margin 0.008 | 0.63 | 1 | 9.8e-7 (0 to 5.9e-6) | 9.7e-6 |
+
+What it says:
+
+- **As built: confirmed, 20 times over the bound.** Every row without the
+  rule is its CRC tests times 2^-16, inside the interval. Leaving the
+  DISCONNECT hypothesis out takes a fifth of the tests and a fifth of the
+  wrong frames; the OSD gate takes a third. Neither changes the verdict.
+- **With the margin rule: 5 wrong frames in 4.0 million failed frames**, and
+  every row's upper limit is under 10^-5. A row of 10^6 cannot show a rate
+  much under 3e-6, and the 8 dB row's upper limit (9.39e-6) is close to the
+  bound: that row is not settled by this run.
+- **With a frame underneath, the rule does better than its count of CRC
+  tests predicts** (3 where 31 are predicted at 8 dB, 0 where 7, 1 where
+  10): the tests it still makes there are mostly of words close to a real
+  codeword, which are not random 16-bit draws. On noise it is as predicted.
+- **Its price is as measured before:** it keeps 618,126 of 766,687
+  recoveries of the session's own frames (81 %), and 35,159 of 61,103 of
+  another session's frames (58 %). Of the own-frame recoveries without the
+  rule, 359,177 came from sum-product, 29,881 from a later word of the OSD
+  list and the remaining 377,629 from its first word (`FROMSUM`). The rule
+  gives up the 29,881 and about 118,700 first words whose margin was too
+  small (258,928 remain).
+- **For scale:** the plain decode in the same harness (hard decisions, the
+  CRC of both frame classes, no recovery) accepted 19 to 34 wrong frames per
+  10^6 frames of noise, where 2 x 2^-16 predicts 31. This stage has no sync
+  in front of the decoder, so that is not an on-air rate.
+
+Not in this run: the burst rows and the floor (the `llr` stage was asked
+for alone), a second machine, and any margin other than 0.008.
+
+## Reproducing
 
 ```sh
 make -C modem/freedv libfreedvdata.a -j8 && make -C utils kb_bench

@@ -535,6 +535,49 @@ choice `tests/test_ldpc_flat` passed under `qemu-riscv64` and `qemu-arm`
 (ARMv6): "auto picks scalar3", 4 tests, 0 failures each. Not timed on a CPU
 without SIMD; an ARM1176 would say whether `scalar2` should be taken there.
 
+## The stock decoder's second stop, followed (2026-12-04)
+
+Upstream changed `run_ldpc_decoder()` in its pull request 723 (commit
+`2d0a4888`): after the test on the messages (`ssum == M`), the loop now also
+stops when the hard decisions are a codeword (`decisions_are_codeword()`),
+and reports `parityCheckCount = NumberParityBits`. With upstream merged, the
+kernels as they were ran on past that point and `test_ldpc_flat` said so
+("iterations 8 vs 11", "4 vs 8").
+
+Every kernel now makes the same test through one helper, `struct ldpc_cw`
+(`ldpc_simd.h`, `ldpc_simd_layout.c`): the checks in the stock order, each
+check's variables through the kernel's own permutation, the decision taken
+as `posterior < 0.0f` as the stock code does (not the sign bit: -0.0 and NaN
+differ), and it leaves at the first check that fails.
+
+Run after the change, each kernel against the merged stock decoder with
+`tests/modem/test_ldpc_flat`:
+
+| where | kernels | result |
+|---|---|---|
+| x86-64, native | scalar, scalar2, scalar3, sse2, sse2ng, avx2, avx2ng, avx512, avx512ng | 4 Tests 0 Failures |
+| aarch64, qemu-user | scalar, neon, neon3, neon4, neon4p, neon5 | 4 Tests 0 Failures |
+| ARMv7 + NEON, qemu-user | the same six | 4 Tests 0 Failures |
+
+`make -C tests test` on x86-64: 84 suites, 1095 tests, 0 failures.
+
+**i386 with x87.** CI's Debian i386 job failed on the merged head: `H_16200_9720
+sse2 own cliff early_stop=1 (x87): iterations 56 vs 58`, where the test
+allowed one. Measured with `gcc -m32` and the nine x86 kernels: of 9198
+comparisons where the reference converged, 9173 took the same number of
+iterations, 10 were one apart and 15 two apart, none further; bits and
+parity counts were equal in all. The new stop looks at hard decisions, and
+the last-ulp drift of x87 moves it a little further than it moved the stop
+on the messages. `test_ldpc_flat` now allows two under x87
+(`tests/modem/fp_exact.h`); everywhere else it stays bit-exact.
+
+Not run after this change: the plain C kernels on the other emulated
+architectures (their code path is the one x86 ran), a Pi, and the timings.
+The tables above were taken before it. A decode that fails now pays one
+walk over the checks per iteration, cut short at the first unsatisfied
+check, in the stock decoder and in every kernel alike; a decode that
+converges can stop earlier in both. Neither effect has been timed.
+
 ## What was not run
 
 - **NEON on ARM hardware here.** There is none (the Pi 3B+ runs are in

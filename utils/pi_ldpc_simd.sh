@@ -1,10 +1,14 @@
 #!/bin/bash
 # pi_ldpc_simd.sh -- proposal 39 stage 2 on a Raspberry Pi: the NEON LDPC
-# kernel against the scalar flat decoder and the stock one (all bit-identical),
+# kernels (neon, neon3, neon4, neon4p) and the plain C ones (scalar2, scalar3)
+# against the scalar flat decoder and the stock one (all bit-identical),
 # same inputs, one core.  First the identity test (tests/test_ldpc_flat checks
 # every kernel the CPU has, NEON included, against the stock decoder, and the
 # phi0 table against phi0() over every input), then the timings, two runs.
-# Runs in the background; result in ~/mercury-pi-simd.txt, ends with ALL DONE.
+# Runs in the background; result in ~/mercury-pi-simd.txt, ends with ALL DONE,
+# and is then uploaded to the fork's bench-results branch as
+# results/ldpc-pi-<machine>-<date>.txt (utils/bench_upload.sh; the upload's own
+# messages go to ~/mercury-pi-simd.txt.log).
 set -u
 OUT=$HOME/mercury-pi-simd.txt; DIR=$HOME/mercury-pi
 if [ "${PI_SIMD_CHILD:-}" != 1 ]; then
@@ -26,3 +30,4 @@ fi
   vcgencmd measure_temp 2>/dev/null; vcgencmd get_throttled 2>/dev/null; vcgencmd measure_clock arm 2>/dev/null
   echo "ALL DONE $(date -u)"
 } > "$OUT" 2>&1
+bash "$DIR/utils/bench_upload.sh" "$OUT" "ldpc-pi-$(uname -m)-$(date -u +%Y%m%d-%H%M).txt"

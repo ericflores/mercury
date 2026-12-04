@@ -65,7 +65,7 @@ static double now_cpu(void)
   return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec;
 }
 
-#define MAXMODE 8
+#define MAXMODE 16
 
 static const char *g_modes[MAXMODE];
 static int g_nm;

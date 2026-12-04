@@ -15,6 +15,7 @@
 #include "modem_mfsk.h"   /* mercury_mode_is_mfsk */
 #include "modem_psk.h"    /* mercury_mode_is_psk */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -97,6 +98,10 @@ struct sim {
     uint64_t         tx_sense_from[2];
 
     arq_timing_ctx_t timing;  /* shared timing context (metrics only, not correctness) */
+
+    /* sim_set_rx_tap: every control-mode and MFSK frame a station decodes */
+    sim_rx_tap_fn    rx_tap;
+    void            *rx_tap_ctx;
 };
 
 /* ======================================================================
@@ -116,6 +121,18 @@ static void enqueue(sim_t *s, const sim_pending_t *p)
 {
     assert(s->pending_count < SIM_PENDING_MAX && "pending queue overflow");
     s->pending[s->pending_count++] = *p;
+}
+
+/* SIM_TRACE=1: every transmission on stderr, one line a frame, in seconds of
+ * virtual time ("TRACE A 9.650-13.390 mode=16 len=14 frame"), for a bench that
+ * asks where a session's seconds went (tests/sim/winlink_bench).  Off: nothing. */
+static void trace_tx(int dir, uint64_t from_ms, uint64_t to_ms, int mode, size_t len, const char *what)
+{
+    static int on = -1;
+    if (on < 0) on = getenv("SIM_TRACE") && atoi(getenv("SIM_TRACE"));
+    if (on)
+        fprintf(stderr, "TRACE %c %.3f-%.3f mode=%d len=%zu %s\n", dir ? 'B' : 'A',
+                from_ms / 1000.0, to_ms / 1000.0, mode, len, what);
 }
 
 /* Drain outframes from one endpoint, schedule TX_COMPLETE for the sender
@@ -148,6 +165,7 @@ static void drain_outframes_from(sim_t *s, sim_endpoint_t *sender,
 
         uint32_t airtime = sim_channel_airtime_ms(of.mode, of.len);
         uint64_t tx_end  = now_ms + airtime;
+        trace_tx(dir, now_ms, tx_end, of.mode, of.len, "frame");
         if (!mercury_mode_is_mfsk(of.mode)) s->non_mfsk[dir]++;
 
         if (s->carrier_sense && !cont)
@@ -258,6 +276,7 @@ static void drain_keydown_from(sim_t *s, sim_endpoint_t *sender,
         if (sense_from == UINT64_MAX && !mercury_mode_is_psk(kd.f[i].mode)) sense_from = t;
         t += sim_channel_airtime_ms(kd.f[i].mode, kd.f[i].len);
         end[i] = t;
+        trace_tx(dir, start[i], end[i], kd.f[i].mode, kd.f[i].len, i ? "keydown+" : "keydown");
     }
     uint64_t over_end = t;
 
@@ -385,6 +404,8 @@ static void fire_pending(sim_t *s, sim_pending_t *p)
             return;
         if (!control && p->mode != rs->peer_tx_mode)
             return;
+        if ((control || mercury_mode_is_mfsk(p->mode)) && s->rx_tap)
+            s->rx_tap(s->rx_tap_ctx, p->target, p->mode, true, p->frame, p->frame_len);
         static arq_event_t cev;
         memset(&cev, 0, sizeof(cev));
         cev.id           = ARQ_EV_RX_CAROUSEL;
@@ -398,6 +419,8 @@ static void fire_pending(sim_t *s, sim_pending_t *p)
     }
 
     /* SIM_PENDING_FRAME */
+    if ((p->mode == ARQ_CONTROL_MODE || mercury_mode_is_mfsk(p->mode)) && s->rx_tap)
+        s->rx_tap(s->rx_tap_ctx, p->target, p->mode, false, p->frame, p->frame_len);
     arq_event_t ev;
     bool ok = sim_translate_frame(p->frame, p->frame_len, p->rx_snr,
                                    sim_endpoint_call(p->target), &ev);
@@ -453,6 +476,7 @@ sim_endpoint_t *sim_b(sim_t *s) { return s->b; }
 int sim_frames_in_flight(sim_t *s) { return s->pending_count; }
 
 void sim_set_half_duplex(sim_t *s, bool on) { s->half_duplex = on; }
+void sim_set_rx_tap(sim_t *s, sim_rx_tap_fn fn, void *ctx) { s->rx_tap = fn; s->rx_tap_ctx = ctx; }
 void sim_set_carrier_sense(sim_t *s, bool on, uint32_t acq_ms)
 {
     s->carrier_sense = on;

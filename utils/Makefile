@@ -26,7 +26,7 @@ ifeq ($(OS),Windows_NT)
 LDFLAGS += -lws2_32
 endif
 
- OUT = broadcast_test broadcast_diag_tx broadcast_diag_rx watterson_test acquire_vs_decode acq_tuning_sweep qam16_papr_sweep rung_sweep resync_gap_probe burst_train_probe psk_sweep psk_file
+ OUT = broadcast_test broadcast_diag_tx broadcast_diag_rx watterson_test acquire_vs_decode rx_bench chanstats_bench rx_replay rx_prefilter acq_tuning_sweep qam16_papr_sweep rung_sweep resync_gap_probe burst_train_probe psk_sweep psk_file
 
 # CPU-cost instruments.  Linux/macOS only: they time with
 # clock_gettime(CLOCK_PROCESS_CPUTIME_ID), which mingw-w64 does not provide
@@ -34,7 +34,7 @@ endif
 # for profiling the RX path, so there is nothing to gain from porting them to
 # the Windows build -- just exclude them and keep the cross-compile green.
 ifneq ($(OS),Windows_NT)
-OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe
+OUT += resampler_bench rxcost_bench idle_cpu_probe modem_cpu_probe kb_bench ldpc_speed osd_real osd_speed
 
 # bcast_file_tool talks to Mercury's broadcast port with BSD sockets
 # (<arpa/inet.h>, <netinet/tcp.h>, unistd read/write), which mingw-w64 does not
@@ -85,6 +85,35 @@ run: broadcast_test
 # Watterson channel so its numbers are comparable with other instruments'.
 acquire_vs_decode: acquire_vs_decode.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+
+# Several receiver variants on the same samples (docs/improvements/00-bench.md).
+# Known bits on DATAC16 control frames (docs/improvements/38, docs/KNOWN-BITS-FINDINGS.md)
+kb_bench: kb_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
+          ../datalink_arq/arq_known_bits.c ../datalink_arq/carousel.c ../datalink_arq/rs_erasure.c \
+          ../datalink_arq/arq_protocol.c ../datalink_arq/arith.c ../modem/framer.c ../common/virtual_clock.c \
+          ../common/hermes_log.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c \
+          ../modem/mfsk/mfsk_sync.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c ../modem/mfsk/mfsk_logmap.c \
+          ../modem/mfsk/mfsk_ldpc_sp.c ../modem/mfsk/mfsk_ldpc_1_16.c \
+          ../modem/mfsk/mfsk_ldpc_2_16.c ../modem/mfsk/mfsk_ldpc_3_16.c ../modem/mfsk/mfsk_ldpc_5_16.c \
+          ../modem/mfsk/mfsk_ldpc_8_16.c ../modem/mfsk/mfsk_known_bits.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -Wno-sign-compare -I../datalink_arq -I../data_interfaces -I../audioio/ffaudio -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+
+rx_bench: rx_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/rx_blanker.c ../modem/rx_notch.c ../modem/rx_bandstop.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+
+# What the channel statistics read on known channels (docs/improvements/10).
+chanstats_bench: chanstats_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+
+# The same comparison on a recording of what a station received
+# (MERCURY_RX_DUMP): every variant decodes the same samples.
+rx_replay: rx_replay.c bench_common.c ../modem/rx_blanker.c ../modem/rx_notch.c ../modem/rx_bandstop.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+
+# The receive thread's carrier notch and impulse blanker applied to a raw
+# file, for tools that decode from one (the MFSK floor with mfsk_burst_file).
+rx_prefilter: rx_prefilter.c ../modem/rx_blanker.c ../modem/rx_notch.c
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # Sweeps the acquisition knobs (timing_mx_thresh, bad_uw_errors) around the
 # ofdm_mode.c defaults and reports acq/del per SNR with a noise-only
@@ -146,6 +175,23 @@ resampler_bench: resampler_bench.c ../audioio/resampler.c
 rxcost_bench: rxcost_bench.c
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
+# LDPC decoder CPU per code, failing and converging (proposal 39's baseline)
+# Regenerates modem/freedv/ldpc_phi0_lut.c from phi0.c (not part of the build):
+#   make -C utils gen_phi0_lut && utils/gen_phi0_lut > modem/freedv/ldpc_phi0_lut.c
+gen_phi0_lut: gen_phi0_lut.c ../modem/freedv/phi0.c
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ $^
+
+ldpc_speed: ldpc_speed.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# ldpc_osd: the scalar path against the SIMD one (NEON, AVX2, AVX-512), same inputs
+osd_speed: osd_speed.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# OSD on DATAC16's code after a failed BP (modem/freedv/ldpc_osd.c)
+osd_real: osd_real.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
 # Idle-listen CPU per acquisition threshold (PR #455 merge condition): noise
 # in, CPU seconds / false syncs / decode attempts out, per audio second so a
 # Pi 4 and a desktop make directly comparable tables.
@@ -159,7 +205,8 @@ modem_cpu_probe: modem_cpu_probe.c bench_common.c ../modem/freedv/libfreedvdata.
 
 # MFSK waveform sweeps (pure DSP; no modem vtable, no ARQ)
 MFSK_DSP_SRC = ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_ofdm.c ../modem/mfsk/mfsk_sync.c \
-               ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c \
+               ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_iter.c ../modem/mfsk/mfsk_logmap.c ../modem/mfsk/mfsk_ldpc_sp.c \
+               ../modem/mfsk/mfsk_ldpc_1_16.c ../modem/mfsk/mfsk_ldpc_2_16.c \
                ../modem/mfsk/mfsk_ldpc_3_16.c ../modem/mfsk/mfsk_ldpc_5_16.c ../modem/mfsk/mfsk_ldpc_8_16.c
 
 # Both link libfreedvdata.a: they exercise the MFSK waveform against the
@@ -177,20 +224,42 @@ hail_suffix_sweep: hail_suffix_sweep.c ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_o
 	$(CC) $(CFLAGS) -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The pattern detector's curves, false alarms and CPU (the NAV header's basis).
-pattern_probe: pattern_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+pattern_probe: pattern_probe.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # The MFSK receiver as a listening station runs it: decodes against SNR, and
 # idle CPU on noise.  A cheaper receiver must keep the first.
-mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# The MFSK demodulator-decoder loop (MERCURY_MFSK_ITERATIVE) against the bench
+# measurement it implements, end to end, and on noise
+# (docs/MFSK-ITERATIVE-FINDINGS.md).  Built on demand:
+# `make -C utils mfsk_iter_bench`.
+mfsk_iter_bench: mfsk_iter_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
+                 ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 # One MFSK burst through a channel tool by file (utils/mfsk_channel_sweep.sh).
-mfsk_burst_file: mfsk_burst_file.c ../modem/modem_mfsk.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
+mfsk_burst_file: mfsk_burst_file.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
 mfsk_puncture_sweep: mfsk_puncture_sweep.c ../modem/mfsk/mfsk_ldpc.c ../modem/mfsk/mfsk_ldpc_8_16.c
 	$(CC) $(CFLAGS) -I../modem -I../modem/mfsk -o $@ $(filter %.c %.a %.o,$^) -lm
+
+# How much of a codeword does a frame need at each noise level, and what would
+# sending the redundancy in instalments save?  The codes and the decoder of the
+# OFDM modes, nothing else of the modem (docs/improvements/TRANSMIT-SIDE-RESEARCH.md).
+# Built on demand, like mfsk_puncture_sweep: `make -C utils ldpc_ir_sweep`.
+ldpc_ir_sweep: ldpc_ir_sweep.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -O2 -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
+# How far below the noise can a constant-envelope, very-large-alphabet
+# waveform go on the HF channel: M-FSK against chirps (with a noncoherent
+# RAKE), the modem's LDPC codes, the project's Watterson model
+# (docs/improvements/BELOW-NOISE-RESEARCH.md).  Built on demand.
+deep_floor_sim: deep_floor_sim.c ../common/watterson.c ../common/mercury_prng.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -O2 -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 # Broadcast a file to Mercury, or receive one, over the broadcast TCP/KISS port.
 BCAST_RQ_SRC = $(wildcard ../datalink_broadcast/raptorq/lib/*.c) \
                $(wildcard ../datalink_broadcast/raptorq/deps/obl/*.c)

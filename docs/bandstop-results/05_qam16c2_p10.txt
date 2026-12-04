@@ -1,0 +1,3 @@
+QAM16C2 1215 B, burst 3.30 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB, FSK 1500 Hz +10 dB (45.45 baud, 170 Hz shift)
+SNR3k    meas            stock           nw           bs           bd   (acquired/delivered per 30)
+  +14.0   +14.00       0/0          0/0         30/30        30/28      any  30   bd engaged bd 30/30 (mean stretch 1375-1652 Hz)

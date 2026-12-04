@@ -12,7 +12,8 @@ OBJS_COMMON = freedv_api.o ofdm.o freedv_fsk.o cohpsk.o fsk.o kiss_fft.o freedv_
               postfilter.o interp.o codebook.o codebookd.o codebookge.o codebookjmv.o ofdm_mode.o \
               HRA_112_112.o HRA_56_56.o HRAb_396_504.o H_256_768_22.o H_256_512_4.o HRAa_1536_512.o \
               H_128_256_5.o H_2064_516_sparse.o H_4096_8192_3d.o H_16200_9720.o H_IRA_3072_2304.o H_IRA_3072_2048.o H_IRA_3072_1536.o H_IRA_2048_1024.o H_IRA_2172_1080.o H_IRA_648_128.o H_IRA_4164_2072.o H_IRA_5520_2752.o H_16200_6480.o H_16200_7200.o H_16200_10800.o H_16200_11880.o H_16200_12600.o H_1024_2048_4f.o \
-              H_212_158.o phi0.o gp_interleaver.o modem_stats.o
+              H_212_158.o phi0.o gp_interleaver.o modem_stats.o ldpc_flat.o ldpc_scalar2.o ldpc_scalar3.o ldpc_flat_bp.o ldpc_phi0_lut.o ldpc_simd_layout.o ldpc_simd_sse2.o ldpc_simd_avx2.o ldpc_simd_avx2ng.o ldpc_simd_avx512.o ldpc_simd_neon.o ldpc_neon3.o ldpc_neon4.o ldpc_neon5.o ldpc_simd_sse2ng.o ldpc_simd_avx512ng.o \
+              ldpc_osd.o ldpc_bp_resume.o decode_chain.o
 
 all: freedv_data_tx freedv_data_rx freedv_data_raw_tx freedv_data_raw_rx
 
@@ -242,6 +243,50 @@ H_212_158.o: H_212_158.c
 
 phi0.o: phi0.c phi0.h
 	$(CC) $(CFLAGS) -c phi0.c
+
+# SIMD LDPC decoder (docs/improvements/39-simd-research.md): one object per
+# instruction set, each built for exactly that set and with
+# -ffp-contract=off so that no multiply-add is fused (the results are bit for
+# bit the scalar decoder's).  The x86 sets only on an x86 target that is not
+# Apple's (universal builds); the other files compile to an empty kernel set
+# and ldpc_flat.c picks at run time among what exists.  NEON is the aarch64
+# default; 32-bit ARM needs -mfpu=neon in CFLAGS to get it.
+LDPC_SIMD_DEPS = ldpc_simd.h ldpc_simd_kernel.h phi0.h
+LDPC_SIMD_X86 := $(and $(filter x86_64% i386% i486% i586% i686%,$(TARGET_MACHINE)),$(if $(findstring apple,$(TARGET_MACHINE)),,1))
+ifneq ($(LDPC_SIMD_X86),)
+LDPC_SSE2_FLAGS = -msse2
+LDPC_AVX2_FLAGS = -mavx2
+LDPC_AVX512_FLAGS = -mavx512f
+endif
+
+ldpc_phi0_lut.o: ldpc_phi0_lut.c ldpc_simd.h
+	$(CC) $(CFLAGS) -c ldpc_phi0_lut.c
+ldpc_scalar2.o: ldpc_scalar2.c ldpc_simd.h
+	$(CC) $(CFLAGS) -ffp-contract=off -c ldpc_scalar2.c
+ldpc_scalar3.o: ldpc_scalar3.c ldpc_simd.h phi0.h
+	$(CC) $(CFLAGS) -ffp-contract=off -c ldpc_scalar3.c
+ldpc_simd_layout.o: ldpc_simd_layout.c ldpc_simd.h
+	$(CC) $(CFLAGS) -c ldpc_simd_layout.c
+ldpc_simd_sse2.o: ldpc_simd_sse2.c $(LDPC_SIMD_DEPS)
+	$(CC) $(CFLAGS) $(LDPC_SSE2_FLAGS) -ffp-contract=off -c ldpc_simd_sse2.c
+ldpc_simd_avx2.o: ldpc_simd_avx2.c $(LDPC_SIMD_DEPS)
+	$(CC) $(CFLAGS) $(LDPC_AVX2_FLAGS) -ffp-contract=off -c ldpc_simd_avx2.c
+ldpc_simd_avx2ng.o: ldpc_simd_avx2ng.c $(LDPC_SIMD_DEPS)
+	$(CC) $(CFLAGS) $(LDPC_AVX2_FLAGS) -ffp-contract=off -c ldpc_simd_avx2ng.c
+ldpc_simd_avx512.o: ldpc_simd_avx512.c $(LDPC_SIMD_DEPS)
+	$(CC) $(CFLAGS) $(LDPC_AVX512_FLAGS) -ffp-contract=off -c ldpc_simd_avx512.c
+ldpc_simd_sse2ng.o: ldpc_simd_sse2ng.c $(LDPC_SIMD_DEPS)
+	$(CC) $(CFLAGS) $(LDPC_SSE2_FLAGS) -ffp-contract=off -c ldpc_simd_sse2ng.c
+ldpc_simd_avx512ng.o: ldpc_simd_avx512ng.c $(LDPC_SIMD_DEPS)
+	$(CC) $(CFLAGS) $(LDPC_AVX512_FLAGS) -ffp-contract=off -c ldpc_simd_avx512ng.c
+ldpc_simd_neon.o: ldpc_simd_neon.c $(LDPC_SIMD_DEPS)
+	$(CC) $(CFLAGS) -ffp-contract=off -c ldpc_simd_neon.c
+ldpc_neon3.o: ldpc_neon3.c ldpc_simd.h phi0.h
+	$(CC) $(CFLAGS) -ffp-contract=off -c ldpc_neon3.c
+ldpc_neon4.o: ldpc_neon4.c ldpc_simd.h phi0.h
+	$(CC) $(CFLAGS) -ffp-contract=off -c ldpc_neon4.c
+ldpc_neon5.o: ldpc_neon5.c ldpc_simd.h phi0.h
+	$(CC) $(CFLAGS) -ffp-contract=off -c ldpc_neon5.c
 
 gp_interleaver.o: gp_interleaver.c gp_interleaver.h
 	$(CC) $(CFLAGS) -c gp_interleaver.c

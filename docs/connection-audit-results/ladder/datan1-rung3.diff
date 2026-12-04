@@ -1,0 +1,11 @@
+--- datalink_arq/carousel.c	2026-12-03 11:30:27.844905858 +0000
++++ datalink_arq/carousel.c (experiment)	2026-12-03 12:21:45.730101492 +0000
+@@ -200,7 +200,7 @@
+  * level, each end maps it to its session's mode. */
+ static const int LADDER[CAR_NLEVELS] = {
+     MERCURY_MODE_MFSK,
+-    MERCURY_MODE_MFSK_W2, MERCURY_MODE_PSK3, FREEDV_MODE_DATAC3,
++    MERCURY_MODE_MFSK_W2, MERCURY_MODE_PSK3, FREEDV_MODE_DATAN1,
+     FREEDV_MODE_DATAC1, FREEDV_MODE_DATAC17, FREEDV_MODE_QAM16C2,
+ };
+ static const int LADDER_500[CAR_NLEVELS] = {

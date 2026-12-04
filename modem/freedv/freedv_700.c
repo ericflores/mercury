@@ -22,6 +22,7 @@
 #include "codec2_ofdm.h"
 #include "comp_prim.h"
 #include "debug_alloc.h"
+#include "decode_chain.h"
 #include "filter.h"
 #include "fmfsk.h"
 #include "freedv_api.h"
@@ -260,6 +261,15 @@ void freedv_ofdm_data_open(struct freedv *f, struct freedv_advanced *adv) {
     f->rx_syms[i].real = f->rx_syms[i].imag = 0.0;
     f->rx_amps[i] = 0.0;
   }
+
+  f->rx_syms_alt = (COMP *)CALLOC(Nsymsperpacket, sizeof(COMP));
+  assert(f->rx_syms_alt != NULL);
+  f->rx_amps_alt = (float *)CALLOC(Nsymsperpacket, sizeof(float));
+  assert(f->rx_amps_alt != NULL);
+  f->rx_syms_cp = (COMP *)CALLOC(Nsymsperpacket, sizeof(COMP));
+  assert(f->rx_syms_cp != NULL);
+  f->rx_amps_cp = (float *)CALLOC(Nsymsperpacket, sizeof(float));
+  assert(f->rx_amps_cp != NULL);
 
   f->nin = f->nin_prev = ofdm_get_nin(f->ofdm);
   f->n_nat_modem_samples = ofdm_get_samples_per_packet(f->ofdm);
@@ -513,10 +523,21 @@ static const snr_knot_t SNR_MAP_DATAC1[]  = {{2.00f, 2.00f},   {3.09f, 4.00f},  
  * symbols): the raw estimate against the truth, 40 frames a point on white
  * noise, SNR3k from the modem frames' power.  It flattens past 20 dB
  * (11.87 raw at 26 true); per frame it varies ~0.1 dB. */
-static const snr_knot_t SNR_MAP_DATAC17[] = {{3.00f, 4.00f},   {4.01f, 6.00f},   {5.27f, 8.00f},   {6.56f, 10.00f},
-                                             {7.84f, 12.00f},  {9.01f, 14.00f},  {9.92f, 16.00f},  {10.64f, 18.00f},
-                                             {11.17f, 20.00f}, {11.50f, 22.00f}, {11.76f, 24.00f}};
-/* QAM16C2: the decision-directed estimate (raw) against the truth, on the
+static const snr_knot_t SNR_MAP_DATAC17[] = {{4.08f, 4.00f},   {5.09f, 6.00f},   {6.47f, 8.00f},   {7.76f, 10.00f},
+                                             {8.87f, 12.00f},  {9.83f, 14.00f},  {10.62f, 16.00f}, {11.14f, 18.00f},
+                                             {11.48f, 20.00f}, {11.75f, 22.00f}, {11.90f, 24.00f}};
+/* DATAC17, QAM16C2 and their W versions estimate the channel per data cell
+ * (ofdm.c, cell_pilot_rows): their raw estimates read 0.5-1.2 dB higher than
+ * with one estimate per carrier, so their maps were moved, knot by knot, to
+ * the new raw reading at the S/N where the old one read the old knot
+ * (utils/rung_sweep awgn, 20 bursts a point, 2026-12-04).  The new estimate
+ * decodes below the old first knots, where the raw reading flattens, so
+ * QAM16C2, QAM16C2W and DATAC17W got knots down to their new thresholds
+ * (40 bursts, 0.5 dB a point): without them QAM16C2W read 1.3-1.7 dB high
+ * there.  The raw values quoted in the notes around these four maps are the
+ * old estimate's.
+ *
+ * QAM16C2: the decision-directed estimate (raw) against the truth, on the
  * clipped frames it sends (ofdm_mode.c, drive 2.0) and the 2.0 geometry.
  * The clip's in-band distortion counts as noise, so the raw estimate
  * flattens: 11.99 at 20 dB true, 12.48 at 28 (through the unclipped frames'
@@ -525,18 +546,18 @@ static const snr_knot_t SNR_MAP_DATAC17[] = {{3.00f, 4.00f},   {4.01f, 6.00f},  
  * last knot SNR_MAP_MAX_SLOPE holds it.  Fitted with 40 frames a point on
  * white noise, SNR3k from the modem frames' power.  An unclipped sender
  * (1.9.24 and before) reads high through it. */
-static const snr_knot_t SNR_MAP_QAM16C2[] = {{9.78f, 10.00f},  {10.32f, 12.00f}, {10.83f, 14.00f}, {11.34f, 16.00f},
-                                             {11.70f, 18.00f}, {11.99f, 20.00f}, {12.20f, 22.00f}, {12.32f, 24.00f}};
+static const snr_knot_t SNR_MAP_QAM16C2[] = {{10.08f, 9.00f},  {10.38f, 10.00f}, {10.92f, 12.00f}, {11.49f, 14.00f}, {12.04f, 16.00f},
+                                             {12.40f, 18.00f}, {12.78f, 20.00f}, {13.00f, 22.00f}, {13.12f, 24.00f}};
 /* The 2.0 bandwidth ladders' rungs: BW2750's 44-carrier DATAC17W and
  * QAM16C2W, BW500's 9-carrier DATAN1, QAM16N1 and QAM16N2.  Raw estimate
  * against the truth, 30 frames a point on white noise, SNR3k from the modem
  * frames' power.  The narrow 16-QAM ones flatten from ~16 dB (7.4 raw at
  * 20 true): their maps are steep there, as QAM16C2's is past 20. */
-static const snr_knot_t SNR_MAP_DATAC17W[] = {{3.91f, 5.00f}, {4.96f, 7.00f}, {6.17f, 9.00f}, {7.41f, 11.00f}, {8.57f, 13.00f}, {9.65f, 15.00f}, {10.41f, 17.00f}, {11.01f, 19.00f}, {11.42f, 21.00f}, {11.71f, 23.00f}};
+static const snr_knot_t SNR_MAP_DATAC17W[] = {{3.75f, 3.00f}, {4.65f, 5.00f}, {5.91f, 7.00f}, {7.27f, 9.00f}, {8.36f, 11.00f}, {9.42f, 13.00f}, {10.31f, 15.00f}, {10.91f, 17.00f}, {11.34f, 19.00f}, {11.66f, 21.00f}, {11.90f, 23.00f}};
 /* QAM16C2W refitted for its own clip drive, 1.8 (ofdm_mode.c; 2026-11-28):
  * on random frames, 30 a point, the raw estimate rises to 13.9 at 28 dB true,
  * +-0.08 a frame, where at QAM16C2's 2.0 it flattened at 12.5. */
-static const snr_knot_t SNR_MAP_QAM16C2W[] = {{11.34f, 12.00f}, {11.88f, 14.00f}, {12.41f, 16.00f}, {12.86f, 18.00f}, {13.23f, 20.00f}, {13.50f, 22.00f}, {13.70f, 24.00f}};
+static const snr_knot_t SNR_MAP_QAM16C2W[] = {{11.30f, 9.60f}, {11.49f, 10.60f}, {11.79f, 11.60f}, {11.99f, 12.00f}, {12.52f, 14.00f}, {13.11f, 16.00f}, {13.66f, 18.00f}, {14.06f, 20.00f}, {14.30f, 22.00f}, {14.60f, 24.00f}};
 static const snr_knot_t SNR_MAP_DATAN1[] = {{-2.69f, -2.00f}, {-1.38f, 0.00f}, {0.17f, 2.00f}, {1.73f, 4.00f}, {3.27f, 6.00f}, {4.57f, 8.00f}, {5.67f, 10.00f}, {6.65f, 12.00f}, {7.23f, 14.00f}, {7.69f, 16.00f}, {7.89f, 18.00f}, {8.28f, 20.00f}, {8.41f, 22.00f}};
 static const snr_knot_t SNR_MAP_QAM16N1[] = {{4.50f, 4.00f}, {5.02f, 6.00f}, {5.50f, 8.00f}, {6.07f, 10.00f}, {6.47f, 12.00f}, {6.84f, 14.00f}, {7.02f, 16.00f}, {7.26f, 18.00f}, {7.36f, 20.00f}, {7.40f, 22.00f}, {7.51f, 24.00f}};
 static const snr_knot_t SNR_MAP_QAM16N2[] = {{5.08f, 6.00f}, {5.60f, 8.00f}, {6.09f, 10.00f}, {6.54f, 12.00f}, {6.82f, 14.00f}, {7.08f, 16.00f}, {7.35f, 18.00f}, {7.41f, 20.00f}, {7.46f, 22.00f}};
@@ -574,6 +595,80 @@ static float freedv_snr_calib(int mode, float snr_raw) {
     case FREEDV_MODE_DATAC15: return SNR_MAP(SNR_MAP_DATAC15, snr_raw);
     default:                  return snr_raw;
   }
+}
+
+/* One more decode attempt from a packet's worth of symbols and amplitudes
+ * (the alternative estimate, docs/improvements/09, or the same on recycled
+ * prefix samples, docs/improvements/19): payload extraction, de-interleave,
+ * LLRs, LDPC.  Returns the CRC class (0 = no frame) of the decoded codeword,
+ * after the same parity gate as the HARQ combine path: these attempts are
+ * reached on purpose at the cliff, where a decode that has not converged
+ * still has its 2^-16 chance at the CRC.  `codeword` must hold the longer of
+ * the code length and the payload bits. */
+static int decode_packet_from_syms(struct freedv *f, complex float *syms,
+                                   float *amps, float EsNo, float mean_amp,
+                                   uint8_t *codeword, int *pcc, int *iter) {
+  struct OFDM *ofdm = f->ofdm;
+  struct LDPC *ldpc = f->ldpc;
+  int Nbitsperpacket = ofdm_get_bits_per_packet(ofdm);
+  int Npayloadbitsperpacket = Nbitsperpacket - ofdm->nuwbits - ofdm->ntxtbits;
+  int Npayloadsymsperpacket = Npayloadbitsperpacket / ofdm->bps;
+  COMP p_syms[Npayloadsymsperpacket];
+  float p_amps[Npayloadsymsperpacket];
+  COMP p_syms_de[Npayloadsymsperpacket];
+  float p_amps_de[Npayloadsymsperpacket];
+  short p_txt[f->ofdm_ntxtbits > 0 ? f->ofdm_ntxtbits : 1];
+  float p_llr[Npayloadbitsperpacket];
+  int txt_index = 0;
+  ofdm_disassemble_psk_modem_packet_with_text_amps(ofdm, syms, amps, p_syms,
+                                                   p_amps, p_txt, &txt_index);
+  gp_deinterleave_comp(p_syms_de, p_syms, Npayloadsymsperpacket);
+  gp_deinterleave_float(p_amps_de, p_amps, Npayloadsymsperpacket);
+  symbols_to_llrs(p_llr, p_syms_de, p_amps_de, EsNo, mean_amp, ofdm->bps,
+                  Npayloadsymsperpacket);
+  ldpc_decode_frame(ldpc, pcc, iter, codeword, p_llr);
+  if (!ldpc_harq_combine_parity_ok(*pcc, ldpc->NumberParityBits)) return 0;
+  return freedv_crc16_class(f, codeword, ldpc->data_bits_per_frame);
+}
+
+/* Noise weights (docs/improvements/07-noise-aware-llr.md).  A carrier whose
+ * pilot residual says it carries more than NW_K times the noise of the
+ * median carrier gets its symbols and their amplitudes scaled by
+ * sqrt(median / its noise): inside the demapper the metric of a symbol is
+ * EsNo |r - amp S|^2 / mean_amp^2, so scaling r and amp by s multiplies that
+ * symbol's soft bits by s^2, which is the ratio of the noise variances.
+ * Every other carrier keeps a factor of exactly 1.
+ *
+ * Returns the number of carriers weighted down; 0 means the profile is flat
+ * and a weighted decode would be the unweighted one.
+ *
+ * NW_K 2.0 and NW_MIN_FRAMES 8 are the prototype's and the specification's
+ * starting values; the sweep is in docs/NOISE-WEIGHT-FINDINGS.md. */
+#define NW_K 2.0f
+#define NW_MIN_FRAMES 8
+static int noise_weight_scales(const struct OFDM *ofdm, float *scale) {
+  int nc = ofdm->nc, flagged = 0;
+  float v[nc], srt[nc];
+  if (ofdm->nv_n < NW_MIN_FRAMES || !ofdm_noise_profile_get(ofdm, v)) return 0;
+  for (int c = 0; c < nc; c++) srt[c] = v[c];
+  for (int a = 1; a < nc; a++)
+    for (int b = a; b > 0 && srt[b] < srt[b - 1]; b--) {
+      float t = srt[b];
+      srt[b] = srt[b - 1];
+      srt[b - 1] = t;
+    }
+  /* the lower median: with an even count, two interfered carriers of four
+   * must not become the reference */
+  float med = srt[(nc - 1) / 2] + 1e-12f;
+  for (int c = 0; c < nc; c++) {
+    if (v[c] > NW_K * med) {
+      scale[c] = sqrtf(med / v[c]);
+      flagged++;
+    } else {
+      scale[c] = 1.0f;
+    }
+  }
+  return flagged;
 }
 
 /*
@@ -622,6 +717,8 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
   int rx_status = 0;
   float EsNo = pow(10.0, ofdm->EsNodB / 10);
   f->sync = 0;
+  /* What freedv_failed_available() reports is this call's packet only */
+  if (f->kb_enable || f->osd_enable) f->kb_valid = 0;
 
   /* looking for OFDM modem sync */
   if (ofdm->sync_state == search) {
@@ -650,6 +747,29 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
            sizeof(complex float) * Nsymsperframe);
     memcpy(&rx_amps[Nsymsperpacket - Nsymsperframe], ofdm->rx_amp,
            sizeof(float) * Nsymsperframe);
+    if (ofdm->chanest_alt && f->rx_syms_alt != NULL) {
+      complex float *sa = (complex float *)f->rx_syms_alt;
+      memmove(sa, &sa[Nsymsperframe],
+              sizeof(complex float) * (Nsymsperpacket - Nsymsperframe));
+      memmove(f->rx_amps_alt, &f->rx_amps_alt[Nsymsperframe],
+              sizeof(float) * (Nsymsperpacket - Nsymsperframe));
+      memcpy(&sa[Nsymsperpacket - Nsymsperframe], ofdm->rx_np_alt,
+             sizeof(complex float) * Nsymsperframe);
+      memcpy(&f->rx_amps_alt[Nsymsperpacket - Nsymsperframe], ofdm->rx_amp_alt,
+             sizeof(float) * Nsymsperframe);
+    }
+
+    if (ofdm->cp_recycle && f->rx_syms_cp != NULL) {
+      complex float *sc = (complex float *)f->rx_syms_cp;
+      memmove(sc, &sc[Nsymsperframe],
+              sizeof(complex float) * (Nsymsperpacket - Nsymsperframe));
+      memmove(f->rx_amps_cp, &f->rx_amps_cp[Nsymsperframe],
+              sizeof(float) * (Nsymsperpacket - Nsymsperframe));
+      memcpy(&sc[Nsymsperpacket - Nsymsperframe], ofdm->rx_np_cp,
+             sizeof(complex float) * Nsymsperframe);
+      memcpy(&f->rx_amps_cp[Nsymsperpacket - Nsymsperframe], ofdm->rx_amp_cp,
+             sizeof(float) * Nsymsperframe);
+    }
 
     /* look for UW as frames enter packet buffer, note UW may span several
      * modem frames */
@@ -697,6 +817,9 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
       if (strlen(ofdm->data_mode)) {
         int crc_class = freedv_crc16_class(f, f->rx_payload_bits, Ndatabitsperpacket);
         int crc_ok = crc_class != 0;
+        int combined_ok = 0;
+        f->rx_decode_path = 0;
+        f->rx_noise_flagged = 0;
         /* HARQ Chase combining FALLBACK: only when the single-shot decode
          * failed, add the retained running sum of prior (same-frame) LLRs and
          * retry.  Independent noise realisations of the same codeword add
@@ -744,6 +867,129 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
             memcpy(f->rx_payload_bits, decoded_codeword, Ndatabitsperpacket);
             crc_class = freedv_crc16_class(f, f->rx_payload_bits, Ndatabitsperpacket);
             crc_ok = crc_class != 0;
+            combined_ok = crc_ok;
+          }
+        }
+        if (combined_ok) f->rx_decode_path = 1;
+        /* Noise-weighted attempt (docs/improvements/07): when the pilots'
+         * residuals single out carriers with more noise than the rest (a CW
+         * carrier, an FSK signal, another station on part of the band), the
+         * packet is decoded once more with those carriers' soft bits scaled
+         * down, from the best symbols at hand: the recycled rows if that
+         * feature is on, else the alternative estimate's, else the stock
+         * ones.  Only on failure and only when a carrier is singled out, so
+         * a frame that decodes today is never touched and a flat profile
+         * costs nothing.  It runs before the unweighted attempts below
+         * because a profile that is not flat says which attempt is likely to
+         * work; they still run if it fails, so the set of frames delivered
+         * is the union either way.  Same parity gate. */
+        if (!crc_ok && ofdm->noise_weight) {
+          float nw_scale[ofdm->nc];
+          f->rx_noise_flagged = noise_weight_scales(ofdm, nw_scale);
+          if (f->rx_noise_flagged) {
+            const complex float *src = rx_syms;
+            const float *src_amps = rx_amps;
+            if (ofdm->cp_recycle && f->rx_syms_cp != NULL) {
+              src = (const complex float *)f->rx_syms_cp;
+              src_amps = f->rx_amps_cp;
+            } else if (ofdm->chanest_alt && f->rx_syms_alt != NULL) {
+              src = (const complex float *)f->rx_syms_alt;
+              src_amps = f->rx_amps_alt;
+            }
+            complex float nw_syms[Nsymsperpacket];
+            float nw_amps[Nsymsperpacket];
+            for (int s = 0; s < Nsymsperpacket; s++) {
+              float w = nw_scale[s % ofdm->nc];
+              nw_syms[s] = src[s] * w;
+              nw_amps[s] = src_amps[s] * w;
+            }
+            uint8_t nw_codeword[codeword_len];
+            int nw_pcc = 0, nw_iter = 0;
+            int nw_class = decode_packet_from_syms(
+                f, nw_syms, nw_amps, EsNo, ofdm->mean_amp, nw_codeword,
+                &nw_pcc, &nw_iter);
+            if (nw_class != 0) {
+              memcpy(f->rx_payload_bits, nw_codeword, Ndatabitsperpacket);
+              crc_class = nw_class;
+              crc_ok = 1;
+              parityCheckCount = nw_pcc;
+              iter = nw_iter;
+              f->rx_decode_path = 5;
+            }
+          }
+        }
+        /* Alternative channel estimate FALLBACK (docs/improvements/09): the
+         * stock estimate is the mean of two pilots per carrier, and its own
+         * noise costs a dB or more at the SNRs the rungs work at.  A packet
+         * that failed above is decoded once more from the symbols the
+         * estimate over four pilot rows (and, by mode, adjacent carriers)
+         * corrected.  Only on failure, so a frame that decodes today is
+         * never touched; the same parity gate as the combine path, because
+         * this too is reached on purpose at the cliff, where a decode that
+         * has not converged still has its 2^-16 chance at the CRC. */
+        if (!crc_ok && ofdm->chanest_alt && f->rx_syms_alt != NULL) {
+          uint8_t alt_codeword[codeword_len];
+          int alt_pcc = 0, alt_iter = 0;
+          int alt_class = decode_packet_from_syms(
+              f, (complex float *)f->rx_syms_alt, f->rx_amps_alt, EsNo,
+              ofdm->mean_amp, alt_codeword, &alt_pcc, &alt_iter);
+          if (alt_class != 0) {
+            memcpy(f->rx_payload_bits, alt_codeword, Ndatabitsperpacket);
+            crc_class = alt_class;
+            crc_ok = 1;
+            parityCheckCount = alt_pcc;
+            iter = alt_iter;
+            f->rx_decode_path = 2;
+          }
+        }
+        /* The same on the recycled rows (docs/improvements/19): the cyclic
+         * prefix's samples averaged with their twins one symbol length
+         * away, so less noise reaches every carrier.  Last, after the
+         * cheaper attempts and only on failure, so it can only add frames:
+         * the prototype, which recycled in the FFT input of every attempt,
+         * lost 2 frames in 100 at one point where the un-recycled attempt
+         * delivered them (COMPUTE-AND-NEURAL-RESEARCH.md, 3.1). */
+        if (!crc_ok && ofdm->cp_recycle && f->rx_syms_cp != NULL) {
+          uint8_t cp_codeword[codeword_len];
+          int cp_pcc = 0, cp_iter = 0;
+          int cp_class = decode_packet_from_syms(
+              f, (complex float *)f->rx_syms_cp, f->rx_amps_cp, EsNo,
+              ofdm->mean_amp, cp_codeword, &cp_pcc, &cp_iter);
+          if (cp_class != 0) {
+            memcpy(f->rx_payload_bits, cp_codeword, Ndatabitsperpacket);
+            crc_class = cp_class;
+            crc_ok = 1;
+            parityCheckCount = cp_pcc;
+            iter = cp_iter;
+            f->rx_decode_path = 3;
+          }
+        }
+        /* The burst demodulated a second time, with the FFT window and the
+         * frame grid following the paths found in the pilot rows
+         * (docs/improvements/26): on a channel whose delay spread is near or
+         * beyond the cyclic prefix the stock window sits at the head of one
+         * path's prefix and its timing tracker loses the burst when that path
+         * fades.  Last, only on failure, so it can only add frames; it must
+         * run here, before ofdm_sync_state_machine() zeroes the samples at
+         * the end of a burst.  The replay chain has its own soft-bit scale
+         * (mean_amp), which the LDPC decoder is very sensitive to. */
+        if (!crc_ok && ofdm->profile_track && f->rx_syms_pt != NULL) {
+          float pt_mean_amp = 0.0f;
+          if (ofdm_profile_replay(ofdm, (complex float *)f->rx_syms_pt,
+                                  f->rx_amps_pt, &pt_mean_amp)) {
+            uint8_t pt_codeword[codeword_len];
+            int pt_pcc = 0, pt_iter = 0;
+            int pt_class = decode_packet_from_syms(
+                f, (complex float *)f->rx_syms_pt, f->rx_amps_pt, EsNo,
+                pt_mean_amp, pt_codeword, &pt_pcc, &pt_iter);
+            if (pt_class != 0) {
+              memcpy(f->rx_payload_bits, pt_codeword, Ndatabitsperpacket);
+              crc_class = pt_class;
+              crc_ok = 1;
+              parityCheckCount = pt_pcc;
+              iter = pt_iter;
+              f->rx_decode_path = 4;
+            }
           }
         }
         if (!crc_ok && f->verbose) {
@@ -778,6 +1024,18 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
           fprintf(stderr, "  payload[0:%d] =", n);
           for (int bi = 0; bi < n; bi++) fprintf(stderr, " %02x", rx_bytes[bi]);
           fprintf(stderr, "\n");
+        }
+        f->rx_last_pcc = parityCheckCount;
+        f->rx_last_npc = ldpc->NumberParityBits;
+        f->rx_last_iter = iter;
+        f->rx_last_ok = crc_ok;
+        /* Known bits: keep the stock path's channel soft bits of a packet
+         * every attempt failed, for freedv_redecode_known(). */
+        if ((f->kb_enable || f->osd_enable) && !crc_ok && f->kb_llr != NULL &&
+            Npayloadbitsperpacket <= f->ofdm_bitsperpacket) {
+          memcpy(f->kb_llr, llr_raw, sizeof(float) * Npayloadbitsperpacket);
+          f->kb_nbits = Npayloadbitsperpacket;
+          f->kb_valid = 1;
         }
         // we need a valid CRC to declare a data packet valid
         f->rx_crc_seeded = crc_class == 2;
@@ -915,4 +1173,192 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
   }
 
   return rx_status;
+}
+
+/* The buffer a failed packet's soft bits are kept in, for known bits and
+ * for the decode chain; 1 if it is there. */
+static int kb_buffer(struct freedv *f) {
+  if (f->kb_llr == NULL)
+    f->kb_llr = (float *)CALLOC((size_t)f->ofdm_bitsperpacket, sizeof(float));
+  return f->kb_llr != NULL;
+}
+
+/* Known bits (docs/improvements/05 and 38). */
+void freedv_set_known_bits(struct freedv *f, int on) {
+  if (f == NULL || f->ofdm == NULL || f->ldpc == NULL) return;
+  if (on && !kb_buffer(f)) on = 0;
+  f->kb_enable = on ? 1 : 0;
+  f->kb_valid = 0;
+}
+
+int freedv_get_known_bits(struct freedv *f) {
+  return f != NULL ? f->kb_enable : 0;
+}
+
+int freedv_failed_available(struct freedv *f) {
+  return f != NULL && (f->kb_enable || f->osd_enable) && f->kb_valid;
+}
+
+int freedv_get_failed_llrs(struct freedv *f, float *llr, int max) {
+  if (!freedv_failed_available(f) || llr == NULL || max < f->kb_nbits) return 0;
+  memcpy(llr, f->kb_llr, sizeof(float) * (size_t)f->kb_nbits);
+  return f->kb_nbits;
+}
+
+/* The magnitude a known bit is pinned at: the one the code's own unused data
+ * bits are pinned at (interldpc.c).  The measurement this feature rests on
+ * pinned at it too (docs/OSD-KNOWN-BITS-FINDINGS.md, Part B). */
+#define KB_PIN_LLR 100.0f
+
+/* Does the CRC16 of these unpacked data bits (payload, then the CRC) say
+ * class cls under f's seed, a class f accepts? */
+static int kb_crc_is(struct freedv *f, unsigned char *bits, int nbits, int cls) {
+  int nbytes = nbits / 8;
+  uint8_t packed[nbytes];
+  freedv_pack(packed, bits, nbits);
+  uint16_t sent = (uint16_t)(packed[nbytes - 2] << 8 | packed[nbytes - 1]);
+  uint16_t calc = freedv_crc16_unpacked(bits, nbits - 16);
+  if (cls == 2) return f->crc_seed && (uint16_t)(calc ^ f->crc_seed) == sent;
+  if (cls == 1) return (!f->crc_seed || f->crc_accept_plain) && calc == sent;
+  return 0;
+}
+
+/* The decode chain's CRC function: the instance's own acceptance rule. */
+static int kb_chain_crc(void *user, const uint8_t *cw, int cls) {
+  struct freedv *f = (struct freedv *)user;
+  return kb_crc_is(f, (unsigned char *)cw, f->ldpc->data_bits_per_frame, cls);
+}
+
+int freedv_redecode_known(struct freedv *f, const uint8_t *known,
+                          const uint8_t *mask, int nbytes, int crc_class,
+                          uint8_t *out) {
+  if (!freedv_failed_available(f) || known == NULL || mask == NULL || out == NULL)
+    return 0;
+  struct LDPC *ldpc = f->ldpc;
+  int ndata = ldpc->data_bits_per_frame;
+  if ((ldpc->protection_mode != LDPC_PROT_2020 &&
+       ldpc->protection_mode != LDPC_PROT_EQUAL) ||
+      f->kb_nbits != ldpc->coded_bits_per_frame || nbytes <= 0 ||
+      nbytes * 8 > ndata || (ndata % 8) != 0 ||
+      (crc_class != 1 && crc_class != 2))
+    return 0;
+
+  float llr[f->kb_nbits];
+  memcpy(llr, f->kb_llr, sizeof(float) * (size_t)f->kb_nbits);
+  int npinned = 0;
+  for (int i = 0; i < nbytes * 8; i++) {
+    int sh = 7 - (i % 8);
+    if (!((mask[i / 8] >> sh) & 1)) continue;
+    /* positive means 0 (tests/modem/test_known_bits.c pins this down) */
+    llr[i] = ((known[i / 8] >> sh) & 1) ? -KB_PIN_LLR : KB_PIN_LLR;
+    npinned++;
+  }
+  if (npinned == 0) return 0; /* that is the decode that failed */
+
+  int cwlen = ldpc->CodeLength > f->kb_nbits ? ldpc->CodeLength : f->kb_nbits;
+  uint8_t cw[cwlen];
+  if (f->osd_chain != NULL) {
+    /* the decode chain: the pins, a capped sum-product, OSD; the CRC of the
+     * class asked for the only judge */
+    int cls = crc_class;
+    if (!decode_chain_run(f->osd_chain, f->kb_llr, known, mask, nbytes, &cls, 1,
+                          kb_chain_crc, f, cw, NULL))
+      return 0;
+    freedv_pack(out, cw, ndata);
+    return crc_class;
+  }
+  int pcc = 0, iter = 0;
+  ldpc_decode_frame(ldpc, &pcc, &iter, cw, llr);
+  /* Converged: the hard decisions are a codeword.  A decode that has not
+   * converged still hands back a word with its 2^-16 chance at the CRC. */
+  if (!ldpc_codeword_ok(ldpc, cw)) return 0;
+  for (int i = 0; i < nbytes * 8; i++) {
+    int sh = 7 - (i % 8);
+    if (((mask[i / 8] >> sh) & 1) && cw[i] != ((known[i / 8] >> sh) & 1))
+      return 0;
+  }
+  if (!kb_crc_is(f, cw, ndata, crc_class)) return 0;
+  freedv_pack(out, cw, ndata);
+  return crc_class;
+}
+
+/* The decode chain (docs/OSD-CHAIN-FINDINGS.md). */
+void freedv_set_osd(struct freedv *f, int on) {
+  if (f == NULL || f->ofdm == NULL || f->ldpc == NULL) return;
+  /* a control-frame feature: the OSD's tables grow with the code (about
+   * 0.25 MB for DATAC16's 768 bits, about 100 MB for the 16200-bit codes) */
+  if (on && f->ldpc->CodeLength > 1024) on = 0;
+  if (on) {
+    if (f->osd_chain == NULL) {
+      f->osd_chain = decode_chain_new(f->ldpc, NULL);
+      if (f->osd_chain == NULL || !kb_buffer(f)) {
+        decode_chain_free(f->osd_chain);
+        f->osd_chain = NULL;
+        on = 0;
+      }
+    }
+    freedv_set_osd_gate(f, f->osd_gate);
+    freedv_set_osd_margin(f, f->osd_margin);
+  }
+  f->osd_enable = on ? 1 : 0;
+  f->kb_valid = 0;
+}
+
+void freedv_set_osd_gate(struct freedv *f, int on) {
+  if (f == NULL) return;
+  f->osd_gate = on ? 1 : 0;
+  if (f->osd_chain != NULL)
+    decode_chain_set_osd_gate(f->osd_chain,
+                              on ? DCHAIN_OSD_GATE(decode_chain_checks(f->osd_chain)) : 0);
+}
+
+void freedv_set_osd_margin(struct freedv *f, float min_margin) {
+  if (f == NULL) return;
+  f->osd_margin = min_margin > 0.0f ? min_margin : 0.0f;
+  if (f->osd_chain != NULL) decode_chain_set_osd_margin(f->osd_chain, f->osd_margin);
+}
+
+float freedv_get_osd_margin(struct freedv *f) {
+  return f != NULL ? f->osd_margin : 0.0f;
+}
+
+int freedv_get_osd_gate(struct freedv *f) {
+  return f != NULL ? f->osd_gate : 0;
+}
+
+int freedv_get_osd(struct freedv *f) {
+  return f != NULL ? f->osd_enable : 0;
+}
+
+int freedv_redecode_osd(struct freedv *f, uint8_t *out) {
+  if (!f || !f->osd_enable || !f->osd_chain || !freedv_failed_available(f) || out == NULL)
+    return 0;
+  struct LDPC *ldpc = f->ldpc;
+  int ndata = ldpc->data_bits_per_frame;
+  if (f->kb_nbits != ldpc->coded_bits_per_frame || (ndata % 8) != 0) return 0;
+  /* the classes this instance accepts, as kb_crc_is() reads them: seeded
+   * when it has a seed, plain when it has none or accepts plain too */
+  int classes[2], ncls = 0;
+  if (f->crc_seed) classes[ncls++] = 2;
+  if (!f->crc_seed || f->crc_accept_plain) classes[ncls++] = 1;
+  uint8_t cw[ldpc->CodeLength];
+  int cls = decode_chain_run(f->osd_chain, f->kb_llr, NULL, NULL, 0, classes, ncls,
+                             kb_chain_crc, f, cw, NULL);
+  if (!cls) return 0;
+  freedv_pack(out, cw, ndata);
+  return cls;
+}
+
+void freedv_get_osd_counts(struct freedv *f, long *calls, long *bp_iters,
+                           long *osd_runs, long *crc_checks, long *hit_bp,
+                           long *hit_osd) {
+  decode_chain_stats_t t;
+  memset(&t, 0, sizeof(t));
+  if (f != NULL && f->osd_chain != NULL) decode_chain_totals(f->osd_chain, &t);
+  if (calls) *calls = t.calls;
+  if (bp_iters) *bp_iters = t.bp_iters;
+  if (osd_runs) *osd_runs = t.osd_runs;
+  if (crc_checks) *crc_checks = t.crc_checks;
+  if (hit_bp) *hit_bp = t.hit_bp;
+  if (hit_osd) *hit_osd = t.hit_osd;
 }

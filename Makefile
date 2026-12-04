@@ -238,6 +238,29 @@ HIDAPI_LDFLAGS :=
 HIDAPI_OBJS :=
 endif
 
+# GPIO PTT via libgpiod (Linux standalone only).
+HAVE_LIBGPIOD :=
+LIBGPIOD_CFLAGS :=
+LIBGPIOD_LDFLAGS :=
+
+ifeq ($(MERCURY_HOST),standalone)
+ifeq ($(UNAME_S),Linux)
+ifneq ($(TARGET_ANDROID),1)
+ifneq ($(TARGET_IOS),1)
+ifneq ($(OS),Windows_NT)
+ifneq ($(shell pkg-config --atleast-version=2.0 libgpiod 2>/dev/null && echo yes),)
+HAVE_LIBGPIOD := 1
+LIBGPIOD_CFLAGS := $(shell pkg-config --cflags libgpiod) -DHAVE_LIBGPIOD
+LIBGPIOD_LDFLAGS := $(shell pkg-config --libs libgpiod)
+endif
+endif
+endif
+endif
+endif
+endif
+
+export HAVE_LIBGPIOD LIBGPIOD_CFLAGS LIBGPIOD_LDFLAGS
+
 MINGW_CC  = x86_64-w64-mingw32-gcc
 MINGW_AR  = x86_64-w64-mingw32-ar
 
@@ -246,7 +269,7 @@ FYNE_UI_BIN   = mercury-ui.exe
 MINGW_GO_CC   = x86_64-w64-mingw32-gcc
 
 .PHONY: check-host-link host-ldflags ios-app fyne-ui-ios fyne-ui-ios-ipa fyne-ui-android fyne-ui-android-aab android-prep
-.PHONY: all install internal_deps utils clean doxygen doxygen-clean windows windows-zip windows-installer-signed windows-installer-stage check-installer-names fyne-ui fyne-ui-macos fyne-ui-macos-dmg macos-universal fyne-ui-macos-universal fyne-ui-macos-universal-dmg fyne-ui-macos-appstore-pkg sign-macos-bin macos-notarize-dmg fyne-ui-windows windows-installer test integration-test integration-test-random FORCE
+.PHONY: all install internal_deps utils clean doxygen doxygen-clean windows windows-zip windows-installer-signed windows-installer-stage check-installer-names fyne-ui fyne-ui-macos fyne-ui-macos-dmg macos-universal fyne-ui-macos-universal fyne-ui-macos-universal-dmg fyne-ui-macos-appstore-pkg sign-macos-bin macos-notarize-dmg fyne-ui-windows windows-installer test integration-test integration-test-random tla tla-quick FORCE
 
 prefix ?= /usr
 bindir ?= $(prefix)/bin
@@ -267,7 +290,7 @@ else
 BINARY = mercury
 endif
 
-LDFLAGS=$(FFAUDIO_LINKFLAGS) -lm $(HAMLIB_LDFLAGS) $(HIDAPI_LDFLAGS) $(ATOMIC_LDFLAGS) $(WS_TLS_LDFLAGS) $(CRYPTO_LDFLAGS)
+LDFLAGS=$(FFAUDIO_LINKFLAGS) -lm $(HAMLIB_LDFLAGS) $(HIDAPI_LDFLAGS) $(ATOMIC_LDFLAGS) $(WS_TLS_LDFLAGS) $(CRYPTO_LDFLAGS) $(LIBGPIOD_LDFLAGS)
 
 # The modules a host program can replace, one implementation per build
 # (MERCURY_HOST, config.mk).  Each has one interface: audioio/audioio.h,
@@ -276,7 +299,7 @@ LDFLAGS=$(FFAUDIO_LINKFLAGS) -lm $(HAMLIB_LDFLAGS) $(HIDAPI_LDFLAGS) $(ATOMIC_LD
 # carries an identical copy of.
 ifeq ($(MERCURY_HOST),standalone)
 HOST_AUDIO_OBJS = audioio/audioio.a
-HOST_RADIO_OBJS = radio_io/radio_io.o radio_io/serial_ptt.o radio_io/cm108_ptt.o $(HIDAPI_OBJS)
+HOST_RADIO_OBJS = radio_io/radio_io.o radio_io/serial_ptt.o radio_io/cm108_ptt.o radio_io/gpio_ptt.o $(HIDAPI_OBJS)
 ifeq ($(HAVE_HERMES_SHM),1)
 HOST_RADIO_OBJS += radio_io/sbitx_io.o radio_io/shm_utils.o
 endif
@@ -307,11 +330,12 @@ MERCURY_LINK_INPUTS = \
 	main.o common/cfg_utils.o $(HOST_INI_OBJS) \
 	datalink_arq/arq.o datalink_arq/arq_trace.o datalink_arq/arq_tnc.o datalink_arq/arith.o datalink_arq/arq_channels.o \
 	datalink_arq/arq_fsm.o datalink_arq/arq_protocol.o datalink_arq/arq_timing.o datalink_arq/arq_modem.o datalink_arq/arq_crypto.o common/noise_kk.o \
-	datalink_arq/carousel.o datalink_arq/rs_erasure.o \
+	datalink_arq/carousel.o datalink_arq/rs_erasure.o datalink_arq/arq_known_bits.o \
 	datalink_broadcast/broadcast.o datalink_broadcast/kiss.o modem/modem.o \
 	modem/modem_freedv.o modem/modem_mfsk.o modem/mfsk/mfsk.o modem/mfsk/mfsk_ofdm.o modem/mfsk/mfsk_sync.o \
-	modem/mfsk/mfsk_ldpc.o modem/mfsk/mfsk_ldpc_1_16.o modem/mfsk/mfsk_ldpc_2_16.o modem/mfsk/mfsk_ldpc_3_16.o \
-	modem/mfsk/mfsk_ldpc_5_16.o modem/mfsk/mfsk_ldpc_8_16.o modem/modem_psk.o modem/modem_ctl.o modem/psk/mpsk.o modem/framer.o modem/channel_busy.o modem/monitor_frame.o modem/freedv/libfreedvdata.a \
+	modem/mfsk/mfsk_ldpc.o modem/mfsk/mfsk_iter.o modem/mfsk/mfsk_logmap.o modem/mfsk/mfsk_ldpc_sp.o \
+	modem/mfsk/mfsk_ldpc_1_16.o modem/mfsk/mfsk_ldpc_2_16.o modem/mfsk/mfsk_ldpc_3_16.o \
+	modem/mfsk/mfsk_ldpc_5_16.o modem/mfsk/mfsk_ldpc_8_16.o modem/mfsk/mfsk_known_bits.o modem/modem_psk.o modem/modem_ctl.o modem/psk/mpsk.o modem/framer.o modem/channel_busy.o modem/monitor_frame.o modem/rx_blanker.o modem/rx_notch.o modem/rx_bandstop.o modem/freedv/libfreedvdata.a \
 	$(HOST_AUDIO_OBJS) common/os_interop.o $(HOST_SHM_OBJS) common/crc6.o common/hermes_log.o common/virtual_clock.o \
 	common/chan.o common/queue.o common/mercury_engine.o common/mercury_cli.o common/mercury_modes.o common/message_store.o data_interfaces/tcp_interfaces.o data_interfaces/net.o \
 	gui_interface/ui_communication.o gui_interface/ui_status.o gui_interface/ui_devices.o gui_interface/ui_history.o \
@@ -436,8 +460,9 @@ datalink_broadcast/bcast_rx_host.w64.o: datalink_broadcast/bcast_rx_host.c
 # does (MERCURY_LINK_INPUTS), the core archives must say so too, or on a clean
 # checkout `make fyne-ui` reaches `ar` with none of them built.
 MODEM_TOP_OBJS = modem/modem_freedv.o modem/modem_mfsk.o modem/mfsk/mfsk.o modem/mfsk/mfsk_ofdm.o modem/mfsk/mfsk_sync.o \
-	modem/mfsk/mfsk_ldpc.o modem/mfsk/mfsk_ldpc_1_16.o modem/mfsk/mfsk_ldpc_2_16.o modem/mfsk/mfsk_ldpc_3_16.o \
-	modem/mfsk/mfsk_ldpc_5_16.o modem/mfsk/mfsk_ldpc_8_16.o modem/modem_psk.o modem/modem_ctl.o modem/psk/mpsk.o
+	modem/mfsk/mfsk_ldpc.o modem/mfsk/mfsk_iter.o modem/mfsk/mfsk_logmap.o modem/mfsk/mfsk_ldpc_sp.o \
+	modem/mfsk/mfsk_ldpc_1_16.o modem/mfsk/mfsk_ldpc_2_16.o modem/mfsk/mfsk_ldpc_3_16.o \
+	modem/mfsk/mfsk_ldpc_5_16.o modem/mfsk/mfsk_ldpc_8_16.o modem/mfsk/mfsk_known_bits.o modem/modem_psk.o modem/modem_ctl.o modem/psk/mpsk.o
 
 datalink_broadcast/bcast_aead.o: datalink_broadcast/bcast_aead.c
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -449,11 +474,12 @@ MERCURY_CORE_OBJS = \
 	common/cfg_utils.o $(HOST_INI_OBJS) \
 	datalink_arq/arq.o datalink_arq/arq_trace.o datalink_arq/arq_tnc.o datalink_arq/arith.o datalink_arq/arq_channels.o \
 	datalink_arq/arq_fsm.o datalink_arq/arq_protocol.o datalink_arq/arq_timing.o datalink_arq/arq_modem.o datalink_arq/arq_crypto.o common/noise_kk.o \
-	datalink_arq/carousel.o datalink_arq/rs_erasure.o \
+	datalink_arq/carousel.o datalink_arq/rs_erasure.o datalink_arq/arq_known_bits.o \
 	datalink_broadcast/broadcast.o datalink_broadcast/kiss.o \
 	modem/modem.o modem/modem_freedv.o modem/modem_mfsk.o modem/mfsk/mfsk.o modem/mfsk/mfsk_ofdm.o modem/mfsk/mfsk_sync.o \
-	modem/mfsk/mfsk_ldpc.o modem/mfsk/mfsk_ldpc_1_16.o modem/mfsk/mfsk_ldpc_2_16.o modem/mfsk/mfsk_ldpc_3_16.o \
-	modem/mfsk/mfsk_ldpc_5_16.o modem/mfsk/mfsk_ldpc_8_16.o modem/modem_psk.o modem/modem_ctl.o modem/psk/mpsk.o modem/framer.o modem/channel_busy.o modem/monitor_frame.o \
+	modem/mfsk/mfsk_ldpc.o modem/mfsk/mfsk_iter.o modem/mfsk/mfsk_logmap.o modem/mfsk/mfsk_ldpc_sp.o \
+	modem/mfsk/mfsk_ldpc_1_16.o modem/mfsk/mfsk_ldpc_2_16.o modem/mfsk/mfsk_ldpc_3_16.o \
+	modem/mfsk/mfsk_ldpc_5_16.o modem/mfsk/mfsk_ldpc_8_16.o modem/mfsk/mfsk_known_bits.o modem/modem_psk.o modem/modem_ctl.o modem/psk/mpsk.o modem/framer.o modem/channel_busy.o modem/monitor_frame.o modem/rx_blanker.o modem/rx_notch.o modem/rx_bandstop.o \
 	common/os_interop.o $(HOST_SHM_OBJS) common/crc6.o common/hermes_log.o common/virtual_clock.o \
 	common/chan.o common/queue.o common/mercury_engine.o common/mercury_cli.o common/mercury_modes.o common/message_store.o \
 	data_interfaces/tcp_interfaces.o data_interfaces/net.o \
@@ -562,6 +588,9 @@ libmercury_core_w64.a: $(HIDAPI_W64_OBJ)
 # Makefile knows whether ws_tls.o carries SSL_* references.  It is empty on
 # Windows and macOS, which build without TLS.
 #
+# LIBGPIOD_LDFLAGS: the same again for gpio_ptt.o, built with libgpiod only
+# when pkg-config finds libgpiod >= 2 (Linux).
+#
 # FYNE_UI_TAGS: build tags added to mercury_embedded.  Sailfish OS has no X11
 # and no libGL, and runs the GPU driver through libhybris:
 #   make fyne-ui FYNE_UI_TAGS=wayland,gles2,egl,hybris EXTRA_CFLAGS="-g -O2 -fPIE"
@@ -573,7 +602,7 @@ fyne-ui: libmercury_core.a
 	cd $(FYNE_UI_DIR) && CGO_ENABLED=1 \
 		CGO_CPPFLAGS="$(EXTRA_CPPFLAGS)" \
 		CGO_CFLAGS="$(or $(strip $(EXTRA_CFLAGS)),-g -O2)" \
-		CGO_LDFLAGS="$(COMMON_LDFLAGS) $(HIDAPI_LDFLAGS) $(WS_TLS_LDFLAGS) $(CRYPTO_LDFLAGS)" \
+		CGO_LDFLAGS="$(COMMON_LDFLAGS) $(HIDAPI_LDFLAGS) $(WS_TLS_LDFLAGS) $(CRYPTO_LDFLAGS) $(LIBGPIOD_LDFLAGS)" \
 		go build -buildmode=pie -tags mercury_embedded$(if $(FYNE_UI_TAGS),$(comma)$(FYNE_UI_TAGS)) \
 		-ldflags "-X main.coreBuildID=$$(cksum $(abspath libmercury_core.a) | cut -d' ' -f1)" \
 		-o $(abspath mercury-ui) .
@@ -1387,6 +1416,20 @@ integration-test:
 # INTEGRATION_COUNT=N repeats it.
 integration-test-random:
 	cd tests/integration && MERCURY_TEST_SEED=random go test -count=$(or $(INTEGRATION_COUNT),1) -timeout 40m -v ./...
+
+# The TLA+ models (specs/): TLC on each configuration, its result checked
+# against the one its README gives (specs/tlc.list).  Needs java and
+# tla2tools.jar: TLA2TOOLS=/path/to/tla2tools.jar.  tla-quick runs the
+# configurations that finish in a minute or two (a few minutes in all on 4
+# workers, TLC_WORKERS=N); tla adds the long ones, hours.  TLA_ONLY=turns/
+# (or Mut_, or a config's name) runs only the lines that contain it.  The few
+# that are not exhausted (class huge) run only when TLA_ONLY names one
+# exactly (turns/CarouselTurns_close).
+tla:
+	sh specs/tlc.sh all $(TLA_ONLY)
+
+tla-quick:
+	sh specs/tlc.sh quick $(TLA_ONLY)
 
 # Pull in the header dependencies generated by -MMD (see config.mk).  Include
 # only the .d files next to the objects THIS Makefile compiles: paths inside a

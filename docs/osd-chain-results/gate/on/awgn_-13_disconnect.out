@@ -1,0 +1,6 @@
+chain chan awgn x -13.00 type DISCONNECT seed 1013 trials 500 meanSNR3k -13.00 | acquired 124  stock 37 (7.4%)  failed packets 87 (garbage 13, real 74)  receivers disagree 0/0
+  delivered bursts (stock + recovered): kb 73 (14.6%)  kb+chain 101 (20.2%)  osd0 68 (13.6%)  full 101 (20.2%) | real failed packets recovered: kb 36  kb+chain 64  osd0 31  full 64 | by the chain: from hypotheses 64, only from osd0 0, hypotheses but not osd0 33
+  wrong frames accepted: kb 0  kb+chain 0  osd0 0 | CRC checks: kb 36  kb+chain 481  osd0 478  full 633 | the chain receiver: 783 calls, 19575 BP iterations, 694 OSD runs, delivered from BP 31, from OSD 64
+  CPU ms per failed packet (all 87): kb 12.65  kb+chain 2.70  osd0 2.58  full 3.40 | per hypothesis tried: kb 6.33 (174)  chain 1.35 (174) | per osd0 2.58
+  CPU ms per failed packet, distribution over 87: known bits min 5.86 median 11.59 p95 17.50 max 20.16 | full chain min 1.47 median 3.18 p95 6.83 max 8.42
+  controls: wrong hypotheses through the chain: 522 decodes, 1896 CRC checks, accepted 0 | magnitudes with random signs: no hypothesis 348 decodes, 2784 CRC checks, accepted 0; the right hypothesis 696 decodes, 2784 CRC checks, accepted 0

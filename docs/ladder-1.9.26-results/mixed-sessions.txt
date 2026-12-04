@@ -1,0 +1,42 @@
+# name | result | SNR3k in the bursts A->B, B->A | frames station B decoded, by mode
+# name = channel_seed_A-B; stock = upstream afa1822; ours = this branch with the modem of 8ad4244 (binary stamped 21457c20: built before that commit was made), MERCURY_RX_ALL=1
+awgn_s1_ours-ours | PASS (49.24s) | 12.2 dB 12.4 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+awgn_s1_ours-stock | PASS (49.04s) | 12.2 dB 12.4 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+awgn_s1_stock-ours | PASS (49.14s) | 12.2 dB 12.4 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+awgn_s1_stock-stock | PASS (48.82s) | 12.2 dB 12.4 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+awgn_s2_ours-ours | PASS (49.13s) | 12.2 dB 12.4 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+awgn_s2_ours-stock | PASS (48.98s) | 12.2 dB 12.4 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+awgn_s2_stock-ours | PASS (49.01s) | 12.2 dB 12.4 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+awgn_s2_stock-stock | PASS (48.73s) | 12.2 dB 12.4 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+poor_s1_ours-ours | PASS (74.26s) | 18.9 dB 18.1 dB | B: 1 DATAC1 2 DATAC16 1 DATAC17 3 QAM16C2 
+poor_s1_ours-stock | PASS (49.40s) | 18.9 dB 18.0 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+poor_s1_stock-ours | PASS (49.29s) | 18.9 dB 18.0 dB | B: 2 DATAC16 1 DATAC17 3 QAM16C2 
+poor_s1_stock-stock | PASS (59.47s) | 18.9 dB 18.1 dB | B: 1 DATAC1 2 DATAC16 1 DATAC17 3 QAM16C2 
+poor_s2_ours-ours | PASS (68.64s) | 18.9 dB 19.5 dB | B: 1 DATAC1 2 DATAC16 1 DATAC17 1 DATAC3 3 QAM16C2 
+poor_s2_ours-stock | PASS (123.21s) | 18.7 dB 19.5 dB | B: 1 DATAC1 3 DATAC16 6 DATAC17 1 DATAC3 
+poor_s2_stock-ours | PASS (68.58s) | 18.9 dB 19.5 dB | B: 1 DATAC1 2 DATAC16 1 DATAC17 1 DATAC3 3 QAM16C2 
+poor_s2_stock-stock | PASS (70.18s) | 19.1 dB 19.7 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s1_ours-ours | PASS (70.46s) | 6.1 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s1_ours-stock | PASS (70.50s) | 6.1 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s1_stock-ours | PASS (70.42s) | 6.0 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s1_stock-stock | PASS (70.02s) | 6.1 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s2_ours-ours | PASS (70.49s) | 6.0 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s2_ours-stock | PASS (70.52s) | 6.1 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s2_stock-ours | PASS (70.36s) | 6.0 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s2_stock-stock | PASS (69.95s) | 6.0 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s3_ours-ours | PASS (70.46s) | 6.0 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s3_ours-stock | PASS (70.22s) | 6.0 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s3_stock-ours | PASS (71.35s) | 6.1 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+awgn6_s3_stock-stock | PASS (69.98s) | 6.0 dB 6.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s1_ours-ours | PASS (81.40s) | 8.5 dB 8.6 dB | B: 2 DATAC1 2 DATAC16 3 DATAC17 1 DATAC3 
+poor9_s1_ours-stock | PASS (94.41s) | 8.5 dB 8.8 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s1_stock-ours | PASS (81.13s) | 8.5 dB 8.9 dB | B: 2 DATAC1 2 DATAC16 3 DATAC17 1 DATAC3 
+poor9_s1_stock-stock | PASS (81.06s) | 8.5 dB 8.9 dB | B: 2 DATAC1 2 DATAC16 3 DATAC17 1 DATAC3 
+poor9_s2_ours-ours | PASS (70.61s) | 9.1 dB 9.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s2_ours-stock | PASS (70.27s) | 9.1 dB 9.6 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s2_stock-ours | PASS (70.41s) | 9.1 dB 9.4 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s2_stock-stock | PASS (70.18s) | 9.1 dB 9.7 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s3_ours-ours | PASS (70.51s) | 8.9 dB 8.2 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s3_ours-stock | PASS (70.47s) | 8.9 dB 8.2 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s3_stock-ours | PASS (70.53s) | 8.9 dB 8.2 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 
+poor9_s3_stock-stock | PASS (70.37s) | 8.9 dB 8.3 dB | B: 1 DATAC1 2 DATAC16 4 DATAC17 1 DATAC3 

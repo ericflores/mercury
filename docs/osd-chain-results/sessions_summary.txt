@@ -1,0 +1,4 @@
+off (known bits): 24 sessions, completed 24, time mean 115 s, median 101 s, min-max 52-270; DATAC16 packets decoded 68, failed 7; known-bits recoveries 1, chain (nothing known) recoveries 0
+on  (+ chain)   : 24 sessions, completed 24, time mean 105 s, median 105 s, min-max 52-157; DATAC16 packets decoded 60, failed 7; known-bits recoveries 5, chain (nothing known) recoveries 0
+paired time difference on - off: mean -9.9 s, median -0.0 s; on faster in 13 of 24, slower in 11
+seeds where the frame counts differ (sessions are not deterministic, pitfall 19): 10

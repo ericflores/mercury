@@ -1,0 +1,1 @@
+chan awgn x -12.00 seed 103 trials 500 meanSNR3k -12.00 | acq(full sync) 261  no-LDPC 261  garbage 8  LDPC-attempted 231  BP-ok 170 (73.6% of attempted, 34.0% of trials)  BP-fail 61  stock-delivered 170  bp/stock-mismatch 0  extra captures 0 (raw BER <= 35%: 0)  captures/trial: 0:261 1:239

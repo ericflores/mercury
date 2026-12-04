@@ -32,6 +32,31 @@ typedef struct {
     void                  *ctx;
 } modem_codec_t;
 
+/* Known bits on a backend that reads a frame several times inside one
+ * rawdata_rx() call (the MFSK floor; docs/KNOWN-BITS-FLOOR-FINDINGS.md): a
+ * hypothesis about the next frame's payload, laid out as the whole frame.
+ * MODEM_KB_MAX_HYP is the ARQ's ARQ_KB_MAX_HYP (each one tried is one more
+ * 2^-16 chance for a wrong frame at the CRC); MODEM_KB_MAX_BYTES the floor's
+ * payload (K = 800 bits, less the CRC16). */
+#define MODEM_KB_MAX_HYP   2
+#define MODEM_KB_MAX_BYTES 98
+typedef struct {
+    int     tag;                          /* the caller's name for it (kb_hit) */
+    int     crc_class;                    /* 1 plain, 2 seeded with the instance's seed */
+    int     nbytes;                       /* payload bytes described, from the frame's start */
+    uint8_t known[MODEM_KB_MAX_BYTES];    /* the bits' values where mask is set */
+    uint8_t mask[MODEM_KB_MAX_BYTES];     /* MSB first, as the frame's bytes */
+} modem_kb_hyp_t;
+
+/* Reads a backend's optional receive paths took and those they delivered
+ * (rx_recovery).  A read is one decode of a frame's symbols that the stock
+ * decode had failed; the MFSK receiver may read a frame more than once. */
+typedef struct {
+    unsigned long loop_reads, loop_ok;       /* the demodulator-decoder loop (rx_mfsk_iterative) */
+    unsigned long kb_reads, kb_ok;           /* known bits on the floor (rx_known_bits) */
+    unsigned long kbloop_reads, kbloop_ok;   /* known bits through the loop (rx_mfsk_kb_loop) */
+} modem_rx_recovery_t;
+
 /* Every function takes the instance context. TX builders write int16 passband
  * samples and return the sample count; rawdata_rx returns decoded frame bytes
  * (0 when no CRC-valid frame is available yet). All rates are 8 kHz passband.
@@ -107,6 +132,45 @@ struct modem_backend {
      * sample-clock error shifts the band's centre by).  Optional
      * (null-checked); returns 0 when the backend has no estimate. */
     int   (*get_freq_offset)(void *ctx, float *hz);
+
+    /* Known bits (optional; null-checked; docs/improvements/38).
+     * kb_failed: the last rawdata_rx() completed a frame that failed every
+     * decode attempt, and the backend kept its soft bits.  kb_redecode:
+     * decode that frame again with the bits set in mask (nbytes of the
+     * frame, MSB first) pinned to their value in known; the frame bytes go
+     * to bytes_out and their count is returned only when the decode
+     * converged and the CRC16 is of crc_class (1 plain, 2 seeded), else 0.
+     * Called right after rawdata_rx(), under the same instance lock. */
+    int   (*kb_failed)(void *ctx);
+    int   (*kb_redecode)(void *ctx, const uint8_t *known, const uint8_t *mask, int nbytes,
+                         int crc_class, uint8_t *bytes_out);
+    /* The decode chain (optional; null-checked; docs/OSD-CHAIN-FINDINGS.md).
+     * With it on, kb_failed also reports a frame the instance kept for it,
+     * kb_redecode runs the chain (pins, capped sum-product, OSD) instead of
+     * a plain decode, and kb_osd is the case where nothing is known but the
+     * code's own unused bits: the frame bytes go to bytes_out, the CRC class
+     * that passed (1 plain, 2 seeded) to *crc_class, and their count is
+     * returned, else 0.  Same calling rules as kb_redecode. */
+    int   (*kb_osd)(void *ctx, uint8_t *bytes_out, int *crc_class);
+    /* Known bits where the backend reads inside rawdata_rx() (optional;
+     * null-checked).  kb_set: from the next read on, a read whose decode
+     * fails its CRC is decoded again under each of these n hypotheses (at
+     * most MODEM_KB_MAX_HYP, in order; n 0: none, the stock receiver), and a
+     * frame is taken only when that decode converged, every pinned bit came
+     * out as pinned and the CRC16 is of the hypothesis's class.  Copied;
+     * returns how many the instance holds.  kb_hit: the tag of the
+     * hypothesis that recovered the frame the last rawdata_rx() returned
+     * (0: none did) and how many bits it pinned; the call clears it.  Both
+     * under the instance lock. */
+    int   (*kb_set)(void *ctx, const modem_kb_hyp_t *h, int n);
+    int   (*kb_hit)(void *ctx, int *npinned);
+    /* What the recovery switches did, for the one INFO line a session ends
+     * with (modem.c, rx_recovery_report; both optional, under the instance
+     * lock).  kb_crc_checks: the CRC tests the decode chain has made on
+     * this instance since it was opened.  rx_recovery: add this instance's
+     * counts of reads to *sum and zero them. */
+    long  (*kb_crc_checks)(void *ctx);
+    void  (*rx_recovery)(void *ctx, modem_rx_recovery_t *sum);
 };
 
 static inline bool modem_codec_valid(const modem_codec_t *c)

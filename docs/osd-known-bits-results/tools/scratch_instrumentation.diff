@@ -1,0 +1,78 @@
+diff --git a/modem/freedv/freedv_700.c b/modem/freedv/freedv_700.c
+index bb442a03..3253804a 100644
+--- a/modem/freedv/freedv_700.c
++++ b/modem/freedv/freedv_700.c
+@@ -593,6 +593,7 @@ static float freedv_snr_calib(int mode, float snr_raw) {
+  * reached on purpose at the cliff, where a decode that has not converged
+  * still has its 2^-16 chance at the CRC.  `codeword` must hold the longer of
+  * the code length and the payload bits. */
++void (*osdm_llr_hook)(const float *llr, int n) = NULL; /* OSDM scratch */
+ static int decode_packet_from_syms(struct freedv *f, complex float *syms,
+                                    float *amps, float EsNo, float mean_amp,
+                                    uint8_t *codeword, int *pcc, int *iter,
+@@ -917,6 +918,9 @@ int freedv_comp_short_rx_ofdm(struct freedv *f, void *demod_in_8kHz,
+        * as a fallback if the single-shot decode fails, so retained soft info
+        * can never corrupt a frame that would have decoded on its own. */
+       memcpy(llr_raw, llr, sizeof(float) * Npayloadbitsperpacket);
++      /* OSDM scratch instrumentation (not for upstream): the stock path's
++       * de-interleaved channel LLRs, codeword order, before LDPC */
++      if (osdm_llr_hook) osdm_llr_hook(llr, Npayloadbitsperpacket);
+       /* With the decision-directed attempt on, the decoder also hands back
+        * its posterior soft bits; the decode itself is the same. */
+       float *dd_post = f->dd_enable ? f->dd_post : NULL;
+diff --git a/modem/freedv/mpdecode_core.c b/modem/freedv/mpdecode_core.c
+index 346a9b2b..a19579f4 100644
+--- a/modem/freedv/mpdecode_core.c
++++ b/modem/freedv/mpdecode_core.c
+@@ -390,6 +390,7 @@ void init_c_v_nodes(struct c_node *c_nodes, int shift, int NumberParityBits,
+  * -11 dB, and their decodes are the cheap ones anyway. */
+ #define STALL_MIN_PARITY 2048
+ 
++float *osdm_post_accum = NULL; /* OSDM scratch: sum of posteriors over iterations */
+ static int SumProductStall(int *parityCheckCount, char DecodedBits[],
+                            struct c_node c_nodes[], struct v_node v_nodes[],
+                            int CodeLength, int NumberParityBits, int max_iter,
+@@ -475,6 +476,7 @@ static int SumProductStall(int *parityCheckCount, char DecodedBits[],
+        * 0), for decision-directed channel estimation (Mercury,
+        * docs/improvements/20); the last iteration's values are what is left */
+       if (posterior) posterior[i] = Qi;
++      if (osdm_post_accum) osdm_post_accum[i] += Qi; /* OSDM scratch */
+ 
+       /* now subtract to get the extrinsic information */
+       for (j = 0; j < v_nodes[i].degree; j++) {
+diff --git a/modem/modem.c b/modem/modem.c
+index cc9fcb4b..9922d70c 100644
+--- a/modem/modem.c
++++ b/modem/modem.c
+@@ -1579,6 +1579,15 @@ static void append_burst_audio(const modem_codec_t *codec, const uint8_t *bytes_
+         uint16_t crc16 = freedv_gen_crc16(frame_with_crc, payload_bytes) ^ crc_seed;
+         frame_with_crc[bytes_per_modem_frame - 2] = crc16 >> 8;
+         frame_with_crc[bytes_per_modem_frame - 1] = crc16 & 0xff;
++        /* OSDM scratch instrumentation (not for upstream): every DATAC16 frame sent */
++        if (codec->be->get_mode && codec->be->get_mode(codec->ctx) == FREEDV_MODE_DATAC16)
++        {
++            fprintf(stderr, "OSDM tx seed=%04x bytes=", crc_seed);
++            for (size_t b = 0; b < bytes_per_modem_frame; b++)
++                fprintf(stderr, "%02x", frame_with_crc[b]);
++            fprintf(stderr, "\n");
++            fflush(stderr);
++        }
+ 
+         int n = codec->be->rawdata_tx(codec->ctx, mod_out_short, frame_with_crc);
+         for (int j = 0; j < n; j++)
+@@ -2481,6 +2490,15 @@ static void process_received_frame(const uint8_t *data,
+     payload_nbytes = nbytes_out - 2;
+     if (payload_nbytes == 0)
+         return;
++    /* OSDM scratch instrumentation (not for upstream): every DATAC16 frame decoded */
++    if (mode == FREEDV_MODE_DATAC16)
++    {
++        fprintf(stderr, "OSDM rx seeded=%d bytes=", seeded ? 1 : 0);
++        for (size_t b = 0; b < nbytes_out; b++)
++            fprintf(stderr, "%02x", data[b]);
++        fprintf(stderr, "\n");
++        fflush(stderr);
++    }
+ 
+     tnc_send_sn(snr_est);   /* the bitrate is published by the decoder, see publish_link_bitrate() */
+ 

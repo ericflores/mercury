@@ -53,6 +53,9 @@ void cfg_set_defaults(mercury_config *cfg)
     cfg->ptt.serial_invert_rts = false;
     cfg->ptt.serial_invert_dtr = false;
     cfg->ptt.cm108_gpio        = PTT_CM108_GPIO_DEFAULT;
+    snprintf(cfg->ptt.gpio_chip, sizeof(cfg->ptt.gpio_chip), "%s", PTT_GPIO_CHIP_DEFAULT);
+    cfg->ptt.gpio_line         = PTT_GPIO_LINE_DEFAULT;
+    cfg->ptt.gpio_invert       = false;
     cfg->ptt.hamlib_model   = RADIO_TYPE_NONE;
     cfg->ptt.hamlib_log_level = 0;
     cfg->ptt.hamlib_serial_speed = 0;
@@ -76,8 +79,23 @@ void cfg_set_defaults(mercury_config *cfg)
     cfg->tnc_buffer_report_ms = 1000;
     cfg->tnc_absorb_idle_disconnect_s = 0;
     cfg->tx_gain_db            = 0.0f;
+    cfg->rx_chanest            = 0;
+    cfg->rx_cp_recycle         = 0;
+    cfg->rx_profile_track      = false;
+    cfg->rx_noise_weight       = false;
+    cfg->rx_blanker            = 0.0f;
+    cfg->rx_bandstop           = false;
+    cfg->rx_ldpc_fast          = false;
+    cfg->rx_known_bits         = false;
+    cfg->rx_osd                = false;
+    cfg->rx_osd_gate           = false;
+    cfg->rx_mfsk_iterative     = false;
+    cfg->rx_mfsk_kb_loop       = false;
+    cfg->chanstats             = false;
+    cfg->rx_improvements       = false;
     cfg->tx_delay_ms           = 10;
     cfg->pulse_keepalive       = false;
+    cfg->rx_notch              = false;
     cfg->rx_early_stop         = false;
     cfg->retry_stagger_ms            = ARQ_RETRY_STAGGER_MS_DEFAULT;
     cfg->silence_fallback_s          = ARQ_SILENCE_FALLBACK_S_DEFAULT;
@@ -141,6 +159,7 @@ const char *cfg_ptt_method_name(ptt_method_t method)
     case PTT_METHOD_HAMLIB:     return "hamlib";
     case PTT_METHOD_SERIAL:     return "serial";
     case PTT_METHOD_CM108:      return "cm108";
+    case PTT_METHOD_GPIO:       return "gpio";
     case PTT_METHOD_HERMES_SHM: return "hermes_shm";
     default:                    return "unknown";
     }
@@ -153,6 +172,7 @@ bool cfg_ptt_method_parse(const char *name, ptt_method_t *method)
     else if (!strcmp(name, "hamlib"))     *method = PTT_METHOD_HAMLIB;
     else if (!strcmp(name, "serial"))     *method = PTT_METHOD_SERIAL;
     else if (!strcmp(name, "cm108"))      *method = PTT_METHOD_CM108;
+    else if (!strcmp(name, "gpio"))       *method = PTT_METHOD_GPIO;
     else if (!strcmp(name, "hermes_shm")) *method = PTT_METHOD_HERMES_SHM;
     /* "serial_rts" was the name before DTR and inversion existed.  Keep it
      * working -- it is already in people's mercury.ini -- as plain RTS. */
@@ -351,6 +371,25 @@ bool cfg_read(mercury_config *cfg, const char *ini_path)
     if (i >= 1 && i <= 4)
         cfg->ptt.cm108_gpio = i;
 
+    s = iniparser_getstring(ini, CFG_KEY_PTT_GPIO_CHIP, NULL);
+    if (s) {
+        strncpy(cfg->ptt.gpio_chip, s, sizeof(cfg->ptt.gpio_chip) - 1);
+        cfg->ptt.gpio_chip[sizeof(cfg->ptt.gpio_chip) - 1] = '\0';
+    }
+
+    /* A BCM line number: anything else (negative, "abc") keeps the default. */
+    s = iniparser_getstring(ini, CFG_KEY_PTT_GPIO_LINE, NULL);
+    if (s && *s) {
+        char *end = NULL;
+        long line = strtol(s, &end, 10);
+        if (*end == '\0' && line >= 0 && line <= 1023)
+            cfg->ptt.gpio_line = (unsigned int)line;
+    }
+
+    b = iniparser_getboolean(ini, CFG_KEY_PTT_GPIO_INVERT,
+                             cfg->ptt.gpio_invert ? 1 : 0);
+    cfg->ptt.gpio_invert = (bool)b;
+
     i = iniparser_getint(ini, CFG_KEY_PTT_HAMLIB_MODEL,
                          cfg->ptt.hamlib_model);
     cfg->ptt.hamlib_model = i;
@@ -490,10 +529,45 @@ bool cfg_read(mercury_config *cfg, const char *ini_path)
     if (d >  20.0) d =  20.0;
     cfg->tx_gain_db = (float)d;
 
+    s = iniparser_getstring(ini, CFG_KEY_RX_CHANEST, NULL);
+    if (s)
+        cfg->rx_chanest = !strcmp(s, "auto") ? -1 : !strcmp(s, "t4")   ? 1
+                        : !strcmp(s, "t4f3") ? 2  : !strcmp(s, "t4f5") ? 3 : 0;
+
+    i = iniparser_getint(ini, CFG_KEY_RX_CP_RECYCLE, cfg->rx_cp_recycle);
+    if (i >= 0 && i <= 48) cfg->rx_cp_recycle = i;
+
+    b = iniparser_getboolean(ini, CFG_KEY_RX_PROFILE_TRACK, cfg->rx_profile_track ? 1 : 0);
+    cfg->rx_profile_track = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_NOISE_WEIGHT, cfg->rx_noise_weight ? 1 : 0);
+    cfg->rx_noise_weight = (bool) b;
+    d = iniparser_getdouble(ini, CFG_KEY_RX_BLANKER, (double)cfg->rx_blanker);
+    if (d == 0.0 || (d >= 1.0 && d <= 100.0)) cfg->rx_blanker = (float)d;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_BANDSTOP, cfg->rx_bandstop ? 1 : 0);
+    cfg->rx_bandstop = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_LDPC_FAST, cfg->rx_ldpc_fast ? 1 : 0);
+    cfg->rx_ldpc_fast = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_IMPROVEMENTS, cfg->rx_improvements ? 1 : 0);
+    cfg->rx_improvements = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_CHANSTATS, cfg->chanstats ? 1 : 0);
+    cfg->chanstats = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_KNOWN_BITS, cfg->rx_known_bits ? 1 : 0);
+    cfg->rx_known_bits = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_OSD, cfg->rx_osd ? 1 : 0);
+    cfg->rx_osd = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_OSD_GATE, cfg->rx_osd_gate ? 1 : 0);
+    cfg->rx_osd_gate = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_MFSK_ITERATIVE, cfg->rx_mfsk_iterative ? 1 : 0);
+    cfg->rx_mfsk_iterative = (bool) b;
+    b = iniparser_getboolean(ini, CFG_KEY_RX_MFSK_KB_LOOP, cfg->rx_mfsk_kb_loop ? 1 : 0);
+    cfg->rx_mfsk_kb_loop = (bool) b;
+
     i = iniparser_getint(ini, CFG_KEY_TX_DELAY_MS, cfg->tx_delay_ms);
     if (i >= 0 && i <= 2000) cfg->tx_delay_ms = i;
     cfg->pulse_keepalive = (bool) iniparser_getboolean(ini, CFG_KEY_PULSE_KEEPALIVE,
                                                        cfg->pulse_keepalive ? 1 : 0);
+    cfg->rx_notch = (bool) iniparser_getboolean(ini, CFG_KEY_RX_NOTCH,
+                                                cfg->rx_notch ? 1 : 0);
     cfg->rx_early_stop = (bool) iniparser_getboolean(ini, CFG_KEY_RX_EARLY_STOP,
                                                      cfg->rx_early_stop ? 1 : 0);
 
@@ -610,6 +684,7 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "ui_tls_cert = %s\n",      cfg->tls_cert);
     fprintf(f, "ui_tls_key = %s\n",       cfg->tls_key);
     fprintf(f, "waterfall_enabled = %s\n", cfg->waterfall_enabled ? "true" : "false");
+    fprintf(f, "chanstats = %s\n",       cfg->chanstats ? "true" : "false");
     cfg_escape_str(escaped, sizeof(escaped), cfg->input_device);
     fprintf(f, "input_device = \"%s\"\n",  escaped);
 
@@ -646,6 +721,10 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
             cfg_ptt_invert_name(cfg->ptt.serial_invert_rts,
                                 cfg->ptt.serial_invert_dtr));
     fprintf(f, "cm108_gpio = %d\n", cfg->ptt.cm108_gpio);
+    cfg_escape_str(escaped, sizeof(escaped), cfg->ptt.gpio_chip);
+    fprintf(f, "gpio_chip = \"%s\"\n", escaped);
+    fprintf(f, "gpio_line = %u\n", cfg->ptt.gpio_line);
+    fprintf(f, "gpio_invert = %s\n", cfg->ptt.gpio_invert ? "true" : "false");
     fprintf(f, "hamlib_model = %d\n", cfg->ptt.hamlib_model);
     fprintf(f, "hamlib_serial_speed = %d\n", cfg->ptt.hamlib_serial_speed);
     cfg_escape_str(escaped, sizeof(escaped), cfg->ptt.hamlib_conf);
@@ -672,7 +751,22 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "\n[audio]\n");
     fprintf(f, "tx_gain_db = %.2f\n", cfg->tx_gain_db);
     fprintf(f, "tx_delay_ms = %d\n", cfg->tx_delay_ms);
+    fprintf(f, "rx_chanest = %s\n", cfg->rx_chanest == -1 ? "auto" : cfg->rx_chanest == 1 ? "t4"
+                                    : cfg->rx_chanest == 2 ? "t4f3" : cfg->rx_chanest == 3 ? "t4f5" : "off");
+    fprintf(f, "rx_cp_recycle = %d\n", cfg->rx_cp_recycle);
+    fprintf(f, "rx_profile_track = %s\n", cfg->rx_profile_track ? "true" : "false");
+    fprintf(f, "rx_noise_weight = %s\n", cfg->rx_noise_weight ? "true" : "false");
+    fprintf(f, "rx_blanker = %g\n", (double)cfg->rx_blanker);
+    fprintf(f, "rx_bandstop = %s\n", cfg->rx_bandstop ? "true" : "false");
+    fprintf(f, "rx_ldpc_fast = %s\n", cfg->rx_ldpc_fast ? "true" : "false");
+    fprintf(f, "rx_known_bits = %s\n", cfg->rx_known_bits ? "true" : "false");
+    fprintf(f, "rx_osd = %s\n", cfg->rx_osd ? "true" : "false");
+    fprintf(f, "rx_osd_gate = %s\n", cfg->rx_osd_gate ? "true" : "false");
+    fprintf(f, "rx_mfsk_iterative = %s\n", cfg->rx_mfsk_iterative ? "true" : "false");
+    fprintf(f, "rx_mfsk_kb_loop = %s\n", cfg->rx_mfsk_kb_loop ? "true" : "false");
+    fprintf(f, "rx_improvements = %s\n", cfg->rx_improvements ? "true" : "false");
     fprintf(f, "pulse_keepalive = %s\n", cfg->pulse_keepalive ? "true" : "false");
+    fprintf(f, "rx_notch = %s\n", cfg->rx_notch ? "true" : "false");
     fprintf(f, "rx_early_stop = %s\n", cfg->rx_early_stop ? "true" : "false");
 
     fprintf(f, "\n[tnc]\n");
@@ -698,6 +792,13 @@ bool cfg_write(const mercury_config *cfg, const char *ini_path)
     fprintf(f, "peers_dir = %s\n", cfg->crypto_peers_dir);
     fprintf(f, "broadcast_key_file = %s\n", cfg->crypto_broadcast_key_file);
 
-    fclose(f);
+    /* fopen succeeding is not the file being written: a full disk fails the
+     * buffered writes, seen by ferror or by the flush in fclose.  Callers
+     * tell the operator "saved" on true, so report it. */
+    bool write_failed = ferror(f) != 0;
+    if (fclose(f) != 0 || write_failed) {
+        fprintf(stderr, "cfg_write: write to %s failed\n", ini_path);
+        return false;
+    }
     return true;
 }

@@ -113,9 +113,28 @@ void test_ctl_flush_drops_a_cut_short_frame(void)
     free(pb);
 }
 
+/* The fork's known bits and decode chain retry a failed control-mode frame
+ * through these hooks (modem.c, known_bits_try); the control plane decodes
+ * through this backend, so without them both are silently off. */
+void test_ctl_known_bits_hooks(void)
+{
+    const modem_backend_t *b = &modem_backend_ctl;
+    TEST_ASSERT_NOT_NULL(b->kb_failed);
+    TEST_ASSERT_NOT_NULL(b->kb_redecode);
+    TEST_ASSERT_NOT_NULL(b->kb_osd);
+    void *h = b->open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(h);
+    TEST_ASSERT_EQUAL_INT(0, b->kb_failed(h));      /* nothing heard, nothing kept */
+    uint8_t out[64];
+    int cls = 0;
+    TEST_ASSERT_EQUAL_INT(0, b->kb_osd(h, out, &cls));
+    b->close(h);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_ctl_known_bits_hooks);
     RUN_TEST(test_ctl_hears_both);
     RUN_TEST(test_ctl_flush_drops_a_cut_short_frame);
     return UNITY_END();

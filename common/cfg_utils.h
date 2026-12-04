@@ -64,6 +64,9 @@
 #define CFG_KEY_PTT_LINE            "ptt:line"
 #define CFG_KEY_PTT_INVERT          "ptt:invert"
 #define CFG_KEY_PTT_CM108_GPIO      "ptt:cm108_gpio"
+#define CFG_KEY_PTT_GPIO_CHIP       "ptt:gpio_chip"
+#define CFG_KEY_PTT_GPIO_LINE       "ptt:gpio_line"
+#define CFG_KEY_PTT_GPIO_INVERT     "ptt:gpio_invert"
 #define CFG_KEY_PTT_HAMLIB_MODEL    "ptt:hamlib_model"
 #define CFG_KEY_PTT_HAMLIB_SPEED    "ptt:hamlib_serial_speed"
 #define CFG_KEY_PTT_HAMLIB_CONF     "ptt:hamlib_conf"
@@ -313,7 +316,8 @@ bool cfg_read(mercury_config *cfg, const char *ini_path);
 const char *cfg_removed_key_name(int k);
 
 /* Write |cfg| to an INI file at |ini_path|.
- * Returns true on success, false if the file cannot be written. */
+ * Returns true on success, false if the file cannot be opened or a write or
+ * the final flush fails (a full disk).  On false the file may be truncated. */
 bool cfg_write(const mercury_config *cfg, const char *ini_path);
 
 /* Populate |cfg| with compile/runtime defaults. Call before cfg_read(). */

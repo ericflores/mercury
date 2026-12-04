@@ -9,12 +9,15 @@
 # and is then uploaded to the fork's bench-results branch as
 # results/ldpc-pi-<machine>-<date>.txt (utils/bench_upload.sh; the upload's own
 # messages go to ~/mercury-pi-simd.txt.log).
+# From a PC, utils/pi_ldpc.sh does all of it over ssh (start, wait, copy back,
+# upload with the PC's GitHub login): the Pi needs no login of its own.
 set -u
 OUT=$HOME/mercury-pi-simd.txt; DIR=$HOME/mercury-pi
 if [ "${PI_SIMD_CHILD:-}" != 1 ]; then
   PI_SIMD_CHILD=1 nohup bash "$0" > "$OUT.log" 2>&1 &
   echo "Started. Result: $OUT (wait for ALL DONE)"; exit 0
 fi
+rm -f "$HOME/mercury-pi-simd.collected"
 {
   date -u; uname -m; vcgencmd measure_temp 2>/dev/null; vcgencmd get_throttled 2>/dev/null
   rm -rf $DIR && git clone -q --depth 1 -b claude/mercury-adaptive-modem-o5hsi7 https://github.com/ericflores/mercury.git $DIR && git -C $DIR log --oneline -1
@@ -30,4 +33,5 @@ fi
   vcgencmd measure_temp 2>/dev/null; vcgencmd get_throttled 2>/dev/null; vcgencmd measure_clock arm 2>/dev/null
   echo "ALL DONE $(date -u)"
 } > "$OUT" 2>&1
-bash "$DIR/utils/bench_upload.sh" "$OUT" "ldpc-pi-$(uname -m)-$(date -u +%Y%m%d-%H%M).txt"
+# PI_SIMD_NO_UPLOAD=1: utils/pi_ldpc.sh on the PC collects and uploads instead
+[ "${PI_SIMD_NO_UPLOAD:-}" = 1 ] || bash "$DIR/utils/bench_upload.sh" "$OUT" "ldpc-pi-$(uname -m)-$(date -u +%Y%m%d-%H%M).txt"

@@ -34,7 +34,8 @@ python3 -m venv .venv && .venv/bin/pip install pandas pyarrow numpy pytest
 * `--hour` is the start hour UTC (0-23). Without it, `run` and `sweep` pick a
   seeded random hour (per run, in a sweep). `--random` draws the country (from
   the 73 of the demand table) and the hour from the seed.
-* `--config file.json` overrides any field of `emergency_sim/config.py`
+* `--config file.json` overrides (for the pessimistic rule:
+  `{"choice_rule": "top_k", "top_k": 3}`, see `results/configs/rule_top_k.json`) any field of `emergency_sim/config.py`
   (`Config`), which is the one place with every parameter and its default.
   `--out dir` writes `<name>.json` and `<name>.txt`.
 * Seeds: a run uses `--seed`; a sweep of N runs uses seeds `seed .. seed+N-1`.
@@ -104,11 +105,23 @@ are protocol-simulator results on steady (non-fading) channels, not air
 measurements. Gaps are listed in the JSON (`gaps`) and in the findings
 document.
 
-**5. Event simulation.** Event driven, 24 h from the start hour. A client with
-queued messages ranks the (station, band) pairs open this hour by expected
-throughput = P(connect) at the median SNR x rate at the median SNR, and picks
-at random among the best `top_k` (3). Stations that tie (same gateway country
-and band share one link, hence one score) are interchangeable. An attempt costs
+**5. Event simulation.** Event driven, 24 h from the start hour. A client
+with queued messages picks a gateway by `choice_rule`. **No data in this
+project says how real operators choose a gateway**; both rules are
+assumptions, and results are shown for both.
+
+* `weighted_all` (default): any station open this hour that has path data
+  (a matrix cell, direct or reverse), drawn at random with weight proportional
+  to its quality score = P(connect) at the median SNR x rate at the median SNR.
+  A station with several open bands counts once, with its best band. A station
+  without path data, or of the disaster country, is never picked.
+* `top_k` (the pessimistic option, `top_k` = 3): the client ranks the
+  (station, band) pairs open this hour by the same score and picks at random
+  among the best `top_k`. Stations that tie (same gateway country and band
+  share one link, hence one score) are interchangeable, so three ranks are
+  often three stations of one link.
+
+In both rules an attempt costs
 `attempt_seconds` (30) whether or not it works. If the station is busy (a
 session of ours, or background load) or the draw is below the threshold, the
 client retries after an exponential backoff (mean 120 s), possibly on another
@@ -146,7 +159,8 @@ the cause of the last failure of the dropped messages.
 | `connect_threshold_db` | -11.1 (from the rate table) | `docs/MODES.md` MFSK 90 % AWGN |
 | `use_reliability` | false | meaning undocumented, correlated with SNR |
 | `rate_model`, `rate_interp` | `session`, `step_down` | conservative choices |
-| `top_k`, `top_k_unit` | 3, `stations` | the task |
+| `choice_rule` | `weighted_all` | owner's decision; no data on how operators choose. `top_k` is the pessimistic alternative |
+| `top_k`, `top_k_unit` | 3, `stations` | only for `choice_rule = top_k`; the task's rule |
 | `attempt_seconds` | 30 | the task |
 | `backoff_mean_seconds` | 120 | the task |
 | `max_attempts` | 20 | the task |
@@ -185,7 +199,8 @@ the cause of the last failure of the dropped messages.
 `scenario.py`, `sim.py`, `report.py`, `cli.py`); `data/` the inputs and the rate
 table; `tools/build_rate_table.py` (regenerates the table from `docs/` and
 asserts that it agrees with the printed tables) and `tools/run_results.sh`
-(regenerates `results/`); `tests/`; `results/`.
+(regenerates `results/`); `tests/`; `results/` (default rule) and
+`results/top_k/` (pessimistic rule).
 
 Results, sensitivity and the list of judgement calls:
 `docs/EMERGENCY-CAPACITY-SIM-FINDINGS.md`.

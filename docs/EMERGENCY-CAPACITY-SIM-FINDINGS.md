@@ -22,12 +22,25 @@ Instrument: `python -m emergency_sim sweep`, seeds 1 to N, one run = one
 24 h simulation. The start hour is drawn per run from the seed (uniform over
 0-23 UTC). `tools/run_results.sh` regenerates every file; the output is
 deterministic (the same with `--jobs 1` and `--jobs 4`, checked on a 12-run
-sweep). `pytest`: 28 tests, about 1 s.
+JPN sweep and by a test). `pytest`: 36 tests, a few seconds.
 
-Defaults throughout (README table): 25 % of the estimated active operators
-try, 2 messages each of 1500 bytes, gateways GREEN or YELLOW of all HF mode
-families (assumed to run Mercury), background load 0.3, power offset +17 dB,
-top-3 choice, 30 s attempts, 120 s mean backoff, 20 attempts.
+**Two gateway choice rules, shown side by side.** No data in this project
+says how real operators choose a gateway; both are assumptions.
+
+* **Default, `choice_rule = weighted_all`** (owner's decision): any station
+  open this hour that has path data, drawn at random with weight proportional
+  to its quality score (P(connect) x rate at the median SNR; a station with
+  several open bands counts with its best band). Files in `results/`.
+* **Pessimistic, `choice_rule = top_k`, `top_k = 3`** (the rule of the
+  original task, the only rule of the first version of this tool): uniform
+  among the best 3 (station, band) ranks, ties at random. Files in
+  `results/top_k/`. The same seeds reproduce the first version's numbers
+  exactly (JPN 6,456, GBR 1,786 median; a test pins seed 1 of both).
+
+Other defaults throughout (README table): 25 % of the estimated active
+operators try, 2 messages each of 1500 bytes, gateways GREEN or YELLOW of all
+HF mode families (assumed to run Mercury), background load 0.3, power offset
++17 dB, 30 s attempts, 120 s mean backoff, 20 attempts.
 
 ### Which countries
 
@@ -51,86 +64,119 @@ those countries.** CYP was run once as a demonstration. The JPN choice is
 mine, not a coverage extreme: it is the country in the table with the most
 operators trying after the USA, and the sensitivity runs use it.
 
-## 2. Results at the default inputs
+## 2. Results at the default inputs, both rules
 
-| sweep | trials | offered per run | delivered per run: median (10th-90th percentile) | share of offered, median |
-|---|---|---|---|---|
-| GBR, random start hour | 200 | 8,600 | 1,786 (1,749-1,817) | 20.8 % |
-| ARE, random start hour | 200 | 150 | 112 (105-118) | 74.7 % |
-| JPN, random start hour | 200 | 32,500 | 6,456 (6,345-6,558) | 19.9 % |
-| CYP, random start hour | 200 | 44 | 0 (0-0) | 0 % |
-| random country and hour (seeds 1-200) | 200 | 376 (20-4,590) | 374 (12-2,125); min 0, max 2,916 | 98.1 % (30.7-100) |
+Messages delivered per run, median (10th-90th percentile) over the trials.
+Same seeds and start hours for both rules.
 
-* **Who carried it.** GBR: Switzerland 729, Norway 381, Sweden 170, Puerto
-  Rico 127 messages per run on average; bands 20 m 818, 40 m 429, 60 m 381.
-  JPN: the USA 5,071, Canada 457, Australia 209, Taiwan 195; 40 m carried
-  5,132 of about 6,400. ARE: Germany 61, Switzerland 25, Australia 16.
-* **Why the rest was not delivered.** At the default inputs, in GBR and JPN
-  **100 % of failed attempts were "busy"** and 0.0 % propagation; gateway
-  utilisation averaged 1.7 % (GBR) and 3.9 % (JPN) of open time. Clients
-  retry the same few top-ranked stations while hundreds idle (in the seed-1
-  JPN run 198 of 312 stations were used at all, the busiest one for 63 % of
-  the day). This is a
-  consequence of the choice rule of the task (random among the best 3, and
-  stations on one gateway country and band tie, so three ranks are three
-  stations of one link): section 3.
-* **ARE is limited by data, not by the choice rule.** 80.8 % of its failed
-  attempts are "no path data" (the clients have nothing open with a matrix
-  cell in that hour), 18.5 % busy, 0.6 % propagation; about a quarter of the
-  messages were dropped (median 36 of 150).
+| sweep | trials | offered per run | default rule (`weighted_all`): delivered | share | pessimistic (`top_k` = 3): delivered | share |
+|---|---|---|---|---|---|---|
+| GBR, random start hour | 200 | 8,600 | 8,548 (8,539-8,557) | 99.4 % | 1,786 (1,749-1,817) | 20.8 % |
+| ARE, random start hour | 200 | 150 | 112 (105-119) | 74.7 % | 112 (105-118) | 74.7 % |
+| JPN, random start hour | 200 | 32,500 | 31,833 (31,744-32,036) | 97.9 % | 6,456 (6,345-6,558) | 19.9 % |
+| CYP, random start hour | 200 | 44 | 0 (0-0) | 0 % | 0 (0-0) | 0 % |
+| random country and hour (seeds 1-200) | 200 | 376 (20-4,590) | 373 (12-4,548); 9 draws with 0 | 99.4 % (85.8-100) | 374 (12-2,125); 9 draws with 0 | 98.1 % (30.7-100) |
+
+Shares are the median of delivered / offered per run (10th-90th in the
+random row). The spread is the model's own random draws only.
+
+* **The rule decides large demand, not small.** For GBR and JPN the answer
+  moves from about a fifth (top-3) to nearly all (weighted over all stations
+  with path data). For ARE and the small countries of the random sweep the
+  two rules agree, because there the limit is data or a handful of stations
+  (below).
+* **Why the rest was not delivered, default rule.** Failed attempts, mean
+  share by cause: GBR busy 90.6 %, propagation 9.4 %; JPN busy 97.9 %,
+  propagation 2.1 %; no "no path data" and no "no station open" in either.
+  So **busy still dominates under the new rule**, but the busy now comes
+  from real load, not from one tier: gateway utilisation (our busy time over
+  open time, background load not included) averages 13.0 % for GBR and 47.3 %
+  for JPN, against 1.7 % and 3.9 % under top-3. JPN drops a median 325 of
+  32,500 messages (out of 20 attempts) and has 342 unfinished at 24 h (GBR:
+  0 and 52). Propagation matters only at low power (section 3).
+* **Gateway concentration.** Weighting by score does not concentrate the
+  clients on few stations. In JPN every one of the 293 stations with path
+  data was used in each of 20 runs (top-3: a median of 198 of 293); in GBR
+  304 of 304 (top-3: a median of 30). At
+  one hour the 10 best-scoring stations hold only 6 % of the selection weight
+  (JPN and GBR averaged over the 24 hours; effective number of stations,
+  1/sum of squared shares, about 226 for JPN and 269 for GBR). What is
+  concentrated is the country: the USA carried 70 % of JPN's delivered
+  messages (22,434 of about 31,800 a run), Canada 2,025, Norway 1,431, New
+  Zealand 1,071, Australia 1,015; bands 40 m 16,299, 30 m 6,286, 20 m 4,092,
+  80 m 2,160. GBR: USA 4,949, Canada 593, Norway 493, Switzerland 336, Sweden
+  332; 40 m 3,073, 20 m 2,947, 80 m 1,376. The USA has 184 of the 314 listed
+  stations, so it holds most of the weight. The busiest single station in JPN
+  is busy a median 65 % of the 24 hours (GBR 22 %; top-3: 63 % and 42 %),
+  so a few stations still saturate even though the load is spread.
+  (20-run medians from a separate check, seeds 1-20; not in the result
+  files.)
+* **ARE is limited by data, not by the rule.** 81.4 % of its failed attempts
+  are "no path data" (default; 80.8 % top-3), 17.8 % busy, 0.8 %
+  propagation; a quarter of the messages are dropped (median 36 of 150); the
+  same 112 delivered under both rules. Gateway countries: Germany 56,
+  Switzerland 22, Australia 15, USA 9, Russia 6 messages a run.
 * **The random sweep** is dominated by small countries: the median country has
-  a few hundred messages and delivers 98 % of them; 9 of 200 draws delivered
-  0 (SGP 5, LUX 4: no matrix data), and the 90th percentile of the offered
-  count is 4,590. The median and percentiles are over (country, hour) draws,
-  67 distinct countries came up. They are not weighted by population, so
+  a few hundred messages and delivers nearly all of them; 9 of 200 draws
+  delivered 0 (SGP 5, LUX 4: no matrix data), and the 90th percentile of the
+  offered count is 4,590. 67 distinct countries came up. The median and
+  percentiles are over (country, hour) draws, not weighted by population, so
   they say nothing about "a typical disaster".
-* At +17 dB almost every matrix cell with data clears the connect threshold
-  (usable station-hours with p >= 0.5 equal the station-hours with any data
-  for GBR and JPN): the propagation term hardly bites at the default. That
-  follows from the +17 dB assumption and from WSPR spots existing only when
-  decoded (survivorship); it is not evidence that HF paths are reliable.
+* **CYP** delivers 0 under both rules: no matrix row (data gap, see below).
+* At +17 dB almost every matrix cell with data clears the connect threshold:
+  the propagation term hardly bites at the default (2 to 9 % of failed
+  attempts). That follows from the +17 dB assumption and from WSPR spots
+  existing only when decoded (survivorship); it is not evidence that HF paths
+  are reliable.
 
 ## 3. Sensitivity (JPN)
 
-Medians (10th-90th percentile) of messages delivered of 32,500 offered. Same
-seeds in every cell (paired start hours). Trial counts per cell: 100 for
-top_k = 3, 60 for top_k = 1000.
+Medians (10th-90th percentile) of messages delivered of 32,500 offered, 100
+runs a cell. Same seeds in every cell (paired start hours), so the two grids
+differ only by the choice rule.
 
-**Choice rule as specified, top_k = 3** (100 runs a cell):
-
-| power offset \ background load | 0 | 0.3 | 0.6 |
-|---|---|---|---|
-| +7 dB | 5,771 (5,641-5,859) | 5,686 (5,514-5,764) | 5,456 (5,164-5,535) |
-| +17 dB | 6,528 (6,414-6,609) | 6,445 (6,341-6,543) | 6,271 (6,086-6,357) |
-| +27 dB | 7,821 (7,717-7,928) | 7,738 (7,637-7,825) | 7,520 (7,357-7,605) |
-
-**Every ranked station is a candidate, top_k = 1000** (60 runs a cell):
+**Default rule, `weighted_all`** (in brackets: mean gateway utilisation):
 
 | power offset \ background load | 0 | 0.3 | 0.6 |
 |---|---|---|---|
-| +7 dB | 23,012 (22,912-23,109) | 21,121 (21,026-21,229) | 17,778 (17,694-17,903) |
-| +17 dB | 31,722 (31,621-31,805) | 31,112 (31,044-31,183) | 29,046 (28,972-29,130) |
-| +27 dB | 32,386 (32,352-32,403) | 32,347 (32,321-32,370) | 32,117 (32,079-32,147) |
+| +7 dB | 25,107 (24,981-25,286) [52 %] | 23,622 (23,502-23,755) [48 %] | 20,862 (20,743-20,969) [42 %] |
+| +17 dB | 32,111 (31,985-32,296) [48 %] | 31,832 (31,742-32,031) [47 %] | 30,579 (30,502-30,764) [45 %] |
+| +27 dB | 32,400 (32,381-32,439) [23 %] | 32,366 (32,342-32,410) [23 %] | 32,226 (32,196-32,274) [23 %] |
 
-**The choice rule moves the answer more than any physical input.** Same
-country, defaults otherwise (100 runs): top_k = 3: 6,445; 10: 8,502; 30:
-11,708; 1000: 31,102 delivered. Counting the best 3 distinct links instead of
-3 stations (`top_k_unit = links`): 6,256. Long-transfer rates instead of the
-session's (`rate_model = bulk`): 7,365. The explanation is queueing at the
-top tier, not radio: at top_k = 3 gateway utilisation is 3.9 %, at top_k =
-1000 it is 52.5 %. What a real operator does when the best gateway is busy
-(try the next, wait, give up) is not in any data of this project; it decides
-whether the answer is "a fifth" or "nearly all" for a country like Japan.
+**Pessimistic rule, `top_k` = 3:**
 
-Other readings of the tables:
+| power offset \ background load | 0 | 0.3 | 0.6 |
+|---|---|---|---|
+| +7 dB | 5,772 (5,642-5,860) | 5,686 (5,514-5,765) | 5,456 (5,164-5,535) |
+| +17 dB | 6,528 (6,415-6,609) | 6,445 (6,342-6,543) | 6,272 (6,086-6,357) |
+| +27 dB | 7,822 (7,717-7,928) | 7,738 (7,637-7,825) | 7,520 (7,358-7,605) |
 
-* With top_k = 3, +10 dB of power moves JPN by 13 % (+7 to +17) and 20 %
-  (+17 to +27); background load 0 to 0.6 by 4 %. The count is set by the
-  queue at the top tier.
-* With top_k = 1000, power matters at +7 dB (propagation is 13-24 % of the
-  failed attempts and sessions are slower) and stops mattering by +27 dB,
-  where the count approaches the offered 32,500; background load 0.6 (against 0)
-  costs 23 % at +7 dB, 8 % at +17 dB and 1 % at +27 dB.
+Reading the default grid:
+
+* **The choice rule moves the answer more than any physical input**: at the
+  default cell, 31,832 against 6,445 for the same country, seeds and inputs.
+  What a real operator does when the best gateway is busy (try the next, wait,
+  give up) is not in any data of this project, and it decides whether the
+  answer is "a fifth" or "nearly all" for a country like Japan.
+* Under the default rule power and background load do matter, because the
+  supply is no longer idle: +7 dB to +17 dB gains 35 % (23,622 to 31,832 at
+  load 0.3) and +17 to +27 dB 1.7 %, where the count approaches the offered
+  32,500 (at +27 dB nothing is dropped at load 0 and 0.3). At +7 dB propagation is 10-17 % of the
+  failed attempts and sessions are slower (10,822 dropped at load 0.6); at
+  +17 dB it is 1-3 %, at +27 dB under 0.1 %.
+* Background load 0.6 against 0 costs 17 % at +7 dB, 5 % at +17 dB and 0.5 %
+  at +27 dB. Under top-3 it costs 5 %, 4 % and 4 %.
+* Under top-3, +10 dB moves the count by 13 % (+7 to +17) and 20 % (+17 to
+  +27): the queue at the top tier sets the count and utilisation stays at 3-5 %.
+* Long-transfer rates instead of the session's (`rate_model = bulk`,
+  default rule, 100 runs): 32,292 (32,216-32,399), against 31,832: near the
+  offered count either way.
+* The first version also tabulated top_k = 10, 30 and 1000 (8,502, 11,708 and
+  31,102 delivered at the default cell, 100 runs; 1000 = every ranked station
+  a candidate, uniform) and `top_k_unit = links` (6,256). Those files are no
+  longer regenerated (`top_k_unit` and `top_k` remain options); they showed
+  the same thing as the default rule now does: what limits the count is how
+  many stations the clients spread over.
 * None of this tested the demand side: `hf_capable_fraction`, the messages per
   operator and the message size scale the load linearly and were not varied.
 
@@ -207,9 +253,16 @@ measured rows, not a measured quantity.
    session.
 7. **Background load** is an independent chance of 0.3 that the chosen
    station is busy at each attempt, not a simulated stream of sessions.
-8. **Ties and top-k.** Stations of one gateway country and band share a link
-   and therefore a score. "Best 3" is taken literally over (station, band)
-   ranks with ties broken at random; see section 3 for what this costs.
+8. **Choice rule.** Default `weighted_all`: every station open this hour
+   with path data is a candidate, weight = P(connect) x rate at the median SNR
+   of its best open band (a station is never counted twice); a station with
+   score 0 has weight 0. This is the owner's decision, not a finding: nothing
+   in the data says how operators choose, and it ignores that clients do not
+   see each other's load or the true state of a gateway, and that real
+   operators favour gateways they know. The pessimistic option `top_k`
+   (stations of one gateway country and band share a link and therefore a
+   score; "best 3" is taken literally over (station, band) ranks with ties
+   broken at random) is shown beside it throughout; see sections 2 and 3.
 9. **Demand.** Operators = round(active x 0.25). Each operator's messages
    are independent uniform arrivals (Poisson given the count); an operator
    with queued messages sends them all in one session; messages that arrive
@@ -232,7 +285,7 @@ measured rows, not a measured quantity.
 | WSPR median SNR, spread and spot count per country pair, band and hour (2008-2026, all solar conditions mixed) | the +17 dB power offset (the matrix has no transmit power) and the same antenna and noise at the gateway as at the WSPR receivers |
 | the Winlink gateway list, hours and status (one snapshot, 2026-12-04) | that every listed channel runs Mercury (most do not; hypothetical) |
 | licence counts and the 15-25 % active estimate (some counts "approx") | `hf_capable_fraction` 0.25, 2 messages, 1500 bytes, uniform arrivals |
-| Mercury's session costs and thresholds, as simulator output with the citations in section 4 | background load, the top-3 rule, attempt time, backoff, 20 attempts: set by the task, no measurement; and section 3 shows the top-3 rule dominates |
+| Mercury's session costs and thresholds, as simulator output with the citations in section 4 | background load, the gateway choice rule (weighted over all stations, or top-3), attempt time, backoff, 20 attempts: no measurement; and section 3 shows the choice rule dominates |
 | | steady channel (no fading) and no co-channel interference, no ionospheric disturbance, no loss of power or equipment, no operator fatigue |
 
 Nothing was measured on air or with real operators. The model also leaves

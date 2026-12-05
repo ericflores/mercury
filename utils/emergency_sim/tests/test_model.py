@@ -1,5 +1,6 @@
 import json
 import math
+import random
 
 import pytest
 
@@ -269,3 +270,101 @@ def test_arrival_profile_concentrates_arrivals():
     import numpy as np
     ops, t = sim.draw_arrivals(scn, 0, np.random.default_rng(1))
     assert len(t) == 100 and (t >= 23 * 3600).all() and (t < 86400).all()
+
+
+# ---- gateway choice rule ----------------------------------------------------------
+def test_default_choice_rule_is_weighted_all():
+    assert Config().choice_rule == "weighted_all"
+    assert Config().top_k == 3
+    with pytest.raises(ValueError):
+        Config.from_dict({"choice_rule": "nearest"})
+
+
+def test_hand_computed_scenario_passes_under_both_rules():
+    for rule in ("weighted_all", "top_k"):
+        scn = tiny(plain_config(choice_rule=rule))
+        res = sim.run(scn, start_hour=7, seed=3, arrivals=([0], [100.0]))
+        assert res["delivered"] == 1 and res["attempts"] == 1
+
+
+def test_weighted_choice_follows_the_score_and_skips_stations_without_path():
+    # BBB: strong link (high score); CCC: weak but connecting; DDD: no matrix
+    # cell at all (has a channel, no path); AAA: the disaster country itself.
+    links = [("AAA", "BBB", "20m", 20.0, 0.0, 1000), ("AAA", "CCC", "20m", -5.0, 0.0, 1000)]
+    st = [("B1", "BBB", "20m", "00-23", "VARA HF", "GREEN"),
+          ("C1", "CCC", "20m", "00-23", "VARA HF", "GREEN"),
+          ("D1", "DDD", "20m", "00-23", "VARA HF", "GREEN"),
+          ("A1", "AAA", "20m", "00-23", "VARA HF", "GREEN")]
+    scn = tiny(plain_config(), links=links, stations=st)
+    plan = scn.plans[5]
+    assert sorted(scn.st_ssid[i] for i in plan.w_station) == ["B1", "C1"]
+    sb = next(t.score for t in plan.tiers if t.country == "BBB")
+    sc = next(t.score for t in plan.tiers if t.country == "CCC")
+    assert sb > sc > 0
+    rng = random.Random(11)
+    n = 20000
+    cnt = {"B1": 0, "C1": 0}
+    for _ in range(n):
+        i, tier = scn.pick(5, rng)
+        cnt[scn.st_ssid[i]] += 1       # would KeyError on D1 or A1
+        assert tier.country == scn.st_country[i]
+    assert cnt["B1"] / n == pytest.approx(sb / (sb + sc), abs=0.01)
+
+
+def test_weighted_station_with_two_bands_uses_its_best_band_once():
+    links = [("AAA", "BBB", "20m", 20.0, 0.0, 1000), ("AAA", "BBB", "40m", -5.0, 0.0, 1000)]
+    st = [("B1", "BBB", "20m", "00-23", "VARA HF", "GREEN"),
+          ("B1", "BBB", "40m", "00-23", "ARDOP", "GREEN")]
+    scn = tiny(plain_config(), links=links, stations=st)
+    plan = scn.plans[0]
+    assert len(plan.w_station) == 1 and plan.w_tier[0].band == "20m"
+
+
+def test_weighted_never_uses_disaster_country_or_pathless_stations_real_data(real_data):
+    cfg = Config.from_dict({"hf_capable_fraction": 0.02})
+    scn = Scenario("JPN", real_data, cfg)
+    rng = random.Random(5)
+    for h in range(24):
+        plan = scn.plans[h]
+        for i, t in zip(plan.w_station, plan.w_tier):
+            assert scn.st_country[i] != "JPN"
+            assert i in t.stations and scn.link(scn.st_country[i], t.band, h) is not None
+        for _ in range(200):
+            p = scn.pick(h, rng)
+            if p is None:
+                assert not plan.w_station
+                continue
+            i, t = p
+            assert scn.st_country[i] != "JPN"
+            assert scn.link(scn.st_country[i], t.band, h) is not None
+
+
+def test_top_k_rule_reproduces_the_previous_default_numbers(real_data):
+    # numbers saved by the earlier version of this tool, whose only rule was
+    # top_k = 3 (results/sweep_*_200runs_s1.json, seed 1, start hour 13 UTC)
+    for iso3, expect in (("JPN", 6467), ("GBR", 1733)):
+        cfg = Config.from_dict({"choice_rule": "top_k"})
+        scn = Scenario(iso3, real_data, cfg)
+        assert sim.run(scn, 13, 1)["delivered"] == expect
+
+
+def test_weighted_all_is_deterministic_and_differs_from_top_k(real_data):
+    cfg = Config.from_dict({"hf_capable_fraction": 0.05})
+    a = sim.run(Scenario("DEU", real_data, cfg), 9, 42)
+    b = sim.run(Scenario("DEU", real_data, cfg), 9, 42)
+    assert a == b
+    k = sim.run(Scenario("DEU", real_data, cfg.replace(choice_rule="top_k")), 9, 42)
+    assert k["delivered"] != a["delivered"] or k["stations_used"] != a["stations_used"]
+
+
+def test_sweep_jobs_1_equals_jobs_n(tmp_path):
+    outs = []
+    for j in (1, 3):
+        d = tmp_path / f"j{j}"
+        assert main(["sweep", "--country", "ARE", "--runs", "6", "--jobs", str(j),
+                     "--out", str(d)]) == 0
+        f = next(d.glob("*.json"))
+        data = json.loads(f.read_text())
+        data.pop("seconds")
+        outs.append(data)
+    assert outs[0] == outs[1]

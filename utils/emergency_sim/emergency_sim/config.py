@@ -73,7 +73,15 @@ class Config:
     rate_table: Optional[str] = None  # path; None = the packaged one
 
     # --- 5. event simulation --------------------------------------------
-    # The client picks at random among the best `top_k` (station, band)
+    # How a client picks a gateway.  NO DATA in this project says how real
+    # operators choose; both rules are assumptions.
+    # "weighted_all" (default): any station open this hour that has path data,
+    #     drawn at random with weight proportional to its quality score
+    #     (connect probability x rate at the median SNR; a station with
+    #     several open bands counts with its best band).
+    # "top_k": the pessimistic reading of the task, see `top_k` below.
+    choice_rule: str = "weighted_all"
+    # Rule "top_k": the client picks at random among the best `top_k` (station, band)
     # positions of its ranking.  "stations" is the literal reading: stations
     # that tie on score are interchangeable, so a tier of identical stations
     # holds all the top positions and all the load.  "links" counts distinct
@@ -93,6 +101,8 @@ class Config:
             raise ValueError("rate_model must be 'session' or 'bulk'")
         if self.rate_interp not in ("step_down", "linear"):
             raise ValueError("rate_interp must be 'step_down' or 'linear'")
+        if self.choice_rule not in ("weighted_all", "top_k"):
+            raise ValueError("choice_rule must be 'weighted_all' or 'top_k'")
         if self.top_k_unit not in ("stations", "links"):
             raise ValueError("top_k_unit must be 'stations' or 'links'")
         if self.top_k < 1 or self.max_attempts < 1:

@@ -53,6 +53,11 @@ class HourPlan:
     cum: List[int]            # cumulative end position of each tier in the ranking
     total: int
     empty_reason: str         # why `tiers` is empty, if it is
+    # rule "weighted_all": one entry per station with path data (its best
+    # tier), cumulative score as the weight
+    w_station: List[int] = field(default_factory=list)
+    w_tier: List[Tier] = field(default_factory=list)
+    w_cum: List[float] = field(default_factory=list)
 
 
 class Scenario:
@@ -156,10 +161,24 @@ class Scenario:
                 reason = "no_path_data"         # channels open, but no matrix cell for any
             else:
                 reason = "propagation"          # data exists, every link scores zero
-            self.plans.append(HourPlan(tiers, cum, tot, reason))
+            plan = HourPlan(tiers, cum, tot, reason)
+            seen = set()
+            wsum = 0.0
+            for t in tiers:                  # best score first: a station keeps its best band
+                for i in t.stations:
+                    if i not in seen:
+                        seen.add(i)
+                        wsum += t.score
+                        plan.w_station.append(i)
+                        plan.w_tier.append(t)
+                        plan.w_cum.append(wsum)
+            self.plans.append(plan)
 
     def pick(self, hour: int, rng) -> Optional[Tuple[int, Tier]]:
-        """Random choice among the best `top_k` (station, band) positions.
+        """Choose a gateway.  Rule "weighted_all": any station with path data,
+        weight = quality score of its best band.  Rule "top_k": see below.
+
+        Random choice among the best `top_k` (station, band) positions.
 
         Stations of one tier tie; the best k positions of a tied group are a
         random subset, so a draw is uniform over the tier that holds the
@@ -167,6 +186,10 @@ class Scenario:
         plan = self.plans[hour]
         if plan.total == 0:
             return None
+        if self.cfg.choice_rule == "weighted_all":
+            r = rng.random() * plan.w_cum[-1]
+            j = min(bisect_right(plan.w_cum, r), len(plan.w_cum) - 1)
+            return plan.w_station[j], plan.w_tier[j]
         if self.cfg.top_k_unit == "links":
             t = plan.tiers[rng.randrange(min(self.cfg.top_k, len(plan.tiers)))]
         else:

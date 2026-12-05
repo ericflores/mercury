@@ -40,3 +40,34 @@ def map_names(names):
         else:
             missing.append(n)
     return ok, missing
+
+
+# ---- continents (access_mode "calling", region "continent") -----------------------
+# Explicit ISO3 -> continent for every country of the demand table (73) and of the
+# Winlink gateway list (40), 83 codes in all.  A judgement call, not a data field:
+# Central America and the Caribbean are "NA"; the Middle East, Turkey, Cyprus,
+# Russia (the one listed Russian station is at 78 E) and the Caucasus side of
+# Eurasia are "AS"; "EU" is Europe west of the Urals.  A test checks that every
+# country in the data is here.
+CONTINENT = {
+    # North America, Central America, Caribbean
+    "USA": "NA", "CAN": "NA", "MEX": "NA", "CUB": "NA", "CRI": "NA", "PAN": "NA", "BLZ": "NA",
+    "GTM": "NA", "HND": "NA", "NIC": "NA", "BRB": "NA", "GRD": "NA", "TTO": "NA", "PRI": "NA",
+    # South America
+    "BRA": "SA", "ARG": "SA", "CHL": "SA", "COL": "SA", "VEN": "SA", "URY": "SA", "ECU": "SA",
+    "PER": "SA", "PRY": "SA", "BOL": "SA",
+    # Europe
+    "GBR": "EU", "DEU": "EU", "ITA": "EU", "ESP": "EU", "POL": "EU", "FRA": "EU", "SWE": "EU",
+    "NLD": "EU", "UKR": "EU", "DNK": "EU", "NOR": "EU", "CZE": "EU", "AUT": "EU", "PRT": "EU",
+    "BEL": "EU", "CHE": "EU", "ROU": "EU", "GRC": "EU", "FIN": "EU", "SRB": "EU", "IRL": "EU",
+    "HUN": "EU", "HRV": "EU", "SVN": "EU", "SVK": "EU", "BGR": "EU", "LTU": "EU", "EST": "EU",
+    "LUX": "EU", "MNE": "EU", "ISL": "EU", "MDA": "EU", "LVA": "EU", "BIH": "EU",
+    # Asia (with the Middle East, Turkey, Cyprus and Russia)
+    "JPN": "AS", "CHN": "AS", "THA": "AS", "IDN": "AS", "RUS": "AS", "TUR": "AS", "TWN": "AS",
+    "KOR": "AS", "IND": "AS", "MYS": "AS", "ISR": "AS", "ARE": "AS", "SAU": "AS", "CYP": "AS",
+    "KWT": "AS", "SGP": "AS", "OMN": "AS", "PHL": "AS",
+    # Africa
+    "ZAF": "AF", "DZA": "AF", "MAR": "AF", "EGY": "AF", "NAM": "AF",
+    # Oceania
+    "AUS": "OC", "NZL": "OC",
+}

@@ -192,6 +192,32 @@ def sweep_summary(runs: List[dict]) -> dict:
     if "interference" in runs[0]:
         tot = {k: sum(r["interference"][k] for r in runs) for k in runs[0]["interference"]}
         out["interference_mean_per_run"] = {k: v / n for k, v in tot.items()}
+    if "access" in runs[0]:
+        out["access_mean_per_run"] = access_means(runs)
+        md = [d for r in runs for d in r["_message_delays"]]
+        out["message_delay_seconds"] = ({"messages": len(md), "median": pct(md, 50), "p90": pct(md, 90),
+                                         "mean": float(np.mean(md))} if md else {"messages": 0})
+    return out
+
+
+def access_means(runs: List[dict]) -> dict:
+    """Mean over the runs of every number of the `access` block (access modes only);
+    the wasted client seconds by cause are flattened as wasted_s_<cause>."""
+    n = len(runs)
+    acc: Dict[str, float] = {}
+    for r in runs:
+        for k, v in r["access"].items():
+            if isinstance(v, dict):
+                for c, x in v.items():
+                    acc[f"wasted_s_{c}"] = acc.get(f"wasted_s_{c}", 0.0) + x
+            elif isinstance(v, (int, float)) and not isinstance(v, bool):
+                acc[k] = acc.get(k, 0.0) + v
+    out = {k: v / n for k, v in acc.items()}
+    ans = sum(r["access"].get("knocks_answered", 0) for r in runs)
+    dbl = sum(r["access"].get("knocks_with_double_grant", 0) for r in runs)
+    if "knocks_answered" in runs[0]["access"]:
+        out["double_grant_share_pooled"] = (dbl / ans) if ans else 0.0
+    out["modes"] = runs[0]["access"]["mode"]
     return out
 
 
@@ -218,5 +244,16 @@ def sweep_text(title: str, s: dict, duration_hours: int = 24) -> str:
     if "interference_mean_per_run" in s:
         L.append("  interference HYPOTHESIS (uncalibrated), mean per run: "
                  + ", ".join(f"{k} {v:.1f}" for k, v in s["interference_mean_per_run"].items()))
+    if "access_mean_per_run" in s:
+        a = s["access_mean_per_run"]
+        L.append("  access mode " + str(a.get("modes", "")) + ", mean per run: "
+                 + ", ".join(f"{k} {v:.2f}" for k, v in a.items()
+                             if not k.startswith("wasted_s_") and k != "modes"))
+        L.append("  operator seconds lost to failed attempts, mean per run, by cause: "
+                 + ", ".join(f"{k[9:]} {v:.0f}" for k, v in a.items() if k.startswith("wasted_s_") and v))
+        d = s["message_delay_seconds"]
+        if d.get("messages"):
+            L.append(f"  message delay (arrival to delivery, {d['messages']} delivered messages): "
+                     f"median {d['median']:.0f} s, 90th pct {d['p90']:.0f} s")
     L.append(operator_text(s["operator_outcomes"], duration_hours))
     return "\n".join(L)

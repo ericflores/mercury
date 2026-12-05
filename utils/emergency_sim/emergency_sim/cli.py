@@ -24,6 +24,8 @@ _G: dict = {}
 
 
 def _scenario(iso3: str, licences: Optional[int]) -> Scenario:
+    if _G.get("synthetic"):
+        return Scenario.synthetic(_G["cfg"], _G["synthetic"], _G["cfg"].operators, _G["rates"])
     return Scenario(iso3, _G["data"], _G["cfg"], licences, _G["rates"])
 
 
@@ -78,6 +80,7 @@ def cmd_run(a) -> int:
     res["operator_outcomes_summary"] = operator_summary([res])
     res["message_transfer"] = transfer_stats(res["_sessions"])
     del res["_per_operator"], res["_sessions"]
+    res.pop("_message_delays", None)
     res["demand_source"] = scn.demand_source
     res["supply"] = scn.supply
     res["config"] = cfg.to_dict()
@@ -101,10 +104,10 @@ def cmd_sweep(a) -> int:
             per_country.setdefault(r["country"], []).append(r["delivered"])
         extra = {"draws_by_country": {c: len(v) for c, v in sorted(per_country.items())}}
     else:
-        if not a.country:
+        if not a.country and not a.synthetic_gateways:
             print("sweep: give --country ISO3 or --random", file=sys.stderr)
             return 2
-        iso3 = a.country.upper()
+        iso3 = a.country.upper() if a.country else "SYN"
         scn = _scenario(iso3, a.licences)
         _G["scn"] = scn
         jobs = [(a.seed + i, a.hour if a.hour is not None
@@ -204,6 +207,17 @@ def build_parser() -> argparse.ArgumentParser:
                         help="messages each operator sends (default: config, 2)")
         sp.add_argument("--duration-hours", type=int,
                         help="simulated span in hours (default 24)")
+        sp.add_argument("--access-mode", choices=["oracle", "legacy", "calling"],
+                        help="how a client finds a gateway (default: config, oracle)")
+        sp.add_argument("--list-age", choices=["fresh", "week", "month"],
+                        help="how old the client's gateway list is (legacy; down stations in every access mode)")
+        sp.add_argument("--region", choices=["all", "continent"],
+                        help="calling: one calling frequency per band for all gateways, or per continent")
+        sp.add_argument("--synthetic-gateways", type=int,
+                        help="calibration: a made-up scenario of this many gateways and --operators clients "
+                             "(country SYN); see --reach")
+        sp.add_argument("--reach", type=float,
+                        help="calibration (with --synthetic-gateways): probability that a client reaches a gateway")
 
     r = sub.add_parser("run", help="one simulation")
     common(r)
@@ -233,13 +247,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         cfg = Config.from_json(a.config)
         over = {k: v for k, v in (("operators", a.operators), ("window_hours", a.window_hours),
                                   ("messages_per_operator_day", a.messages_per_operator),
-                                  ("horizon_hours", a.duration_hours)) if v is not None}
+                                  ("horizon_hours", a.duration_hours),
+                                  ("access_mode", a.access_mode), ("list_age", a.list_age),
+                                  ("region", a.region), ("reach_probability", a.reach)) if v is not None}
         if over:
             if a.operators is not None and getattr(a, "random", False):
                 print("error: --operators cannot be combined with --random", file=sys.stderr)
                 return 2
             cfg = cfg.replace(**over)
         _G["cfg"] = cfg
+        _G["synthetic"] = a.synthetic_gateways
+        if a.synthetic_gateways and cfg.operators is None:
+            print("error: --synthetic-gateways needs --operators N (the clients)", file=sys.stderr)
+            return 2
         _G["rates"] = RateTable.load(cfg.rate_table)
         _G["data"] = Data.load(a.data_dir)
         return a.fn(a)

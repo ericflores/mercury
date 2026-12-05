@@ -79,10 +79,38 @@ class Scenario:
             self.demand_source = src
             self.n_operators = int(round(active * cfg.hf_capable_fraction))
 
+        self._data = data       # the access modes read the gateway-to-gateway cells of the matrix
         self._build_stations(data)
         self._build_links(data)
         self._build_plans()
         self._diagnostics()
+
+    @classmethod
+    def synthetic(cls, cfg: Config, n_gateways: int, n_clients: int,
+                  rates: Optional[RateTable] = None) -> "Scenario":
+        """A hand-made scenario for calibration against `utils/access_pool_sim.py`:
+        `n_clients` operators of country "CLI", `n_gateways` gateways, each in its
+        own country "G<i>", on 20 m, open all day, on frequencies 10 kHz apart.
+        Every gateway has a matrix cell (so it can be listed and heard); with
+        `cfg.reach_probability` set the engine ignores the cell's level and uses a
+        static per-(client, gateway) SNR instead (access modes only)."""
+        import pandas as pd
+        rows, chans = [], []
+        for i in range(n_gateways):
+            for h in range(24):
+                rows.append(dict(tx_country_iso3="CLI", rx_country_iso3=f"G{i}", hour_utc=h,
+                                 band="20m", median_snr_db=0.0, snr_std_db=0.0,
+                                 reliability=1.0, spot_count=1000))
+            chans.append(dict(ssid_callsign=f"GW{i}", country_iso3=f"G{i}", band="20m",
+                              hours_utc="00-23", mode_family="VARA HF", status="GREEN",
+                              frequency_hz=14_100_000.0 + 10_000.0 * i))
+        matrix = pd.DataFrame(rows, columns=["tx_country_iso3", "rx_country_iso3", "hour_utc", "band",
+                                             "median_snr_db", "snr_std_db", "reliability", "spot_count"])
+        channels = pd.DataFrame(chans, columns=["ssid_callsign", "country_iso3", "band", "hours_utc",
+                                                "mode_family", "status", "frequency_hz"])
+        amateurs = pd.DataFrame([dict(pais="CLI", iso3="CLI", activos_est_punto_medio_20pct=n_clients)])
+        data = Data(matrix, channels, amateurs, [])
+        return cls("CLI", data, cfg.replace(operators=n_clients), rates=rates)
 
     # -- supply -----------------------------------------------------------
     def _build_stations(self, data: Data) -> None:
@@ -94,6 +122,10 @@ class Scenario:
         self.channels_after_filters = int(len(ch))
         self.st_ssid: List[str] = []
         self.st_country: List[str] = []
+        # grid-centroid position of each station (NaN when the table has none); only
+        # access_mode "legacy" reads it (the client ranks its list by distance)
+        self.st_lat: List[float] = []
+        self.st_lon: List[float] = []
         self.st_open: List[Dict[str, List[bool]]] = []   # band -> 24 booleans
         # band -> [(frequency_hz, 24 booleans)]; only the interference
         # hypothesis reads it (a channel without a frequency is left out)
@@ -113,6 +145,8 @@ class Scenario:
                 self.st_country.append(row.country_iso3)
                 self.st_open.append({})
                 self.st_chan.append({})
+                self.st_lat.append(float(getattr(row, "lat", float("nan"))))
+                self.st_lon.append(float(getattr(row, "lon", float("nan"))))
             cur = self.st_open[i].setdefault(row.band, [False] * 24)
             for h in range(24):
                 cur[h] = cur[h] or hrs[h]

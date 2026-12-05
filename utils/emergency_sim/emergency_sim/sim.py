@@ -86,6 +86,9 @@ def run(scn: Scenario, start_hour: int, seed: int,
     """Simulate `horizon_hours` from `start_hour`:00 UTC.
 
     `arrivals` (tests only) is a pair (operator ids, seconds), sorted."""
+    if scn.cfg.access_mode != "oracle":
+        from .access import run_access
+        return run_access(scn, start_hour, seed, arrivals)
     if scn.cfg.interference:
         from .interference import run_interference
         return run_interference(scn, start_hour, seed, arrivals)

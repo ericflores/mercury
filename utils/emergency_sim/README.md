@@ -280,6 +280,35 @@ how often co-channel interference happens on Winlink gateways.
 | `session_abort_seconds` | 120 | assumption |
 | `sinr_floor_db` | none (connect threshold, -11.1) | judgement call, see above |
 
+## Access modes (optional, off by default, HYPOTHETICAL)
+
+`access_mode` (`--access-mode`) chooses how a client finds a gateway:
+
+| mode | what it models |
+|---|---|
+| `oracle` (default) | the simulator as it was: the client knows the live link to every gateway and who is busy. Reference and upper bound. Every result of sections 1 to 8 is unchanged (pinned by `tests/test_access.py`) |
+| `legacy` | Winlink as a user lives it: his own gateway list, possibly stale (`list_age`); he judges the band (`p_band_knowledge`), then takes the closest listed gateway with noise (`distance_noise_sigma`), not the best link. He notices a busy gateway only by hearing it; otherwise he calls and loses `attempt_seconds`. Calls to a gateway that is down, or does not hear him, cost the same |
+| `calling` | proposal 40, first version: one calling frequency per band per `region` (`all` or `continent`); idle gateways listen only there; the client knocks (`knock_seconds` 0.8 s), every idle gateway that hears it answers after a delay set by quality (0.3 to 10 s plus jitter), the first answer wins and the others stand down, then client and gateway move to the working frequency (`move_seconds`) and run the normal session. No answer in `knock_timeout_seconds`: back off, retry |
+
+`list_age` (`fresh`, `week`, `month`) maps to the share of listed stations that
+are down and the share of live stations missing from the list; the arithmetic is in
+`config.py` (`LIST_AGES`) and in findings section 9. It applies to **both** modes
+(a down station serves nobody), so compare the modes at equal `list_age`.
+`legacy_perfect` in the runs (both fractions 0) isolates what the knowledge costs.
+The same seed draws the same down and missing sets in every mode, and the same arrivals.
+
+Calibration against `utils/access_pool_sim.py`: `--synthetic-gateways G --operators C --reach P`
+builds a made-up scenario (G gateways, C clients, each reaches each gateway with
+probability P). Runs: `sh tools/run_access.sh [calibration|main|sens|all]`
+(`results/access/`, not tracked; tables by `tools/access_tables.py`).
+
+Assumptions of the new modes (none measured): `p_band_knowledge` 0.7,
+`band_open_p` 0.5, `distance_noise_sigma` 0.5, `p_hear_busy` 0.3,
+`busy_notice_seconds` 0, `move_seconds` 5 (the proposal gives none; the audit
+uses 2 s), `answer_jitter_seconds` 3, `answer_sense_seconds` 0.3,
+`knock_timeout_seconds` 15, `p_clients_hear` 0.2 (calibration only),
+`list_missing_fraction` 0 (not derivable from the data).
+
 ## Data sources and licences (from the SOURCE files in `data/`)
 
 * `wspr_country_matrix.parquet`: built from the IONIS-AI Propagation Dataset
@@ -317,7 +346,8 @@ asserts that it agrees with the printed tables) and `tools/run_results.sh`
 (regenerates `results/`) and `tools/run_pri_drill.sh` (`results/pri_drill/`) and
 `tools/run_interference.sh` (`results/interference/`, tables by
 `tools/interference_tables.py`); `emergency_sim/interference.py` (the
-hypothesis); `tests/`; `results/` (default rule) and
+hypothesis); `emergency_sim/access.py` (legacy and calling), `geo.py`, `tools/run_access.sh`
+(`results/access/`, tables by `tools/access_tables.py`); `tests/`; `results/` (default rule) and
 `results/top_k/` (pessimistic rule).
 
 Results, sensitivity and the list of judgement calls:

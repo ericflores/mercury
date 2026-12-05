@@ -676,3 +676,512 @@ The bandwidth, which sets the 54 % overlap that drives most of the result,
 was not, and a narrower one would move the result toward section 7. No result
 of this section should be quoted without the sentence that the hypothesis is
 uncalibrated.
+
+
+## 9. Two ways to find a gateway: today's lists and a calling frequency
+
+**Everything in this section is hypothetical.** N (the number of operators) is
+not a count of any real event; no real event is reproduced; every listed
+gateway is assumed to run Mercury and, for the calling mode, the proposed
+protocol; the new behaviour of the clients and of the calling protocol is
+modelled from assumptions written in `Config` (section "access modes") and not
+calibrated against any on-air measurement. The outputs are not predictions and
+the absolute numbers should not be quoted. What the section can support is the
+comparison of the three modes under the same arrivals, the same list and the
+same links, and the reasons behind the differences.
+
+### 9.1 What was added
+
+`access_mode` (default `oracle`, the simulator as it was; with it the results of
+sections 1 to 8 are unchanged: the cells `oracle` below equal
+`results/pri_drill/` (N = 50, 200, 1000, 5000) and `results/interference/p0.5_c6/`
+(N = 1000, 5000) field by field, apart from the `message_transfer` key that the
+code gained between those files and this run; `tests/test_access.py` pins the
+PRI drill with interference off and on and the JPN and ARE 24 h runs).
+
+* **`legacy`**: Winlink as a user lives it. The client has a list (`list_age`),
+  judges the band open with probability `p_band_knowledge` (0.7; otherwise a
+  random listed band), then calls the listed gateway with the smallest
+  distance x exp(0.5 N(0,1)) (the distance is to the country centroid, a table
+  of country centroids in `geo.py`), not the best link. He notices a busy gateway
+  only by hearing the transmission (the interference hypothesis if on, else with
+  probability `p_hear_busy` 0.3); otherwise he calls and loses `attempt_seconds`
+  (30 s). A call to a gateway that is down, or that does not hear him, also costs 30 s.
+* **`calling`** (proposal 40, first version): one calling frequency per band per
+  region (`all`, or `continent` by an explicit ISO3 to continent table);
+  idle gateways listen only there, busy ones are away; the client knocks (0.8 s,
+  the hail of `docs/improvements/40-coordinated-access.md`) on a band he judges open (the same `p_band_knowledge`
+  rule); every idle gateway that hears the knock answers after a delay set by the
+  level it heard (0.3 to 10 s by SNR, as in `answer-results.txt`, plus a jitter of up to
+  3 s, which I took from the "pause up to 3 s" of that file, and 0.3 s to sense an earlier answer), the first answer wins and the others stand down
+  if they hear it; the client and the gateway then move to the gateway's working
+  frequency (`move_seconds` 5 s: **an assumption**, the proposal gives none, the
+  audit used 2 s) and run the normal session. Knocks that overlap at a
+  gateway are lost unless one is `capture_db` (6 dB) above the sum of the
+  others. No answer within 15 s: back off and retry, same back-off and
+  attempt limit as the other modes (120 s mean, 20 attempts). Down gateways
+  never answer; stations missing from the list do.
+* With `interference` on, sessions on working frequencies interact exactly as in
+  section 8; the knocks and the answers live on the calling frequency only,
+  and the occupancy of that channel is reported.
+* The arrivals, the down set and the missing set come from separate random
+  streams of the seed, so the three modes see the same messages and the same
+  down stations (tests: same offered messages and same sets across modes).
+
+### 9.2 The list: what the data notes do and do not support
+
+The data notes give two pairs of counts. From them, in `config.py` (`LIST_AGES`):
+
+* fresh (a list refreshed within 48 h): 325 HF SSIDs at `historyHours = 48`
+  against 314 at 6 h: 325 - 314 = 11 listed SSIDs not live, 11 / 325 =
+  **3.4 %** down. (The note says "9 more"; 325 - 314 is 11; the 11 is used.)
+* month (the K3JSJ list of 11 Nov, 359 VARA HF SSIDs, against 204 live on
+  4 Dec): 359 - 204 = 155 not live, 155 / 359 = **43.2 %** down.
+* week: not in the data. Linear interpolation between 2 days (3.4 %) and 23 days
+  (43.2 %) at 7 days: **12.9 %** (exponential: 14.9 %). An interpolation, not a
+  measurement.
+* missing from the list: **0** in all three. The notes cannot separate
+  new stations from the down ones; any other value is a hypothesis
+  (`list_missing_fraction`; 10 % and 20 % are in 9.6).
+
+What this does **not** support. The K3JSJ list is a registration list: it
+counts stations that did not report in the last 6 h, not a snapshot of stations
+that were live on 11 Nov, so part of the 155 may never have been live in a
+6 h window and 43 % is probably too high for "stations that were up on 11 Nov".
+The two pairs are VARA HF only and are applied to every HF family. The 48 h
+figure is one pair of calls on one day. The result is an order of magnitude
+for how much of an old list is dead and nothing finer.
+
+**The down stations are removed from service in both legacy and calling**
+(a station that is down serves nobody under any protocol), so supply shrinks
+with `list_age` in both. Compare the modes at the same `list_age`. In
+`legacy` the client also keeps calling them; in `calling` they simply never
+answer. `legacy, perfect list` (nothing down, nothing missing) isolates what
+the loss of knowledge costs once the stale list is taken out.
+
+### 9.3 Calibration check
+
+4 gateways, 64 clients, 2 messages an hour each for 6 h, each client reaches each gateway with probability 0.6, one message a session, 1 kB messages, no background load; 200 runs a row. Messages delivered per hour (mean of the runs) and the median wait of delivered messages (arrival to delivery).
+
+| row | delivered per hour | message wait median / 90th (s) | operators with a first message never out |
+|---|---|---|---|
+| legacy, clients do not know which gateways they reach | 93.6 | 798 / 2186 | 13.1 % |
+| legacy, clients call only gateways they reach | 99.7 | 777 / 2130 | 7.7 % |
+| legacy blind, interference hypothesis on | 87.3 | 854 / 2280 | 16.3 % |
+| legacy known, interference hypothesis on | 94.6 | 806 / 2242 | 10.3 % |
+| calling, task defaults (20 attempts, back-off 120 s) | 99.6 | 770 / 2455 | 3.9 % |
+| calling, 1000 attempts | 100.9 | 1192 / 4991 | 0.0 % |
+| calling, 1000 attempts, knock back-off 10 s | 109.8 | 805 / 3508 | 0.0 % |
+| calling, as above, answer 0.3-2.3 s, no pause, no sensing time | 112.6 | 711 / 3136 | 0.0 % |
+
+Reference (the models of proposal 40; 10 seeds of 6 h, `pool-results.txt`): today's blind calls (`access_sim.py --mode blind`, 16 clients on a gateway, times 4) 53 messages an hour, median wait 720 s; calling 97 to 115 an hour (clients that know their best gateway 115, a shared calling frequency 110, clients that pick any gateway they reach 97), median 379 to 843 s. `answer-results.txt` (40 seeds): shared calling frequency with the answer rule of the proposal (0.3 to 10 s, pause up to 3 s) 114 an hour, median 283 s.
+
+**Reading.** Calling reproduces the proposal's own figure: at the task's defaults
+99.6 messages an hour, inside 97-115; with the pool simulator's timings
+(no quitting, 10 s knock back-off, short answer window) 109.8 and 112.6.
+The median wait (770 to 805 s) is inside the 379 to 843 s of `pool-results.txt`
+and longer than the 283 s of `answer-results.txt`; the task fixes a 120 s
+back-off for a knock that failed, which is longer than the retry of those
+simulators (the rows with 1,000 attempts and a 10 s back-off show how much
+that matters: 1,192 s with the 120 s back-off, 805 s with 10 s). Not tuned.
+
+**Legacy does not reproduce the 53 messages an hour of `access_sim.py --mode
+blind`: 93.6 here, +76 %, outside the 30 % band.** The median wait agrees
+(798 s against 720 s), so the queue is similar and the throughput is not.
+The cause is a difference in what is modelled, not a parameter: `access_sim.py`
+blind has hidden-terminal call collisions, callers that damage a session
+in progress, 55 % of the airtime lost and 300 s of persistent calling. This
+simulator has none of those unless the interference hypothesis is on, and even
+then its collisions are fewer (87.3 an hour). So the legacy mode here is the
+**optimistic** reading of today's Winlink; the gap to calling in the
+runs below would be larger if the hidden-terminal losses of `access_sim.py`
+were modelled. Not adjusted.
+
+### 9.4 The drill: PRI, 14:00 UTC, one message each, window 2 h, 6 h, 200 runs a cell
+
+Same drill as section 7 (the `oracle` row is the section 7 / 8 cell). Every row
+is 200 runs (seeds 1 to 200): at N = 1000 that is 200,000 operators, at N = 5000
+a million. Per-operator columns are over all operators of all runs. N = 50 and
+200 and all the cause and occupancy tables for the four N are in
+`utils/emergency_sim/results/access/tables.md` (regenerated by
+`tools/run_access.sh`; not committed). "Wait" is from the operator's first
+attempt to the end of the session that delivers his first message.
+
+#### Interference off
+
+**N = 1000** (200 runs a row, 200,000 operators pooled)
+
+| variant | within 1 h | within 6 h | never | attempts median / 90th | wait median / 90th (min) | delivered per run, median (10th-90th) | mean gateway utilisation |
+|---|---|---|---|---|---|---|---|
+| oracle | 100.0 % | 100.0 % | 0.0 % | 2 / 4 | 7 / 15 | 1,000 (1,000-1,000) | 5.5 % |
+| legacy, perfect list | 86.0 % | 87.0 % | 13.0 % | 6 / 16 | 19 / 43 | 870 (859-884) | 4.7 % |
+| legacy, fresh list | 84.4 % | 85.5 % | 14.5 % | 6 / 16 | 19 / 44 | 855 (838-873) | 4.6 % |
+| legacy, week list | 79.4 % | 80.6 % | 19.4 % | 7 / 17 | 20 / 45 | 808 (777-835) | 4.3 % |
+| legacy, month list | 58.7 % | 60.1 % | 39.9 % | 8 / 18 | 24 / 49 | 602 (537-662) | 3.2 % |
+| calling, all, fresh | 100.0 % | 100.0 % | 0.0 % | 1 / 3 | 3 / 8 | 1,000 (1,000-1,000) | 2.5 % |
+| calling, all, month | 100.0 % | 100.0 % | 0.0 % | 1 / 3 | 4 / 9 | 1,000 (1,000-1,000) | 3.0 % |
+| calling, continent, fresh | 100.0 % | 100.0 % | 0.0 % | 1 / 4 | 4 / 11 | 1,000 (1,000-1,000) | 2.6 % |
+| calling, continent, month | 100.0 % | 100.0 % | 0.0 % | 2 / 4 | 4 / 12 | 1,000 (1,000-1,000) | 3.1 % |
+
+**N = 5000** (200 runs a row, 1,000,000 operators pooled)
+
+| variant | within 1 h | within 6 h | never | attempts median / 90th | wait median / 90th (min) | delivered per run, median (10th-90th) | mean gateway utilisation |
+|---|---|---|---|---|---|---|---|
+| oracle | 80.2 % | 81.6 % | 18.4 % | 7 / 17 | 20 / 46 | 4,078 (4,048-4,113) | 22.5 % |
+| legacy, perfect list | 38.6 % | 39.9 % | 60.1 % | 9 / 18 | 26 / 51 | 1,996 (1,961-2,025) | 11.3 % |
+| legacy, fresh list | 37.3 % | 38.6 % | 61.4 % | 9 / 18 | 26 / 51 | 1,932 (1,885-1,977) | 10.9 % |
+| legacy, week list | 33.9 % | 35.1 % | 64.9 % | 10 / 18 | 27 / 52 | 1,763 (1,683-1,822) | 10.0 % |
+| legacy, month list | 22.6 % | 23.6 % | 76.4 % | 10 / 19 | 28 / 53 | 1,179 (1,072-1,292) | 6.7 % |
+| calling, all, fresh | 88.7 % | 89.2 % | 10.8 % | 5 / 15 | 15 / 39 | 4,457 (4,403-4,515) | 22.8 % |
+| calling, all, month | 57.1 % | 58.0 % | 42.0 % | 8 / 18 | 22 / 47 | 2,899 (2,773-3,019) | 15.3 % |
+| calling, continent, fresh | 86.9 % | 87.4 % | 12.6 % | 5 / 15 | 15 / 40 | 4,372 (4,303-4,431) | 22.5 % |
+| calling, continent, month | 54.5 % | 55.4 % | 44.6 % | 8 / 18 | 22 / 48 | 2,767 (2,652-2,900) | 15.2 % |
+
+At N = 50 and N = 200 every row except `legacy, month list` reaches at least
+98.9 % of operators within 6 h (legacy month: 97.0 % and 91.1 %), and calling
+has a median wait of 2 to 3 min against 9 to 12 min for legacy fresh and 5 min
+for oracle.
+
+#### Interference on (p_detect_busy 0.5, capture 6 dB, the section 8 defaults)
+
+**N = 1000** (200 runs a row, 200,000 operators pooled)
+
+| variant | within 1 h | within 6 h | never | attempts median / 90th | wait median / 90th (min) | delivered per run, median (10th-90th) | mean gateway utilisation |
+|---|---|---|---|---|---|---|---|
+| oracle | 80.0 % | 81.8 % | 18.2 % | 6 / 16 | 20 / 47 | 817 (801-837) | 5.3 % |
+| legacy, perfect list | 52.6 % | 54.4 % | 45.6 % | 9 / 18 | 25 / 51 | 544 (526-562) | 3.3 % |
+| legacy, fresh list | 51.2 % | 52.9 % | 47.1 % | 9 / 18 | 25 / 51 | 529 (510-551) | 3.2 % |
+| legacy, week list | 46.8 % | 48.6 % | 51.4 % | 9 / 18 | 26 / 52 | 490 (447-516) | 2.9 % |
+| legacy, month list | 32.5 % | 33.9 % | 66.1 % | 10 / 18 | 27 / 53 | 341 (293-383) | 2.0 % |
+| calling, all, fresh | 100.0 % | 100.0 % | 0.0 % | 1 / 3 | 5 / 12 | 1,000 (1,000-1,000) | 4.0 % |
+| calling, all, month | 100.0 % | 100.0 % | 0.0 % | 2 / 4 | 6 / 16 | 1,000 (1,000-1,000) | 5.2 % |
+| calling, continent, fresh | 100.0 % | 100.0 % | 0.0 % | 2 / 4 | 5 / 15 | 1,000 (1,000-1,000) | 4.2 % |
+| calling, continent, month | 100.0 % | 100.0 % | 0.0 % | 2 / 5 | 7 / 19 | 1,000 (1,000-1,000) | 5.3 % |
+
+**N = 5000** (200 runs a row, 1,000,000 operators pooled)
+
+| variant | within 1 h | within 6 h | never | attempts median / 90th | wait median / 90th (min) | delivered per run, median (10th-90th) | mean gateway utilisation |
+|---|---|---|---|---|---|---|---|
+| oracle | 17.0 % | 18.5 % | 81.5 % | 10 / 19 | 30 / 58 | 926 (905-945) | 7.0 % |
+| legacy, perfect list | 16.3 % | 17.5 % | 82.5 % | 10 / 19 | 30 / 56 | 874 (853-897) | 6.1 % |
+| legacy, fresh list | 15.8 % | 16.9 % | 83.1 % | 10 / 19 | 30 / 56 | 845 (813-874) | 5.9 % |
+| legacy, week list | 14.3 % | 15.3 % | 84.7 % | 10 / 19 | 30 / 56 | 766 (723-806) | 5.3 % |
+| legacy, month list | 9.4 % | 10.1 % | 89.9 % | 10 / 19 | 30 / 57 | 503 (445-568) | 3.5 % |
+| calling, all, fresh | 61.0 % | 62.5 % | 37.5 % | 8 / 18 | 23 / 50 | 3,128 (3,080-3,172) | 25.4 % |
+| calling, all, month | 40.9 % | 42.3 % | 57.7 % | 9 / 18 | 25 / 52 | 2,114 (2,026-2,196) | 15.9 % |
+| calling, continent, fresh | 58.3 % | 59.9 % | 40.1 % | 8 / 18 | 24 / 50 | 2,996 (2,948-3,040) | 25.1 % |
+| calling, continent, month | 38.9 % | 40.2 % | 59.8 % | 9 / 18 | 26 / 52 | 2,010 (1,926-2,095) | 15.7 % |
+
+**Hypothesis on top of a hypothesis.** The interference model is uncalibrated
+(section 8), and the calling mode lifts the knocks and answers off the
+working frequencies, so the large gap here (calling 100 % at N = 1000 where
+oracle and legacy are at 34 % to 82 %) is mostly the interference hypothesis plus
+the assumption that every gateway runs the protocol.
+
+### 9.5 Where the time goes
+
+Mean share of the failed attempts of a run by cause (the operator time lost to
+each cause, hours per run, is in `tables.md`).
+
+Interference off:
+
+**N = 1000**
+
+| variant | gateway down | not heard | busy | propagation | channel busy heard | collision | no answer | interference |
+|---|---|---|---|---|---|---|---|---|
+| oracle | - | - | 96.2 % | 3.8 % | - | - | - | - |
+| legacy, perfect list | - | 54.5 % | 45.0 % | 0.4 % | - | - | - | - |
+| legacy, fresh list | 4.0 % | 52.3 % | 43.3 % | 0.4 % | - | - | - | - |
+| legacy, week list | 14.5 % | 46.3 % | 38.8 % | 0.4 % | - | - | - | - |
+| legacy, month list | 46.8 % | 28.0 % | 25.0 % | 0.2 % | - | - | - | - |
+| calling, all, fresh | - | 35.2 % | 2.9 % | - | - | 0.0 % | 61.9 % | - |
+| calling, all, month | - | 35.5 % | 16.8 % | - | - | 0.2 % | 47.5 % | - |
+| calling, continent, fresh | - | 60.4 % | 5.3 % | - | - | 0.1 % | 34.2 % | - |
+| calling, continent, month | - | 59.3 % | 13.9 % | - | - | 0.2 % | 26.6 % | - |
+
+**N = 5000**
+
+| variant | gateway down | not heard | busy | propagation | channel busy heard | collision | no answer | interference |
+|---|---|---|---|---|---|---|---|---|
+| oracle | - | - | 99.6 % | 0.4 % | - | - | - | - |
+| legacy, perfect list | - | 50.4 % | 49.5 % | 0.1 % | - | - | - | - |
+| legacy, fresh list | 3.7 % | 48.5 % | 47.7 % | 0.1 % | - | - | - | - |
+| legacy, week list | 13.7 % | 43.4 % | 42.8 % | 0.1 % | - | - | - | - |
+| legacy, month list | 45.3 % | 27.1 % | 27.6 % | 0.1 % | - | - | - | - |
+| calling, all, fresh | - | 14.4 % | 76.9 % | - | - | 8.0 % | 0.7 % | - |
+| calling, all, month | - | 13.5 % | 64.4 % | - | - | 22.0 % | 0.1 % | - |
+| calling, continent, fresh | - | 34.6 % | 60.6 % | - | - | 4.1 % | 0.8 % | - |
+| calling, continent, month | - | 32.3 % | 55.3 % | - | - | 11.4 % | 1.0 % | - |
+
+Interference on:
+
+**N = 1000**
+
+| variant | gateway down | not heard | busy | propagation | channel busy heard | collision | no answer | interference |
+|---|---|---|---|---|---|---|---|---|
+| oracle | - | - | 24.4 % | 1.2 % | 50.4 % | 23.3 % | - | 0.7 % |
+| legacy, perfect list | - | 33.8 % | 18.0 % | 0.4 % | 40.6 % | 6.9 % | - | 0.2 % |
+| legacy, fresh list | 2.3 % | 32.5 % | 17.4 % | 0.4 % | 40.5 % | 6.7 % | - | 0.2 % |
+| legacy, week list | 8.5 % | 28.9 % | 15.6 % | 0.4 % | 40.4 % | 6.1 % | - | 0.2 % |
+| legacy, month list | 28.1 % | 17.8 % | 10.1 % | 0.2 % | 39.7 % | 4.0 % | - | 0.1 % |
+| calling, all, fresh | - | 30.6 % | 6.8 % | - | - | 0.1 % | 49.9 % | 12.7 % |
+| calling, all, month | - | 24.8 % | 32.6 % | - | - | 0.2 % | 25.5 % | 16.9 % |
+| calling, continent, fresh | - | 55.0 % | 8.0 % | - | - | 0.1 % | 28.5 % | 8.4 % |
+| calling, continent, month | - | 47.9 % | 24.9 % | - | - | 0.2 % | 16.5 % | 10.6 % |
+
+Calling channel and wasted airtime (mean per run, interference off):
+
+**N = 1000**
+
+| variant | knocks or calls sent | channel occupancy, max / mean | double-grant share | answers per knock | wasted airtime (h) | message delay median / 90th (s) |
+|---|---|---|---|---|---|---|
+| oracle | - | - | - | - | - | - |
+| legacy, perfect list | 7,981 | - | - | - | 59.3 | 1111 / 2589 |
+| legacy, fresh list | 8,308 | - | - | - | 62.1 | 1138 / 2624 |
+| legacy, week list | 9,225 | - | - | - | 70.2 | 1211 / 2709 |
+| legacy, month list | 12,457 | - | - | - | 98.8 | 1413 / 2927 |
+| calling, all, fresh | 1,556 | 5.7 % / 2.7 % | 36.4 % | 1.37 | 0.1 | 177 / 452 |
+| calling, all, month | 1,548 | 6.0 % / 2.8 % | 27.7 % | 1.29 | 0.1 | 252 / 516 |
+| calling, continent, fresh | 1,968 | 5.1 % / 0.8 % | 35.2 % | 1.36 | 0.2 | 251 / 639 |
+| calling, continent, month | 2,003 | 5.5 % / 0.8 % | 26.7 % | 1.28 | 0.2 | 260 / 703 |
+
+**N = 5000**
+
+| variant | knocks or calls sent | channel occupancy, max / mean | double-grant share | answers per knock | wasted airtime (h) | message delay median / 90th (s) |
+|---|---|---|---|---|---|---|
+| oracle | - | - | - | - | - | - |
+| legacy, perfect list | 68,019 | - | - | - | 550.2 | 1563 / 3068 |
+| legacy, fresh list | 69,019 | - | - | - | 559.1 | 1564 / 3076 |
+| legacy, week list | 71,868 | - | - | - | 584.3 | 1591 / 3097 |
+| legacy, month list | 81,136 | - | - | - | 666.3 | 1658 / 3165 |
+| calling, all, fresh | 40,032 | 33.3 % / 16.8 % | 6.2 % | 1.07 | 7.9 | 877 / 2337 |
+| calling, all, month | 67,866 | 33.8 % / 19.7 % | 3.0 % | 1.03 | 14.4 | 1295 / 2829 |
+| calling, continent, fresh | 42,347 | 31.6 % / 5.0 % | 7.1 % | 1.08 | 8.5 | 921 / 2393 |
+| calling, continent, month | 69,507 | 31.0 % / 6.0 % | 3.3 % | 1.04 | 14.8 | 1330 / 2853 |
+
+Interference on:
+
+**N = 5000**
+
+| variant | knocks or calls sent | channel occupancy, max / mean | double-grant share | answers per knock | wasted airtime (h) | message delay median / 90th (s) |
+|---|---|---|---|---|---|---|
+| oracle | - | - | - | - | - | - |
+| legacy, perfect list | 46,387 | - | - | - | 379.2 | 1790 / 3370 |
+| legacy, fresh list | 46,581 | - | - | - | 381.1 | 1796 / 3373 |
+| legacy, week list | 47,118 | - | - | - | 386.2 | 1799 / 3374 |
+| legacy, month list | 48,847 | - | - | - | 402.8 | 1821 / 3411 |
+| calling, all, fresh | 64,630 | 37.3 % / 20.7 % | 5.1 % | 1.06 | 13.4 | 1380 / 2983 |
+| calling, all, month | 77,885 | 35.2 % / 21.1 % | 3.1 % | 1.03 | 16.7 | 1509 / 3106 |
+| calling, continent, fresh | 66,549 | 35.3 % / 6.4 % | 5.4 % | 1.06 | 13.8 | 1419 / 3005 |
+| calling, continent, month | 79,022 | 32.2 % / 6.5 % | 3.2 % | 1.04 | 17.0 | 1535 / 3111 |
+
+"Oracle" has no entry in the occupancy table (no knocks). Its "busy" failures
+are the attempts to a gateway already in a session, which in `oracle` the client
+cannot see (interference off).
+
+**Occupancy.** The busiest calling channel is on the air 5.7 % of the 6 h at
+N = 1000 and 33 % at N = 5000 (region `all`, fresh list), and the mean
+over the channels used 2.7 % and 17 %. The `continent` split lowers the mean
+(0.8 % and 5 %) but not the busiest channel (the US channels stay the same),
+so it does not help where the load is.
+**Double grant.** 36.4 % of the knocks that were answered at N = 1000 (fresh,
+`all`) were answered by two or more gateways, 6.2 % at N = 5000 (probably
+because fewer idle gateways are in earshot when most are busy; not isolated). At low load, the answers
+that overlap at the client are the main cause of "no answer" in calling: in a
+one-off run (N = 1000, 20 runs, knock timeout 60 s, instead of 15 s) the share
+of "no answer" among failed knocks stays 61.9 %, so it is not the timeout:
+350 of 1,350 answered knocks per run ended with every answer covered by another.
+Each costs the client the wait for the answer and one back-off.
+
+**Wasted airtime** (transmitted time that carried no session, per run, fresh
+list, interference off): legacy 62.1 h at N = 1000 and 559 h at N = 5000,
+calling 0.1 h and 7.9 h.
+
+### 9.6 Sensitivity and decomposition
+
+**legacy, month list, interference off**
+
+| cell | within 1 h | within 6 h | never | wait median / 90th (min) | delivered per run, median (10th-90th) | main failure causes |
+|---|---|---|---|---|---|---|
+| p_band_knowledge 0.5 | 56.7 % | 58.1 % | 41.9 % | 24 / 49 | 581 (525-643) | gateway down 47 %, not heard 30 %, busy 23 % |
+| p_band_knowledge 0.7 (default) | 58.7 % | 60.1 % | 39.9 % | 24 / 49 | 602 (537-662) | gateway down 47 %, not heard 28 %, busy 25 % |
+| p_band_knowledge 1.0 | 61.0 % | 62.4 % | 37.6 % | 23 / 49 | 627 (560-684) | gateway down 47 %, busy 29 %, not heard 24 % |
+| p_hear_busy 0 | 58.4 % | 60.0 % | 40.0 % | 24 / 50 | 599 (539-662) | gateway down 47 %, not heard 28 %, busy 25 % |
+| p_hear_busy 0.3 (default) | 58.7 % | 60.1 % | 39.9 % | 24 / 49 | 602 (537-662) | gateway down 47 %, not heard 28 %, busy 25 % |
+| p_hear_busy 0.7 | 58.7 % | 59.9 % | 40.1 % | 23 / 48 | 599 (538-666) | gateway down 47 %, not heard 28 %, busy 25 % |
+
+**legacy, month list, interference on**
+
+| cell | within 1 h | within 6 h | never | wait median / 90th (min) | delivered per run, median (10th-90th) | main failure causes |
+|---|---|---|---|---|---|---|
+| p_band_knowledge 0.5 | 31.7 % | 33.1 % | 66.9 % | 27 / 53 | 328 (285-380) | channel busy heard 39 %, gateway down 28 %, not heard 19 % |
+| p_band_knowledge 0.7 (default) | 32.5 % | 33.9 % | 66.1 % | 27 / 53 | 341 (293-383) | channel busy heard 40 %, gateway down 28 %, not heard 18 % |
+| p_band_knowledge 1.0 | 33.4 % | 34.9 % | 65.1 % | 27 / 53 | 347 (302-400) | channel busy heard 42 %, gateway down 27 %, not heard 14 % |
+| p_hear_busy 0 | 32.2 % | 33.6 % | 66.4 % | 27 / 53 | 334 (287-384) | channel busy heard 40 %, gateway down 28 %, not heard 18 % |
+| p_hear_busy 0.3 (default) | 32.5 % | 33.9 % | 66.1 % | 27 / 53 | 341 (293-383) | channel busy heard 40 %, gateway down 28 %, not heard 18 % |
+| p_hear_busy 0.7 | 32.6 % | 34.1 % | 65.9 % | 27 / 53 | 337 (297-388) | channel busy heard 40 %, gateway down 28 %, not heard 18 % |
+
+**legacy, month list, interference off: distance noise**
+
+| cell | within 1 h | within 6 h | never | wait median / 90th (min) | delivered per run, median (10th-90th) | main failure causes |
+|---|---|---|---|---|---|---|
+| sigma 0.25 | 33.5 % | 34.5 % | 65.5 % | 26 / 51 | 347 (275-416) | gateway down 46 %, not heard 36 %, busy 18 % |
+| sigma 0.5 (default) | 58.7 % | 60.1 % | 39.9 % | 24 / 49 | 602 (537-662) | gateway down 47 %, not heard 28 %, busy 25 % |
+| sigma 1.0 | 80.9 % | 82.1 % | 17.9 % | 20 / 45 | 820 (779-863) | gateway down 48 %, busy 32 %, not heard 20 % |
+
+**legacy and calling, month list, a hypothetical share of live stations missing from the list (interference off)**
+
+| cell | within 1 h | within 6 h | never | wait median / 90th (min) | delivered per run, median (10th-90th) | main failure causes |
+|---|---|---|---|---|---|---|
+| legacy, missing 0 (default) | 58.7 % | 60.1 % | 39.9 % | 24 / 49 | 602 (537-662) | gateway down 47 %, not heard 28 %, busy 25 % |
+| legacy, missing 0.1 | 52.5 % | 53.9 % | 46.1 % | 25 / 49 | 534 (468-612) | gateway down 51 %, not heard 25 %, busy 23 % |
+| legacy, missing 0.2 | 45.5 % | 46.8 % | 53.2 % | 25 / 50 | 464 (397-545) | gateway down 57 %, not heard 21 %, busy 21 % |
+| calling all, missing 0 | 100.0 % | 100.0 % | 0.0 % | 4 / 9 | 1,000 (1,000-1,000) | no answer 47 %, not heard 35 %, busy 17 % |
+| calling all, missing 0.1 | 100.0 % | 100.0 % | 0.0 % | 4 / 9 | 1,000 (1,000-1,000) | no answer 47 %, not heard 35 %, busy 17 % |
+| calling all, missing 0.2 | 100.0 % | 100.0 % | 0.0 % | 4 / 9 | 1,000 (1,000-1,000) | no answer 47 %, not heard 35 %, busy 17 % |
+
+**calling, region all, fresh list, interference off: the protocol's own numbers**
+
+| cell | within 1 h | within 6 h | never | wait median / 90th (min) | delivered per run, median (10th-90th) | main failure causes |
+|---|---|---|---|---|---|---|
+| defaults (answer 0.3-10 s + 3 s, matrix hearing) | 100.0 % | 100.0 % | 0.0 % | 3 / 8 | 1,000 (1,000-1,000) | no answer 62 %, not heard 35 %, busy 3 % |
+| gateways hear each other with probability 0.5 | 100.0 % | 100.0 % | 0.0 % | 5 / 16 | 1,000 (999-1,000) | no answer 73 %, not heard 20 %, busy 7 % |
+| answer 0.3-20 s + 6 s, timeout 30 s | 100.0 % | 100.0 % | 0.0 % | 3 / 7 | 1,000 (1,000-1,000) | not heard 50 %, no answer 44 %, busy 6 % |
+| answer 0.3-20 s + 20 s, timeout 45 s | 100.0 % | 100.0 % | 0.0 % | 4 / 8 | 1,000 (1,000-1,000) | not heard 58 %, no answer 32 %, busy 11 % |
+| knock back-off 20 s | 100.0 % | 100.0 % | 0.0 % | 2 / 5 | 1,000 (1,000-1,000) | no answer 62 %, not heard 35 %, busy 3 % |
+| knock back-off 20 s, 100 attempts | 100.0 % | 100.0 % | 0.0 % | 2 / 5 | 1,000 (1,000-1,000) | no answer 62 %, not heard 35 %, busy 3 % |
+| clients hear the channel never | 100.0 % | 100.0 % | 0.0 % | 3 / 8 | 1,000 (1,000-1,000) | no answer 62 %, not heard 35 %, busy 3 % |
+| clients hear the channel 0.5 | 100.0 % | 100.0 % | 0.0 % | 3 / 8 | 1,000 (1,000-1,000) | no answer 61 %, not heard 36 %, busy 2 % |
+| move 2 s | 100.0 % | 100.0 % | 0.0 % | 3 / 7 | 1,000 (1,000-1,000) | no answer 62 %, not heard 35 %, busy 3 % |
+| move 10 s | 100.0 % | 100.0 % | 0.0 % | 3 / 8 | 1,000 (1,000-1,000) | no answer 62 %, not heard 35 %, busy 3 % |
+| band always judged right | 100.0 % | 100.0 % | 0.0 % | 2 / 6 | 1,000 (1,000-1,000) | no answer 96 %, busy 4 %, collision 0 % |
+| knock 1.6 s | 100.0 % | 100.0 % | 0.0 % | 3 / 8 | 1,000 (1,000-1,000) | no answer 61 %, not heard 35 %, busy 3 % |
+
+#### What the legacy loss is made of (month list, interference off)
+
+N = 1000:
+
+| cell | within 1 h | within 6 h | never | wait median / 90th (min) | delivered per run, median (10th-90th) | main failure causes |
+|---|---|---|---|---|---|---|
+| legacy, month list | 58.7 % | 60.1 % | 39.9 % | 24 / 49 | 602 (537-662) | gateway down 47 %, not heard 28 %, busy 25 % |
+| + a perfect list (nothing down) | 86.0 % | 87.0 % | 13.0 % | 19 / 43 | 870 (859-884) | not heard 55 %, busy 45 %, propagation 0 % |
+| + calls only gateways it reaches | 97.0 % | 97.4 % | 2.6 % | 14 / 34 | 974 (967-979) | busy 85 %, no station open 14 %, propagation 1 % |
+| + always judges the band right | 98.0 % | 98.3 % | 1.7 % | 13 / 32 | 983 (977-988) | busy 99 %, propagation 1 % |
+| + always hears a busy gateway | 98.0 % | 98.1 % | 1.9 % | 12 / 29 | 982 (975-987) | busy 99 %, propagation 1 % |
+| oracle | 100.0 % | 100.0 % | 0.0 % | 7 / 15 | 1,000 (1,000-1,000) | busy 96 %, propagation 4 % |
+
+N = 5000:
+
+| cell | within 1 h | within 6 h | never | wait median / 90th (min) | delivered per run, median (10th-90th) | main failure causes |
+|---|---|---|---|---|---|---|
+| legacy, month list | 22.6 % | 23.6 % | 76.4 % | 28 / 53 | 1,179 (1,072-1,292) | gateway down 45 %, busy 28 %, not heard 27 % |
+| + a perfect list (nothing down) | 38.6 % | 39.9 % | 60.1 % | 26 / 51 | 1,996 (1,961-2,025) | not heard 50 %, busy 50 %, propagation 0 % |
+| + calls only gateways it reaches | 47.5 % | 48.8 % | 51.2 % | 25 / 50 | 2,437 (2,411-2,475) | busy 88 %, no station open 12 %, propagation 0 % |
+| + always judges the band right | 48.8 % | 50.0 % | 50.0 % | 25 / 50 | 2,501 (2,472-2,536) | busy 100 %, propagation 0 % |
+| + always hears a busy gateway | 48.5 % | 48.9 % | 51.1 % | 22 / 44 | 2,446 (2,416-2,477) | busy 100 %, propagation 0 % |
+| oracle | 80.2 % | 81.6 % | 18.4 % | 20 / 46 | 4,078 (4,048-4,113) | busy 100 %, propagation 0 % |
+
+### 9.7 What decides the difference between legacy and calling
+
+Read from the runs above; each item says which assumption it rests on.
+
+1. **The stale list is the largest single item at N = 1000, and it applies to
+   both modes.** A month-old list (43 % of the entries down) takes legacy from
+   87.0 % of operators served within 6 h (perfect list) to 60.1 % at N = 1000.
+   Calling keeps 100 % there (the live supply is still enough) but loses
+   capacity at N = 5000: 58.0 % with the month list against 89.2 % fresh. What
+   calling changes is that it never spends 30 s on a dead station: operator time
+   lost to down stations is 50 h a run at N = 1000 for legacy month and none
+   for calling. Rests on the 43.2 %, which is probably too high (9.2).
+2. **Calling picks an idle gateway that answered quickly, which means a well-heard
+   one; legacy picks the nearest listed one.** At N = 1000 (fresh list,
+   interference off) calling's sessions are shorter (median 128 s, 90th
+   percentile 234 s) than legacy's and oracle's (both median 285 s, 90th
+   679 s), because the first answer comes from a good link. At N = 5000 the
+   median is 285 s in all three: the good gateways are busy and the clients
+   take what answers. There the gain is from not calling busy or dead
+   gateways: calling delivers 4,457 messages a run against 1,932 for legacy
+   and 4,078 for oracle.
+3. **Oracle is not an upper bound on throughput in this model.** It uses the
+   section 2 choice rule (`weighted_all`: any gateway with a usable link,
+   weighted), and it cannot tell that a gateway is busy, so it too loses
+   30 s calls (96 % to 100 % of its failed attempts are "busy" with
+   interference off). Calling beats it at saturation (4,457 against 4,078),
+   probably because a knock is only answered by an idle gateway, so no 30 s is
+   spent on a busy one; I did not isolate this. A better oracle rule (the
+   `top_k` alternative, or a best-link rule) was not run.
+4. **Calls to stations with no matrix cell are a data artefact that inflates
+   legacy's loss.** All the "not heard" calls of legacy (28 % to 55 % of its
+   failed attempts at N = 1000) are calls to stations with no path data in
+   either direction (4,480 of 8,308 calls a run, fresh list, N = 1000: 54 %).
+   The model cannot say whether such a station is reachable; it treats it as
+   not hearing the client, and a legacy client does call it, since he does
+   not know. Giving the client the knowledge of which stations he reaches
+   (`known_reach`, step 3 of the decomposition) raises legacy from 87.0 % to 97.4 % at
+   N = 1000. Those 10 points are an upper bound of what this artefact explains;
+   they are in the same direction in the calibration (93.6 to 99.7).
+5. **What is left after perfect knowledge is the choice rule, not the
+   knowledge.** With a perfect list, known reach, the band always judged right
+   and every busy gateway heard (the last row of the decomposition), legacy
+   serves 98 % at N = 1000 but 49 % at N = 5000, against 82 % for oracle and
+   89 % for calling. The difference is the distance ranking: everybody calls
+   the nearest gateways, which saturate, and the client has no way to see
+   that another is free. The 0.5 of the distance noise is a guess, and the
+   result depends strongly on it (9.6): at N = 1000 legacy month goes from 34.5 %
+   (sigma 0.25) to 60.1 % (0.5) to 82.1 % (1.0). So how much of the gap is
+   "legacy" and how much is "operators call the same gateways" cannot be
+   separated with this data.
+6. **Busy detection and band judgement matter little here.**
+   `p_hear_busy` 0, 0.3 and 0.7 change the share served within 6 h by under
+   0.5 points (interference off and on); `p_band_knowledge` 0.5 to 1.0
+   changes it by about 4 points (58.1 % to 62.4 %, interference off). A client that notices a busy gateway saves the
+   30 s but retries by the same rule.
+7. **The calling channel does not saturate at these N but gets busy.**
+   33 % occupancy of the busiest channel at N = 5000 is the number to watch;
+   knocks lost to collision at a gateway are 4 % to 22 % of the failed
+   attempts at N = 5000 (and 0.0 % to 0.2 % at N = 1000), so the cost of a
+   single calling frequency per band shows up between N = 1000 and 5000.
+   With `interference` on the knocks of a client on a calling channel are not
+   disturbed by working sessions (by construction), which is the main reason
+   for calling's large advantage there.
+8. **Protocol numbers move little.** Answer window 10 s or 20 s, knock
+   back-off 20 s, `p_clients_hear`, `move_seconds` 2 to 10 s and a 1.6 s
+   knock do not change the share served (100 % in all) and move the median
+   wait by at most 1 min; gateway-to-gateway hearing of 0.5 instead of the
+   matrix raises the median wait from 3 to 5 min (90th percentile 8 to 16 min)
+   through more answers overlapping at the client.
+
+### 9.8 Judgement calls and which numbers are assumptions
+
+| item | value | status |
+|---|---|---|
+| fresh / month down share | 3.4 % / 43.2 % | arithmetic on the data notes; registration list, VARA only (9.2) |
+| week down share | 12.9 % | interpolation, not in the data |
+| missing from the list | 0 | not derivable; 10 % and 20 % tested: no effect on calling (it serves from every live station), legacy within 6 h 60.1 %, 53.9 %, 46.8 % |
+| `p_band_knowledge`, `band_open_p` | 0.7, 0.5 | assumption; 0.5 and 1.0 tested |
+| `distance_noise_sigma` | 0.5 | assumption, never calibrated, **large effect** (9.6) |
+| distance to the gateway | country centroids (`geo.py`) | assumption |
+| `p_hear_busy`, `busy_notice_seconds` | 0.3, 0 | assumption; noticing is free, which favours legacy |
+| stations without a matrix cell | not heard | a data gap treated as physics, inflates legacy (9.7 item 4) |
+| `knock_seconds` | 0.8 | proposal 40 |
+| answer delay | 0.3 to 10 s by SNR (+ jitter up to 3 s, sense 0.3 s) | the range of `answer-results.txt`; the slope with SNR, the jitter reading and the sensing time are mine |
+| `move_seconds` | 5 | **assumption**, the proposal gives none (audit 2 s) |
+| `knock_timeout_seconds` | 15 | task |
+| knock back-off, attempts | 120 s mean, 20 | same as the other modes (task) |
+| regions | `all` / `continent` | a continent table in `iso_map.py`; a client picks a region weighted by its listed stations |
+| answers | reciprocal links, matrix level of the same cell | assumption |
+| gateway half duplex on the calling channel | not modelled | a gateway answering cannot hear another knock; not modelled |
+| capture | per session and per knock, `capture_db` 6 | assumption |
+| `p_gateways_hear` | matrix; 0.5 only in calibration | gateway-to-gateway links from the same matrix |
+| every gateway runs Mercury and the protocol | yes | hypothesis of the whole simulator |
+
+### 9.9 What this section does not show
+
+It does not show that proposal 40 delivers what the rows say: calling's
+numbers rest on the answer rule being implemented as modelled, on gateways that
+all run it, and on 5 s to move, and none of this has been measured on air. It
+does not show how bad today's blind calling is: the one calibration that can
+check it (`access_sim.py`) disagrees by 76 %, in the direction of making legacy
+look better than that simulator says. It does not separate the knowledge of a
+legacy client from the habit of calling the nearest gateway (9.7 item 5). And
+N is not a number of anybody.

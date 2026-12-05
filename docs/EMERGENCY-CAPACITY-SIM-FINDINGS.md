@@ -1185,3 +1185,44 @@ check it (`access_sim.py`) disagrees by 76 %, in the direction of making legacy
 look better than that simulator says. It does not separate the knowledge of a
 legacy client from the habit of calling the nearest gateway (9.7 item 5). And
 N is not a number of anybody.
+
+### 9.10 A random draw: Czech Republic, 15:00 UTC, and the first try
+
+Drawn with `run --random --seed 636842`. Fresh list (3.4 % of stations down), region `all`,
+100 runs a cell (seeds 1..100), defaults otherwise. "Licences" is the licence-based demand of
+sections 1 to 4 (268 operators, 2 messages each, 24 h); the drills put N operators on the air
+with one message each in the first 2 h and stop at 6 h. N is hypothetical.
+
+| demand | interference | first message out, legacy | first message out, calling | delivered per run (median), legacy / calling | wait median, legacy / calling | attempts median, legacy / calling | wasted airtime per run, legacy / calling |
+|---|---|---|---|---|---|---|---|
+| licences (268) | off | 99.6 % | 100 % | 530 / 534 | 12 / 4 min | 3 / 1 | 11.5 h / 0.3 h |
+| licences (268) | on | 99.5 % | 100 % | 529 / 535 | 12 / 4 min | 3 / 1 | 11.5 h / 0.3 h |
+| N = 1,000 | off | 71.7 % | 100 % | 720 / 1,000 | 21 / 4 min | 7 / 1 | 78 h / 1.4 h |
+| N = 1,000 | on | 51.5 % | 100 % | 516 / 1,000 | 24 / 4 min | 9 / 1 | 64 h / 1.4 h |
+| N = 5,000 | off | 23.0 % | 97.5 % | 1,150 / 4,875 | 27 / 13 min | 10 / 4 | 617 h / 6.6 h |
+| N = 5,000 | on | 11.6 % | 78.3 % | 585 / 3,918 | 27 / 20 min | 10 / 7 | 386 h / 11.3 h |
+
+Waits are from the operator's first attempt to the end of the session that delivers, for those
+served. The first attempt of each operator's first message (counts added in commit 06bace14),
+legacy, share of operators:
+
+| demand | interference | got out at once | not heard (path or no data) | load (busy, collision, channel heard busy) | gateway down |
+|---|---|---|---|---|---|
+| licences | off | 26.6 % | 48.7 % | 20.5 % | 4.2 % |
+| N = 1,000 | off | 7.2 % | 43.9 % | 45.0 % | 3.9 % |
+| N = 1,000 | on | 4.5 % | 26.5 % | 66.6 % | 2.4 % |
+| N = 5,000 | off | 1.8 % | 43.3 % | 50.9 % | 4.0 % |
+| N = 5,000 | on | 0.9 % | 23.2 % | 73.7 % | 2.1 % |
+
+Of the legacy first messages that got out, 71 % (licences), 88 % (N = 1,000) and 91 %
+(N = 5,000) did so through a gateway other than the first one called. With calling, the first
+knock got the message out for 71 % (licences) and 67 % (N = 1,000) of the operators.
+
+Caveats. About half of all legacy calls in this draw (959 of 1,908 per run with the licence
+demand) went to stations with no matrix cell towards the Czech Republic; the model counts them
+as not heard, so "not heard" mixes propagation with a gap in the data and overstates the
+propagation share. Legacy rests on `distance_noise_sigma`, `p_band_knowledge` and
+`p_hear_busy`, all assumed (9.6). The interference rows rest on the uncalibrated hypothesis of
+section 8, and calling assumes every gateway runs the protocol. Central Europe has many
+gateways within reach (312 listed, 295 with any path data), which is why calling serves 97.5 %
+at N = 5,000 here against 89.2 % in the Puerto Rico drill.

@@ -1,0 +1,210 @@
+"""Command line: run, sweep, coverage."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import multiprocessing as mp
+import random
+import sys
+import time
+from pathlib import Path
+from typing import List, Optional
+
+from . import sim
+from .config import Config
+from .data import CountryDataError, Data
+from .rates import RateTable
+from .report import run_text, sweep_summary, sweep_text
+from .scenario import Scenario
+
+# Shared with forked workers (set before the pool is created).
+_G: dict = {}
+
+
+def _scenario(iso3: str, licences: Optional[int]) -> Scenario:
+    return Scenario(iso3, _G["data"], _G["cfg"], licences, _G["rates"])
+
+
+def random_draw(seed: int, countries: List[str]):
+    r = random.Random(f"draw-{seed}")
+    return r.choice(countries), r.randrange(24)
+
+
+def _one_fixed(args):
+    seed, hour = args
+    return sim.run(_G["scn"], hour, seed)
+
+
+def _one_random(args):
+    seed, = args
+    iso3, hour = random_draw(seed, _G["pool"])
+    scn = Scenario(iso3, _G["data"], _G["cfg"], None, _G["rates"])
+    return sim.run(scn, hour, seed)
+
+
+def _map(fn, jobs: List, n_jobs: int):
+    if n_jobs <= 1:
+        return [fn(j) for j in jobs]
+    with mp.get_context("fork").Pool(n_jobs) as pool:
+        return pool.map(fn, jobs, chunksize=max(1, len(jobs) // (n_jobs * 4)))
+
+
+def _write(out: Optional[str], name: str, payload: dict, text: str) -> None:
+    print(text)
+    if not out:
+        return
+    d = Path(out)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    (d / f"{name}.txt").write_text(text + "\n", encoding="utf-8")
+
+
+def cmd_run(a) -> int:
+    cfg = _G["cfg"]
+    if a.random:
+        pool = [c for c in _G["data"].amateurs["iso3"].dropna()]
+        iso3, hour = random_draw(a.seed, pool)
+        licences = None
+    else:
+        if not a.country:
+            print("run: give --country ISO3 or --random", file=sys.stderr)
+            return 2
+        iso3, licences = a.country.upper(), a.licences
+        hour = a.hour if a.hour is not None else random.Random(f"hour-{a.seed}").randrange(24)
+    scn = _scenario(iso3, licences)
+    res = sim.run(scn, hour, a.seed)
+    res["demand_source"] = scn.demand_source
+    res["supply"] = scn.supply
+    res["config"] = cfg.to_dict()
+    name = f"run_{iso3}_h{hour:02d}_s{a.seed}"
+    _write(a.out, name, res, run_text(res, scn))
+    return 0
+
+
+def cmd_sweep(a) -> int:
+    cfg = _G["cfg"]
+    t0 = time.time()
+    if a.random:
+        pool = sorted(set(_G["data"].amateurs["iso3"].dropna()))
+        _G["pool"] = pool
+        jobs = [(a.seed + i,) for i in range(a.draws)]
+        runs = _map(_one_random, jobs, a.jobs)
+        label = f"random country and start hour, {a.draws} draws (seeds {a.seed}..{a.seed + a.draws - 1})"
+        name = f"sweep_random_{a.draws}draws_s{a.seed}"
+        per_country = {}
+        for r in runs:
+            per_country.setdefault(r["country"], []).append(r["delivered"])
+        extra = {"draws_by_country": {c: len(v) for c, v in sorted(per_country.items())}}
+    else:
+        if not a.country:
+            print("sweep: give --country ISO3 or --random", file=sys.stderr)
+            return 2
+        iso3 = a.country.upper()
+        scn = _scenario(iso3, a.licences)
+        _G["scn"] = scn
+        jobs = [(a.seed + i, a.hour if a.hour is not None
+                 else random.Random(f"hour-{a.seed + i}").randrange(24)) for i in range(a.runs)]
+        runs = _map(_one_fixed, jobs, a.jobs)
+        hour_txt = (f"start hour {a.hour:02d}:00 UTC" if a.hour is not None
+                    else "start hour random per run")
+        label = f"{iso3}, {a.runs} runs, {hour_txt} (seeds {a.seed}..{a.seed + a.runs - 1})"
+        name = f"sweep_{iso3}_{a.runs}runs" + (f"_h{a.hour:02d}" if a.hour is not None else "") + f"_s{a.seed}"
+        extra = {"demand_source": scn.demand_source, "operators": scn.n_operators,
+                 "supply": scn.supply}
+    if a.tag:
+        name += "_" + a.tag
+    summ = sweep_summary(runs)
+    payload = {"label": label, "summary": summ, "config": cfg.to_dict(), **extra,
+               "runs": [{k: r[k] for k in ("country", "start_hour_utc", "seed", "offered",
+                                           "delivered", "dropped", "unfinished_at_end")}
+                        for r in runs],
+               "seconds": round(time.time() - t0, 1)}
+    text = sweep_text(f"Sweep: {label}", summ)
+    if "supply" in extra:
+        s = extra["supply"]
+        text += (f"\n  supply: {s['stations_considered']} stations, {s['stations_with_any_path_data']} with "
+                 f"any path data; {100 * s['share_channel_hours_without_path_data']:.1f} % of open "
+                 f"channel-hours have no matrix cell in either direction")
+    _write(a.out, name, payload, text)
+    return 0
+
+
+def cmd_coverage(a) -> int:
+    data = _G["data"]
+    rows = []
+    for iso3, name, act in zip(data.amateurs["iso3"], data.amateurs["pais"],
+                               data.amateurs[_G["cfg"].active_column]):
+        scn = _scenario(iso3, None)
+        s = scn.supply
+        rows.append({
+            "iso3": iso3, "country_es": name, "operators_trying": scn.n_operators,
+            "stations_considered": s["stations_considered"],
+            "stations_with_any_path_data": s["stations_with_any_path_data"],
+            "share_channel_hours_without_path_data": round(s["share_channel_hours_without_path_data"], 4),
+            "usable_station_hours": scn.usable_station_hours(),
+            "links_with_data": len(scn.links),
+        })
+    rows.sort(key=lambda r: -r["usable_station_hours"])
+    if a.out:
+        Path(a.out).mkdir(parents=True, exist_ok=True)
+        fh = open(Path(a.out) / "coverage.csv", "w", newline="", encoding="utf-8")
+    else:
+        fh = sys.stdout
+    w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+    w.writeheader()
+    w.writerows(rows)
+    if a.out:
+        fh.close()
+        print(f"wrote {Path(a.out) / 'coverage.csv'} ({len(rows)} countries)")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="emergency_sim", description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def common(sp):
+        sp.add_argument("--config", help="JSON file overriding Config defaults")
+        sp.add_argument("--out", help="directory for JSON and text output")
+        sp.add_argument("--seed", type=int, default=1)
+        sp.add_argument("--country", help="disaster country, ISO 3166 alpha-3 (PRI, JPN, ...)")
+        sp.add_argument("--licences", type=int,
+                        help="licence count for a country that is not in the amateurs CSV")
+        sp.add_argument("--hour", type=int, help="start hour UTC, 0-23 (default: random)")
+        sp.add_argument("--random", action="store_true", help="random country and hour")
+        sp.add_argument("--data-dir", help="directory with the three data files")
+
+    r = sub.add_parser("run", help="one simulation")
+    common(r)
+    r.set_defaults(fn=cmd_run)
+    s = sub.add_parser("sweep", help="Monte Carlo: many seeds / draws")
+    common(s)
+    s.add_argument("--runs", type=int, default=200, help="seeds for one country")
+    s.add_argument("--draws", type=int, default=200, help="draws with --random")
+    s.add_argument("--jobs", type=int, default=1, help="worker processes")
+    s.add_argument("--tag", help="suffix for the output file names")
+    s.set_defaults(fn=cmd_sweep)
+    c = sub.add_parser("coverage", help="gateway coverage of every country in the demand table")
+    common(c)
+    c.set_defaults(fn=cmd_coverage)
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    a = build_parser().parse_args(argv)
+    if a.hour is not None and not 0 <= a.hour <= 23:
+        print("--hour must be 0-23", file=sys.stderr)
+        return 2
+    try:
+        cfg = Config.from_json(a.config)
+        _G["cfg"] = cfg
+        _G["rates"] = RateTable.load(cfg.rate_table)
+        _G["data"] = Data.load(a.data_dir)
+        return a.fn(a)
+    except CountryDataError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except (ValueError, FileNotFoundError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2

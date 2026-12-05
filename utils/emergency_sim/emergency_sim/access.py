@@ -315,6 +315,12 @@ def run_access(scn, start_hour: int, seed: int, arrivals: Optional[Sequence] = N
     deliv_n = [0] * n_ops
     sess_unf = [False] * n_ops
     last_cause: list = [None] * n_ops
+    # the operator's first message: cause of its first failed attempt and (legacy) the gateway
+    # it called first, to tell whether it got out where it first called or after moving on
+    first_try_cause: list = [None] * n_ops
+    first_try_ok = [False] * n_ops
+    first_station = [-1] * n_ops
+    jump = dict(same=0, other=0)
 
     fail = {c: 0 for c in causes}
     dropped_last = {c: 0 for c in causes}
@@ -443,6 +449,8 @@ def run_access(scn, start_hour: int, seed: int, arrivals: Optional[Sequence] = N
 
     # ---- attempts --------------------------------------------------------------------
     def fail_attempt(op, t_now, extra, cause, lost):
+        if first_q[op] and first_try_cause[op] is None and not first_try_ok[op]:
+            first_try_cause[op] = cause
         fail[cause] += 1
         wasted[cause] += lost
         last_cause[op] = cause
@@ -501,6 +509,10 @@ def run_access(scn, start_hour: int, seed: int, arrivals: Optional[Sequence] = N
         sess_log.append((n * msg_bytes, T))
         deliv_n[op] += n
         if was_first:
+            if legacy and first_station[op] >= 0:
+                jump["same" if s == first_station[op] else "other"] += 1
+            if first_try_cause[op] is None:
+                first_try_ok[op] = True
             first_done[op] = t
             first_att[op] = att
         st["delivered"] += n
@@ -838,6 +850,8 @@ def run_access(scn, start_hour: int, seed: int, arrivals: Optional[Sequence] = N
             fail_attempt(op, t, att_s, "no_station_open", att_s)
             continue
         s, band = picked
+        if first_q[op] and first_station[op] < 0:
+            first_station[op] = s
         freq = None
         if itf:
             freq = channel_freq(s, band, hour)
@@ -947,6 +961,15 @@ def run_access(scn, start_hour: int, seed: int, arrivals: Optional[Sequence] = N
             "calling_channel_occupancy_max": max(occ.values()) if occ else 0.0,
             "calling_channel_occupancy_mean": (sum(occ.values()) / len(occ)) if occ else 0.0,
         })
+    fc: Dict[str, int] = {}
+    for op in range(n_ops):
+        if first_arr[op] >= 0:
+            k = first_try_cause[op] or ("ok" if first_try_ok[op] else "not_tried")
+            fc[k] = fc.get(k, 0) + 1
+    ax["first_message_first_attempt"] = fc
+    if legacy:
+        ax["first_message_delivered_by_first_called_gateway"] = jump["same"]
+        ax["first_message_delivered_by_another_gateway"] = jump["other"]
     extra = {"access": ax, "_message_delays": msg_delays}
     if itf:
         extra["interference"] = {

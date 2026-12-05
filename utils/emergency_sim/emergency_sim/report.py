@@ -202,14 +202,16 @@ def sweep_summary(runs: List[dict]) -> dict:
 
 def access_means(runs: List[dict]) -> dict:
     """Mean over the runs of every number of the `access` block (access modes only);
-    the wasted client seconds by cause are flattened as wasted_s_<cause>."""
+    the wasted client seconds by cause are flattened as wasted_s_<cause>, any other
+    dict as <name>:<key>."""
     n = len(runs)
     acc: Dict[str, float] = {}
     for r in runs:
         for k, v in r["access"].items():
             if isinstance(v, dict):
+                pre = "wasted_s_" if k == "wasted_client_seconds_by_cause" else f"{k}:"
                 for c, x in v.items():
-                    acc[f"wasted_s_{c}"] = acc.get(f"wasted_s_{c}", 0.0) + x
+                    acc[f"{pre}{c}"] = acc.get(f"{pre}{c}", 0.0) + x
             elif isinstance(v, (int, float)) and not isinstance(v, bool):
                 acc[k] = acc.get(k, 0.0) + v
     out = {k: v / n for k, v in acc.items()}

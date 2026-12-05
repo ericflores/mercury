@@ -381,3 +381,24 @@ def test_synthetic_scenario_with_forced_reach():
     assert r["delivered"] <= r["sessions_started"] <= r["delivered"] + r["unfinished_at_end"]
     leg = sim.run(Scenario.synthetic(cfg.replace(access_mode="legacy", known_reach=True), 4, 16), 0, 1)
     assert leg["delivered"] > 40 and leg["failed_attempts_by_cause"]["not_heard"] == 0
+
+
+def test_first_attempt_and_first_gateway_counts_add_up(real_data):
+    # every operator's first message has one first-attempt outcome; each first message
+    # delivered in legacy came either from the gateway first called or from another one
+    for seed in (1, 2):
+        cfg = legacy_cfg(list_down_fraction=0.5)
+        r = sim.run(scen(cfg, L2, S2, active=40), 0, seed,
+                    arrivals=(list(range(10)), [100.0 + i for i in range(10)]))
+        a = r["access"]
+        assert sum(a["first_message_first_attempt"].values()) == 10
+        got = (a["first_message_delivered_by_first_called_gateway"]
+               + a["first_message_delivered_by_another_gateway"])
+        assert got == r["delivered"]                         # one message each here
+        # a first call to the down station can only end in a delivery elsewhere
+        if a["first_message_first_attempt"].get("gateway_down", 0):
+            assert a["first_message_delivered_by_another_gateway"] > 0
+    kw = dict(operators=60, messages_per_operator_day=1, window_hours=1, horizon_hours=3)
+    c = sim.run(Scenario("PRI", real_data, Config(access_mode="calling", **kw)), 14, 5)["access"]
+    assert "first_message_delivered_by_another_gateway" not in c
+    assert sum(c["first_message_first_attempt"].values()) > 0

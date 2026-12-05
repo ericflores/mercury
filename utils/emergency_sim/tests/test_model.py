@@ -368,3 +368,144 @@ def test_sweep_jobs_1_equals_jobs_n(tmp_path):
         data.pop("seconds")
         outs.append(data)
     assert outs[0] == outs[1]
+
+
+# ---- drill / burst mode and per-operator outcomes ----------------------------------
+def test_existing_default_numbers_are_unchanged(real_data):
+    # pinned before the drill options and the per-operator tracking existed
+    # (default config, start hour 13 UTC, seed 1)
+    r = sim.run(Scenario("JPN", real_data, Config()), 13, 1)
+    assert (r["delivered"], r["dropped"], r["unfinished_at_end"], r["attempts"]) == (31906, 305, 289, 133836)
+    assert sim.run(Scenario("GBR", real_data, Config()), 13, 1)["delivered"] == 8557
+
+
+def test_new_options_default_to_off():
+    c = Config()
+    assert c.operators is None and c.window_hours is None and c.horizon_hours == 24
+    for bad in ({"operators": 0}, {"window_hours": 0}, {"window_hours": 25},
+                {"window_hours": 1, "arrival_profile_local": [1.0] * 24, "utc_offset_hours": 0}):
+        with pytest.raises(ValueError):
+            Config.from_dict(bad)
+
+
+def test_operators_override_replaces_licence_estimate_and_ignores_the_table():
+    scn = tiny(plain_config(operators=37), active=4)
+    assert scn.n_operators == 37 and "--operators 37" in scn.demand_source
+    # a country absent from the demand table works with --operators
+    data = make_data([("AAA", "BBB", "20m", 20.0, 0.0, 1000)],
+                     [("S1", "BBB", "20m", "00-23", "VARA HF", "GREEN")], {})
+    assert Scenario("PRI", data, plain_config(operators=5)).n_operators == 5
+
+
+def test_window_hours_limits_arrivals_and_leaves_default_stream_alone():
+    import numpy as np
+    scn = tiny(plain_config(messages_per_operator_day=2, operators=300, window_hours=2), active=4)
+    ops, t = sim.draw_arrivals(scn, 0, np.random.default_rng(1))
+    assert len(t) == 600 and t.min() >= 0 and t.max() < 2 * 3600
+    assert set(ops) == set(range(300))
+    base = tiny(plain_config(messages_per_operator_day=2, operators=300), active=4)
+    _, t0 = sim.draw_arrivals(base, 0, np.random.default_rng(1))
+    assert t0.max() > 2 * 3600          # without a window they spread over 24 h
+
+
+def test_duration_and_messages_per_operator_via_cli(tmp_path):
+    out = tmp_path / "o"
+    assert main(["run", "--country", "PRI", "--operators", "40", "--messages-per-operator", "3",
+                 "--window-hours", "1", "--duration-hours", "4", "--hour", "14", "--seed", "2",
+                 "--out", str(out)]) == 0
+    res = json.loads(next(out.glob("*.json")).read_text())
+    assert res["operators"] == 40 and res["offered"] == 120
+    assert len(res["delivered_by_hour_since_start"]) == 4
+    assert res["config"]["window_hours"] == 1 and res["config"]["horizon_hours"] == 4
+    assert "_per_operator" not in res
+    assert "per operator" in next(out.glob("*.txt")).read_text()
+
+
+def test_cli_operators_with_random_is_an_error(capsys):
+    assert main(["run", "--random", "--operators", "10"]) == 2
+    assert "--operators" in capsys.readouterr().err
+
+
+def test_operator_outcome_delivered_hand_computed():
+    scn = tiny(plain_config(), active=8)          # two operators; one link, 20 dB, never fails
+    r = sim.run(scn, 7, 3, arrivals=([0, 1], [100.0, 5000.0]))
+    o = r["operator_outcomes"]
+    assert o["operators_with_messages"] == 2 and o["first_message_delivered_ever"] == 2
+    assert o["nothing_delivered"] == 0
+    assert r["_per_operator"]["attempts"] == [1, 1]
+    T = scn.rates.session_seconds(20.0, 1000, "session", "step_down")
+    assert r["_per_operator"]["wait_seconds"][0] == pytest.approx(30.0 + T)
+    assert o["first_message_delivered_within_hours"]["1"] == 2
+
+
+def test_operator_outcome_out_of_attempts_names_the_last_cause():
+    # the only gateway is open 00-01 UTC; the operator starts at 07:00
+    st = [("S1", "BBB", "20m", "00-01", "VARA HF", "GREEN")]
+    scn = tiny(plain_config(), stations=st)
+    r = sim.run(scn, 7, 3, arrivals=([0], [10.0]))
+    o = r["operator_outcomes"]
+    assert o["nothing_delivered"] == 1 and o["first_message_never_delivered"] == 1
+    assert o["nothing_delivered_by_end_state"]["out_of_attempts"] == 1
+    assert o["nothing_delivered_by_last_failure_cause"]["no_station_open"] == 1
+    assert r["dropped"] == 1
+
+
+def test_operator_outcome_still_trying_and_unfinished_session():
+    st = [("S1", "BBB", "20m", "00-01", "VARA HF", "GREEN")]
+    scn = tiny(plain_config(max_attempts=10 ** 6, horizon_hours=1), stations=st)
+    o = sim.run(scn, 7, 3, arrivals=([0], [10.0]))["operator_outcomes"]
+    assert o["nothing_delivered_by_end_state"]["still_trying_at_end"] == 1
+    # a session that cannot end inside a 1 minute horizon
+    scn2 = tiny(plain_config(horizon_hours=1))
+    r2 = sim.run(scn2, 7, 3, arrivals=([0], [3590.0]))
+    assert r2["operator_outcomes"]["nothing_delivered_by_end_state"]["session_unfinished_at_end"] == 1
+    assert r2["operator_outcomes"]["nothing_delivered_by_last_failure_cause"]["none"] == 1
+
+
+def test_operator_outcome_first_message_dropped_but_later_one_delivered_counts_as_never():
+    # station closed at 07, opens at 08; operator drops its first message after
+    # 20 attempts (about 50 min) and a second message arrives at 08:30
+    st = [("S1", "BBB", "20m", "08-23", "VARA HF", "GREEN")]
+    scn = tiny(plain_config(messages_per_operator_day=2), stations=st)
+    r = sim.run(scn, 7, 3, arrivals=([0, 0], [10.0, 3600.0 * 1.5]))
+    o = r["operator_outcomes"]
+    assert o["first_message_never_delivered"] == 1
+    assert o["nothing_delivered"] == 0 and r["delivered"] == 1 and r["dropped"] == 1
+
+
+def test_operator_counts_are_consistent_in_a_real_run(real_data):
+    cfg = Config.from_dict({"operators": 300, "window_hours": 2, "horizon_hours": 6,
+                            "messages_per_operator_day": 1})
+    r = sim.run(Scenario("PRI", real_data, cfg), 14, 5)
+    o = r["operator_outcomes"]
+    w = o["first_message_delivered_within_hours"]
+    assert o["operators_with_messages"] == 300
+    assert w["1"] <= w["3"] <= w["6"] == w["12"] == w["24"] <= o["first_message_delivered_ever"]
+    assert o["first_message_delivered_ever"] + o["first_message_never_delivered"] == 300
+    assert o["nothing_delivered"] == o["first_message_never_delivered"]    # one message each
+    assert sum(o["nothing_delivered_by_end_state"].values()) == o["nothing_delivered"]
+    assert sum(o["nothing_delivered_by_last_failure_cause"].values()) == o["nothing_delivered"]
+    assert r["delivered"] == o["first_message_delivered_ever"]
+
+
+def test_drill_sweep_jobs_1_equals_jobs_n(tmp_path):
+    outs = []
+    for j in (1, 3):
+        d = tmp_path / f"j{j}"
+        assert main(["sweep", "--country", "PRI", "--operators", "60", "--window-hours", "2",
+                     "--duration-hours", "6", "--messages-per-operator", "1", "--hour", "14",
+                     "--runs", "6", "--jobs", str(j), "--out", str(d)]) == 0
+        data = json.loads(next(d.glob("*.json")).read_text())
+        data.pop("seconds")
+        outs.append(data)
+    assert outs[0] == outs[1]
+    assert outs[0]["summary"]["operator_outcomes"]["operators_with_messages_total"] == 360
+
+
+def test_utilisation_uses_the_simulated_span_not_24_hours():
+    # one always-open station; one operator whose session of T s runs in a 2 h span
+    scn = tiny(plain_config(horizon_hours=2))
+    r = sim.run(scn, 7, 3, arrivals=([0], [100.0]))
+    T = scn.rates.session_seconds(20.0, 1000, "session", "step_down")
+    assert r["gateway_utilisation_overall"] == pytest.approx((30.0 + T) / 7200.0)
+    assert r["busiest_station_busy_share_of_24h"] == pytest.approx((30.0 + T) / 7200.0)

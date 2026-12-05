@@ -69,10 +69,15 @@ class Scenario:
         self.threshold = (cfg.connect_threshold_db if cfg.connect_threshold_db is not None
                           else self.rates.connect_threshold_db)
 
-        active, src = data.active_operators(country, cfg, licences)
-        self.active_operators = active
-        self.demand_source = src
-        self.n_operators = int(round(active * cfg.hf_capable_fraction))
+        if cfg.operators is not None:
+            self.active_operators = float(cfg.operators)
+            self.demand_source = f"--operators {cfg.operators} (hypothetical; replaces the licence-based estimate)"
+            self.n_operators = int(cfg.operators)
+        else:
+            active, src = data.active_operators(country, cfg, licences)
+            self.active_operators = active
+            self.demand_source = src
+            self.n_operators = int(round(active * cfg.hf_capable_fraction))
 
         self._build_stations(data)
         self._build_links(data)
@@ -240,6 +245,20 @@ class Scenario:
             "channels_listed": self.channels_total_listed,
             "channels_after_status_family_country_filters": self.channels_after_filters,
         }
+
+    def open_seconds_in_span(self, start_hour: int, hours: int) -> Dict[str, float]:
+        """Open station-seconds per gateway country over the simulated span
+        (`hours` from `start_hour` UTC).  For 24 h it is the full-day figure."""
+        if hours == 24:
+            return self.open_station_seconds
+        out: Dict[str, float] = {}
+        for i in range(self.n_stations):
+            for k in range(hours):
+                h = (start_hour + k) % 24
+                if any(hrs[h] for hrs in self.st_open[i].values()):
+                    g = self.st_country[i]
+                    out[g] = out.get(g, 0.0) + 3600.0
+        return out
 
     def usable_station_hours(self, p_min: float = 0.5) -> int:
         """Coverage index: station-hours of the day in which the station has

@@ -15,7 +15,7 @@ from . import sim
 from .config import Config
 from .data import CountryDataError, Data
 from .rates import RateTable
-from .report import run_text, sweep_summary, sweep_text
+from .report import operator_summary, run_text, sweep_summary, sweep_text
 from .scenario import Scenario
 
 # Shared with forked workers (set before the pool is created).
@@ -74,6 +74,8 @@ def cmd_run(a) -> int:
         hour = a.hour if a.hour is not None else random.Random(f"hour-{a.seed}").randrange(24)
     scn = _scenario(iso3, licences)
     res = sim.run(scn, hour, a.seed)
+    res["operator_outcomes_summary"] = operator_summary([res])
+    del res["_per_operator"]
     res["demand_source"] = scn.demand_source
     res["supply"] = scn.supply
     res["config"] = cfg.to_dict()
@@ -112,6 +114,8 @@ def cmd_sweep(a) -> int:
         name = f"sweep_{iso3}_{a.runs}runs" + (f"_h{a.hour:02d}" if a.hour is not None else "") + f"_s{a.seed}"
         extra = {"demand_source": scn.demand_source, "operators": scn.n_operators,
                  "supply": scn.supply}
+    if cfg.operators is not None:
+        name += f"_ops{cfg.operators}"
     if a.tag:
         name += "_" + a.tag
     summ = sweep_summary(runs)
@@ -120,7 +124,7 @@ def cmd_sweep(a) -> int:
                                            "delivered", "dropped", "unfinished_at_end")}
                         for r in runs],
                "seconds": round(time.time() - t0, 1)}
-    text = sweep_text(f"Sweep: {label}", summ)
+    text = sweep_text(f"Sweep: {label}", summ, cfg.horizon_hours)
     if "supply" in extra:
         s = extra["supply"]
         text += (f"\n  supply: {s['stations_considered']} stations, {s['stations_with_any_path_data']} with "
@@ -174,6 +178,16 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--hour", type=int, help="start hour UTC, 0-23 (default: random)")
         sp.add_argument("--random", action="store_true", help="random country and hour")
         sp.add_argument("--data-dir", help="directory with the three data files")
+        sp.add_argument("--operators", type=int,
+                        help="drill mode: number of operators taking part; replaces the "
+                             "licence-based estimate (HYPOTHETICAL), so any country can be run")
+        sp.add_argument("--window-hours", type=float,
+                        help="all first messages arrive uniformly within the first W hours "
+                             "(default: spread over the whole run)")
+        sp.add_argument("--messages-per-operator", type=float,
+                        help="messages each operator sends (default: config, 2)")
+        sp.add_argument("--duration-hours", type=int,
+                        help="simulated span in hours (default 24)")
 
     r = sub.add_parser("run", help="one simulation")
     common(r)
@@ -198,6 +212,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     try:
         cfg = Config.from_json(a.config)
+        over = {k: v for k, v in (("operators", a.operators), ("window_hours", a.window_hours),
+                                  ("messages_per_operator_day", a.messages_per_operator),
+                                  ("horizon_hours", a.duration_hours)) if v is not None}
+        if over:
+            if a.operators is not None and getattr(a, "random", False):
+                print("error: --operators cannot be combined with --random", file=sys.stderr)
+                return 2
+            cfg = cfg.replace(**over)
         _G["cfg"] = cfg
         _G["rates"] = RateTable.load(cfg.rate_table)
         _G["data"] = Data.load(a.data_dir)

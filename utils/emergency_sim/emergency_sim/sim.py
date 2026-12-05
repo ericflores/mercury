@@ -30,7 +30,8 @@ def draw_arrivals(scn: Scenario, start_hour: int, nprng: np.random.Generator):
     ops = np.repeat(np.arange(n), counts)
     m = len(ops)
     if cfg.arrival_profile_local is None:
-        t = nprng.random(m) * H * 3600.0
+        span = cfg.window_hours if cfg.window_hours is not None else H
+        t = nprng.random(m) * span * 3600.0
     else:
         prof = np.asarray(cfg.arrival_profile_local, dtype=float)
         off = int(np.floor(cfg.utc_offset_hours))
@@ -39,6 +40,45 @@ def draw_arrivals(scn: Scenario, start_hour: int, nprng: np.random.Generator):
         t = (hrs + nprng.random(m)) * 3600.0
     order = np.argsort(t, kind="stable")
     return ops[order], t[order]
+
+
+WITHIN_HOURS = (1, 3, 6, 12, 24)
+END_STATES = ("out_of_attempts", "still_trying_at_end", "session_unfinished_at_end")
+LAST_CAUSES = CAUSES + ("none",)
+
+
+def _operator_outcomes(n_ops, first_arr, first_done, first_att, deliv_n, sess_unf,
+                       pending, last_cause):
+    """What each operator experienced.  Time is counted from the operator's
+    first attempt (= the arrival of its first message: an attempt starts at
+    once) to the end of the session that delivered that message."""
+    with_msg = [i for i in range(n_ops) if first_arr[i] >= 0]
+    done = [i for i in with_msg if first_done[i] >= 0]
+    wait = [first_done[i] - first_arr[i] for i in done]
+    att = [first_att[i] for i in done]
+    within = {str(h): sum(1 for w in wait if w <= h * 3600.0) for h in WITHIN_HOURS}
+    none_ = [i for i in with_msg if deliv_n[i] == 0]
+    by_state = {k: 0 for k in END_STATES}
+    by_cause = {k: 0 for k in LAST_CAUSES}
+    cross = {k: {c: 0 for c in LAST_CAUSES} for k in END_STATES}
+    for i in none_:
+        k = ("session_unfinished_at_end" if sess_unf[i]
+             else "still_trying_at_end" if pending[i] > 0 else "out_of_attempts")
+        c = last_cause[i] or "none"
+        by_state[k] += 1
+        by_cause[c] += 1
+        cross[k][c] += 1
+    out = {
+        "operators_with_messages": len(with_msg),
+        "first_message_delivered_within_hours": within,
+        "first_message_delivered_ever": len(done),
+        "first_message_never_delivered": len(with_msg) - len(done),
+        "nothing_delivered": len(none_),
+        "nothing_delivered_by_end_state": by_state,
+        "nothing_delivered_by_last_failure_cause": by_cause,
+        "nothing_delivered_by_end_state_and_last_cause": cross,
+    }
+    return out, {"attempts": att, "wait_seconds": wait}
 
 
 def run(scn: Scenario, start_hour: int, seed: int,
@@ -66,6 +106,14 @@ def run(scn: Scenario, start_hour: int, seed: int,
     attempts = [0] * n_ops
     busy_until = [0.0] * scn.n_stations
     busy_sec = [0.0] * scn.n_stations
+    # per-operator bookkeeping (no random draws: results are unchanged)
+    first_arr = [-1.0] * n_ops        # arrival of the operator's first message
+    first_q = [False] * n_ops         # first message still queued, not yet in a session
+    first_done = [-1.0] * n_ops       # end of the session that delivered it
+    first_att = [0] * n_ops           # attempts it took (failed + the successful one)
+    deliv_n = [0] * n_ops             # messages of the operator delivered
+    sess_unf = [False] * n_ops        # a session of the operator ends after the horizon
+    last_cause: list = [None] * n_ops  # cause of the operator's last failed attempt
 
     fail = {c: 0 for c in CAUSES}
     dropped_last = {c: 0 for c in CAUSES}
@@ -92,6 +140,9 @@ def run(scn: Scenario, start_hour: int, seed: int,
 
         if kind == 2:                       # a message arrives
             pending[op] += 1
+            if first_arr[op] < 0:
+                first_arr[op] = t
+                first_q[op] = True
             if state[op] == 0:
                 state[op] = 1
                 attempts[op] = 0
@@ -100,7 +151,11 @@ def run(scn: Scenario, start_hour: int, seed: int,
             continue
 
         if kind == 1:                       # a session ends (delivery)
-            n, s, band = payload
+            n, s, band, was_first, att = payload
+            deliv_n[op] += n
+            if was_first:
+                first_done[op] = t
+                first_att[op] = att
             delivered += n
             by_hour[min(int(t // 3600), cfg.horizon_hours - 1)] += n
             g = scn.st_country[s]
@@ -140,16 +195,21 @@ def run(scn: Scenario, start_hour: int, seed: int,
             pending[op] -= n
             state[op] = 2
             sessions += 1
+            was_first = first_q[op]
+            first_q[op] = False
             if end <= horizon:
                 seq += 1
-                heapq.heappush(heap, (end, seq, 1, op, (n, s, tier.band)))
+                heapq.heappush(heap, (end, seq, 1, op, (n, s, tier.band, was_first, attempts[op] + 1)))
             else:
                 unfinished_sessions += n
+                sess_unf[op] = True
             continue
 
         fail[cause] += 1
+        last_cause[op] = cause
         attempts[op] += 1
         if attempts[op] >= cfg.max_attempts:
+            first_q[op] = False
             dropped += pending[op]
             dropped_last[cause] += pending[op]
             pending[op] = 0
@@ -169,11 +229,16 @@ def run(scn: Scenario, start_hour: int, seed: int,
     for i, b in enumerate(busy_sec):
         g = scn.st_country[i]
         busy_by_country[g] = busy_by_country.get(g, 0.0) + b
+    open_sec = scn.open_seconds_in_span(start_hour, cfg.horizon_hours)
     util_country = {g: busy_by_country.get(g, 0.0) / sec
-                    for g, sec in scn.open_station_seconds.items() if sec > 0}
-    tot_open = sum(scn.open_station_seconds.values())
+                    for g, sec in open_sec.items() if sec > 0}
+    tot_open = sum(open_sec.values())
     failed_attempts = sum(fail.values())
+    outcomes, per_op = _operator_outcomes(
+        n_ops, first_arr, first_done, first_att, deliv_n, sess_unf, pending, last_cause)
     return {
+        "operator_outcomes": outcomes,
+        "_per_operator": per_op,      # raw lists for pooling in sweeps; not written to JSON
         "country": scn.country,
         "start_hour_utc": start_hour,
         "seed": seed,
@@ -195,6 +260,6 @@ def run(scn: Scenario, start_hour: int, seed: int,
         "dropped_share_out_of_attempts": (dropped / offered) if offered else 0.0,
         "gateway_utilisation_by_country": dict(sorted(util_country.items(), key=lambda kv: -kv[1])),
         "gateway_utilisation_overall": (sum(busy_sec) / tot_open) if tot_open else 0.0,
-        "busiest_station_busy_share_of_24h": (max(busy_sec) / 86400.0) if busy_sec else 0.0,
+        "busiest_station_busy_share_of_24h": (max(busy_sec) / horizon) if busy_sec else 0.0,
         "stations_used": sum(1 for b in busy_sec if b > 0),
     }

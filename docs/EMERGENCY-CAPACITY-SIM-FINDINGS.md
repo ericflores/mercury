@@ -22,7 +22,7 @@ Instrument: `python -m emergency_sim sweep`, seeds 1 to N, one run = one
 24 h simulation. The start hour is drawn per run from the seed (uniform over
 0-23 UTC). `tools/run_results.sh` regenerates every file; the output is
 deterministic (the same with `--jobs 1` and `--jobs 4`, checked on a 12-run
-JPN sweep and by a test). `pytest`: 36 tests, a few seconds.
+JPN sweep and by a test). `pytest`: 49 tests, a few seconds.
 
 **Two gateway choice rules, shown side by side.** No data in this project
 says how real operators choose a gateway; both are assumptions.
@@ -272,9 +272,10 @@ measured rows, not a measured quantity.
 10. **End of the day.** A session that ends after hour 24 is "unfinished",
     not delivered; so are messages still queued. Offered = delivered +
     dropped + unfinished (asserted in every run).
-11. **PRI** is not in the demand table: `--licences N` is required, and gives
-    N x 0.20 active operators. No PRI run is in the results because no licence
-    count is available in the data.
+11. **PRI** is not in the demand table: `--licences N` gives N x 0.20 active
+    operators (x 0.25 trying), or `--operators N` sets the number of
+    operators directly. The only PRI runs are the hypothetical drill of
+    section 7; no licence count for PRI is in the data.
 12. **Hours and countries in the random sweep:** uniform over the 73 countries
     of the demand table (not weighted) and over 24 start hours.
 
@@ -294,3 +295,144 @@ survive (the disaster country's own gateways are removed, as specified),
 antenna limits of portable stations, store-and-forward relays between
 stations, and Winlink's own message limits (size, routing, internet access
 of the gateways).
+
+## 7. Per operator, and a hypothetical drill in Puerto Rico
+
+**Why.** In a real drill the owner's own message did not get out and he does
+not know why. A count of delivered messages cannot answer that: it hides who
+was left out and what stopped them. Every run and sweep now reports the
+outcome per operator (README, 5b): the share whose first message got out
+within 1, 3, 6, 12 and 24 h of their first attempt, the share for whom it
+never did, the median and 90th percentile of attempts and of waiting time for
+those who succeeded, and, for operators with nothing delivered, how they
+ended (out of attempts, still trying, session unfinished) and the cause of
+their last failed attempt. New options: `--operators N`, `--window-hours W`,
+`--messages-per-operator M`, `--duration-hours D`. All default to off; the
+default results are unchanged (the 200-run JPN, GBR and ARE sweeps of both
+rules were regenerated and are identical field by field apart from the new
+keys; a test pins seed 1 of JPN and GBR).
+
+**N is hypothetical.** Nobody has given the real number of participants of any
+event. N = 50, 200, 1000 and 5000 are round inputs chosen to show how the
+outcome changes with load; none of them is a count of a real drill or a
+reconstruction of one. The tables describe this model under its stated
+assumptions, not what happened to anyone's message and not a prediction.
+
+**One correction made on the way.** The reported gateway utilisation divided
+by 24 h of open time even for a shorter run; it now divides by the open time of
+the simulated span. For 24 h runs nothing changes (checked above). The
+`busiest_station_busy_share_of_24h` key likewise divides by the span.
+
+### 7.1 What path data PRI has
+
+PRI is a separate country in the WSPR matrix: 2,000 cells as transmitter and
+1,535 as receiver, of which 833 and 565 have the 50 spots the model needs.
+The Winlink snapshot lists 2 PRI stations (10 channels), which the model
+removes as local gateways, leaving 311 stations in 39 gateway countries.
+
+At 14:00-19:59 UTC (the six hours of the drill; start 14:00, 6 h):
+
+* 310 of the 311 stations have an open channel in some of those hours, in all
+  39 countries, but only **203 stations in 9 countries** have a usable matrix
+  cell (direct or reverse) on an open band: USA 170, CAN 10, DEU 7, CHE 6,
+  SWE 4, FRA 2, NOR 2, ITA 1, BRA 1.
+* 48.3 % of the open channel-hours in those six hours have no cell in either
+  direction (2,483 of 5,144): a data gap, not a measured absence of
+  propagation. 916 of the usable channel-hours use the reverse cell. Over the
+  whole day 279 stations have some path data.
+* Bands with a cell, as stations: 40 m 150, 20 m 131, 30 m 75, 10 m 35,
+  15 m 33, 17 m 29, 12 m 12. At each hour 191 to 201 stations are candidates
+  and 15 to 21 (country, band) links, all with connect probability at least
+  0.5 at the +17 dB assumption. The best links by score are CAN 17 m and 15 m,
+  BRA 15 m and USA 15 m or 12 m, which are the few stations of those links
+  that the top-3 rule ends up using (below).
+
+So the PRI supply is, in effect, the USA's gateways (170 of 203) with a few in
+Canada, Europe and Brazil; and what is missing from the matrix is not
+available to the model.
+
+### 7.2 The drill
+
+PRI, start 14:00 UTC, one message of 1,500 bytes per operator, first
+messages uniform over the first 2 h, 6 h simulated, 200 runs per cell (seeds
+1 to 200), default config otherwise (power offset +17 dB, background load 0.3,
+20 attempts, backoff 120 s). The pooled operators are 10,000 (N = 50),
+40,000, 200,000 and 1,000,000 per cell. Files: `results/pri_drill/` (default
+rule) and `results/pri_drill/top_k/`; regenerate with
+`tools/run_pri_drill.sh`.
+
+Shares are of all operators of all runs. With a 6 h span the 12 h and 24 h
+columns equal the 6 h column and are left out. "Never" = first message not
+delivered by the end of the 6 h (here all end as out of attempts; none was
+still trying or in an unfinished session). Attempts include the successful one;
+wait is from the first attempt to the end of the delivering session, in
+minutes; both are over the operators who got a message out.
+
+**Default rule (`weighted_all`)**
+
+| N | within 1 h | within 3 h | within 6 h | never | attempts median / 90th | wait median / 90th (min) | delivered per run, median (10th-90th) | mean gateway utilisation |
+|---|---|---|---|---|---|---|---|---|
+| 50 | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 1 / 3 | 5 / 12 | 50 (50-50) | 0.3 % |
+| 200 | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 1 / 3 | 5 / 13 | 200 (200-200) | 1.1 % |
+| 1000 | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 2 / 4 | 7 / 15 | 1,000 (1,000-1,000) | 5.5 % |
+| 5000 | 80.2 % | 81.6 % | 81.6 % | 18.4 % | 7 / 17 | 20 / 46 | 4,078 (4,048-4,113) | 22.5 % |
+
+**Pessimistic rule (`top_k` = 3)**
+
+| N | within 1 h | within 3 h | within 6 h | never | attempts median / 90th | wait median / 90th (min) | delivered per run, median (10th-90th) | mean gateway utilisation |
+|---|---|---|---|---|---|---|---|---|
+| 50 | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 2 / 4 | 5 / 13 | 50 (50-50) | 0.2 % |
+| 200 | 96.9 % | 97.2 % | 97.2 % | 2.8 % | 4 / 12 | 11 / 33 | 195 (191-198) | 0.7 % |
+| 1000 | 49.4 % | 50.6 % | 50.6 % | 49.4 % | 9 / 18 | 24 / 49 | 506 (493-521) | 1.8 % |
+| 5000 | 11.4 % | 12.0 % | 12.0 % | 88.0 % | 11 / 19 | 27 / 53 | 598 (584-613) | 2.1 % |
+
+Operators with nothing delivered, by the cause of their last failed attempt
+(share of all operators; the four causes are no station open / no path data /
+propagation / busy; in every case the end state is "out of attempts"):
+
+| N | default rule | top_k = 3 |
+|---|---|---|
+| 50, 200, 1000 | 0 / 0 / 0 / 0 % | 50: 0; 200: 0 / 0 / 0.01 / 2.79 %; 1000: 0 / 0 / 0.01 / 49.36 % |
+| 5000 | 0 / 0 / 0.08 / 18.33 % | 0 / 0 / 0.00 / 88.02 % |
+
+Per-run spread of the share who never got out (10th-90th percentile over the
+200 runs): default N = 5000 17.7-19.0 %; top_k N = 200 1.0-4.5 %, N = 1000
+47.9-50.7 %, N = 5000 87.7-88.3 %.
+
+What the tables say, for this model:
+
+* **Under the stated assumptions the cause of a failed message is the
+  gateways being busy, not the radio path.** In every cell where operators
+  failed, 99.6 to 100 % of the failed attempts and all but a fraction of a
+  percent of the last failures are "busy". No operator failed for no open
+  station or no path data in these six hours (supply exists: section 7.1);
+  propagation is under 0.1 % of the operators. This follows from the +17 dB
+  assumption and from WSPR cells existing only when decoded (section 2), so it
+  is not evidence that PRI paths are reliable.
+* **There is a sharp load threshold, and it depends on the choice rule.** With
+  weighted choice over all stations with path data nobody is left out up to
+  1,000 operators in 2 h and 18 % are left out at 5,000. With the top-3 rule
+  (which here means only a few stations: CAN, BRA, and a few USA ones, because
+  stations of one country and band tie) half are left out at 1,000 and 88 % at
+  5,000. As in section 3, the rule is an assumption no data in this project
+  settles.
+* **The operators who fail do not fail early.** They exhaust 20 attempts
+  (about 50 minutes of retrying) while the gateways they pick are in a session
+  with someone else. The operators who succeed at N = 5000 default need a
+  median of 7 attempts, 90th percentile 17 of 20, so many of those who get
+  through are close to giving up: a bit more load or one less attempt moves
+  them across. A client that cannot see a gateway's state, picks one at
+  random and retries blindly is the model's assumption, not a measurement of
+  how operators behave.
+* **Utilisation is low while operators fail.** Mean utilisation over all open
+  station-hours is 22.5 % (default) and 2.1 % (top-3) at N = 5000. The
+  averages hide that the load is a burst: the first messages arrive in 2 h, and
+  the 6 h average counts hours with nothing to do and stations with no path
+  data.
+* None of this is the real drill. N is hypothetical, the model has no
+  operator who sends nothing because the station was down, who had no
+  software, who had a bad antenna, or who typed the wrong gateway; any of
+  those is a reason a real message does not get out that this model cannot
+  show. It can show only that, even with every one of those removed, a burst of
+  this size can lock operators out through congestion alone, if the
+  assumptions hold.

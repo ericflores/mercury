@@ -35,6 +35,14 @@ class Config:
     # UTC offset of the disaster country in hours; required with a profile
     # (there is no time-zone table in this tool, on purpose).
     utc_offset_hours: Optional[float] = None
+    # Drill / burst mode (all default to "off": the behaviour above).
+    # Number of operators taking part; replaces the licence-based estimate
+    # (and hf_capable_fraction), so a country missing from the licence table
+    # can be run.  HYPOTHETICAL: nobody has measured it for a real event.
+    operators: Optional[int] = None
+    # All first messages arrive uniformly within the first W hours.  None =
+    # spread over the whole simulated span.  Not combined with a profile.
+    window_hours: Optional[float] = None
 
     # --- 2. supply -------------------------------------------------------
     # Which Winlink HF mode families count as a Mercury server.  Default: all
@@ -92,6 +100,7 @@ class Config:
     attempt_seconds: float = 30.0
     backoff_mean_seconds: float = 120.0
     max_attempts: int = 20
+    # Simulated span in hours (CLI: --duration-hours).
     horizon_hours: int = 24
 
     def validate(self) -> "Config":
@@ -116,6 +125,15 @@ class Config:
                 raise ValueError("arrival_profile_local needs utc_offset_hours")
         if self.horizon_hours < 1:
             raise ValueError("horizon_hours must be >= 1")
+        if self.operators is not None and self.operators < 1:
+            raise ValueError("operators must be >= 1")
+        if self.window_hours is not None:
+            if self.window_hours <= 0 or self.window_hours > self.horizon_hours:
+                raise ValueError("window_hours must be in (0, horizon_hours]")
+            if self.arrival_profile_local is not None:
+                raise ValueError("window_hours and arrival_profile_local are exclusive")
+        if self.messages_per_operator_day < 0:
+            raise ValueError("messages per operator must be >= 0")
         return self
 
     def to_dict(self) -> dict:

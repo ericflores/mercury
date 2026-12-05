@@ -23,6 +23,9 @@ python3 -m venv .venv && .venv/bin/pip install pandas pyarrow numpy pytest
 .venv/bin/python -m emergency_sim sweep --country JPN --runs 200 --jobs 4
 .venv/bin/python -m emergency_sim sweep --random --draws 200 --jobs 4
 .venv/bin/python -m emergency_sim coverage          # gateway coverage of the 73 countries (CSV)
+# drill / burst mode (hypothetical N; any country, also one missing from the licence table):
+.venv/bin/python -m emergency_sim sweep --country PRI --operators 1000 --messages-per-operator 1 \
+    --window-hours 2 --duration-hours 6 --hour 14 --runs 200 --jobs 4
 .venv/bin/python -m pytest -q                       # a second or two
 ```
 
@@ -30,7 +33,9 @@ python3 -m venv .venv && .venv/bin/pip install pandas pyarrow numpy pytest
   `data/amateurs_by_country_2026.csv`. For a country that is not in that
   file (for example `PRI`), give `--licences N`; without it the command stops
   with an error that says so. (`--licences N` means `N x 0.20` active
-  operators, the 20 % column's rule.)
+  operators, the 20 % column's rule.) `--operators N` instead sets the number
+  of operators taking part directly (no 0.20, no 0.25) and works for any
+  country; see "Drill mode" below.
 * `--hour` is the start hour UTC (0-23). Without it, `run` and `sweep` pick a
   seeded random hour (per run, in a sweep). `--random` draws the country (from
   the 73 of the demand table) and the hour from the seed.
@@ -42,6 +47,17 @@ python3 -m venv .venv && .venv/bin/pip install pandas pyarrow numpy pytest
   The same seed gives the same result (tested).
 * `python -m emergency_sim sweep` reports the median and the 10th and 90th
   percentiles over the runs; a "random" sweep is over (country, hour) draws.
+
+* Drill mode (all four default to off, and with them off the results are
+  exactly those of the 24 h model): `--operators N` operators take part
+  (replaces the licence-based estimate; N is an input, not a measurement; not
+  with `--random`), `--window-hours W` all first messages arrive uniformly
+  within the first W hours (default: spread over the whole run),
+  `--messages-per-operator M` (default 2, the `messages_per_operator_day`
+  field), `--duration-hours D` simulated span (default 24, the
+  `horizon_hours` field; the UTC start hour wraps, utilisation is over the
+  simulated span). Not combined with an arrival profile.
+  `tools/run_pri_drill.sh` is the Puerto Rico case of the findings document.
 
 Run inside `utils/emergency_sim/` so that `emergency_sim` is importable.
 `.venv/` is git-ignored.
@@ -132,6 +148,23 @@ station is busy for `attempt_seconds` + session time from the call. A session
 that ends after hour 24 does not count as delivered ("unfinished").
 Messages arriving during a session wait for the next one.
 
+**5b. Per operator.** Every run and sweep also reports what each operator
+experienced, because the totals hide it. Time is counted from the operator's
+first attempt (an attempt starts the moment its first message arrives) to the
+end of the session that delivers that message (the session time is included).
+Reported: the share of operators whose first message got out within 1, 3, 6,
+12 and 24 h (a limit longer than the run equals "ever") and the share for whom
+it never did (it was dropped, or still queued, or in a session that ended after
+the span); for those who did, the median and 90th percentile of attempts
+(failed ones plus the successful one) and of the wait; and the operators with
+nothing delivered at all, split by end state (out of attempts, still trying at
+the end, session unfinished at the end) and by the cause of their last failed
+attempt (the four causes, or "none" if they never failed). In a sweep the
+shares are pooled over all operators of all runs (the 10th-90th percentile of
+the per-run share is in the JSON) and the median and 90th percentile are over
+the pooled operators who got a message out. With one message per operator
+"first message never delivered" and "nothing delivered" are the same set.
+
 **6. Output.** Offered, delivered, dropped (out of attempts), unfinished at the
 end; delivered per hour (since the start and by UTC hour), per gateway
 country and band; gateway utilisation (our busy seconds over open seconds;
@@ -164,6 +197,9 @@ the cause of the last failure of the dropped messages.
 | `attempt_seconds` | 30 | the task |
 | `backoff_mean_seconds` | 120 | the task |
 | `max_attempts` | 20 | the task |
+| `operators` | none (licence-based) | drill mode: hypothetical N, set by the user |
+| `window_hours` | none (whole run) | drill mode: hypothetical |
+| `horizon_hours` | 24 | `--duration-hours` |
 
 ## Data sources and licences (from the SOURCE files in `data/`)
 
@@ -199,7 +235,7 @@ the cause of the last failure of the dropped messages.
 `scenario.py`, `sim.py`, `report.py`, `cli.py`); `data/` the inputs and the rate
 table; `tools/build_rate_table.py` (regenerates the table from `docs/` and
 asserts that it agrees with the printed tables) and `tools/run_results.sh`
-(regenerates `results/`); `tests/`; `results/` (default rule) and
+(regenerates `results/`) and `tools/run_pri_drill.sh` (`results/pri_drill/`); `tests/`; `results/` (default rule) and
 `results/top_k/` (pessimistic rule).
 
 Results, sensitivity and the list of judgement calls:

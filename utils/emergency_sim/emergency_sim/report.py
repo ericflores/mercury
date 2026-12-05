@@ -5,7 +5,7 @@ from typing import Dict, List
 
 import numpy as np
 
-from .sim import CAUSES
+from .sim import CAUSES, END_STATES, LAST_CAUSES, WITHIN_HOURS
 
 
 def pct(values: List[float], q: float) -> float:
@@ -22,20 +22,99 @@ def _top(d: Dict[str, float], n: int = 6, fmt="{}") -> str:
     return ", ".join(f"{k} {fmt.format(v)}" for k, v in items) or "none"
 
 
+def operator_summary(runs: List[dict]) -> dict:
+    """Per-operator outcomes pooled over the runs (one run works too).  Shares
+    are of the operators that had at least one message; the median and 90th
+    percentile are over the operators whose first message got out, pooled over
+    all runs.  `run_spread` is the 10th-90th percentile of the per-run share."""
+    oc = [r["operator_outcomes"] for r in runs]
+    tot = sum(o["operators_with_messages"] for o in oc)
+
+    def share(k):
+        return sum(k(o) for o in oc) / tot if tot else 0.0
+
+    def spread(k):
+        v = [k(o) / o["operators_with_messages"] for o in oc if o["operators_with_messages"]]
+        return [pct(v, 10), pct(v, 90)] if len(v) > 1 else None
+
+    att = [a for r in runs for a in r["_per_operator"]["attempts"]]
+    wt = [w / 3600.0 for r in runs for w in r["_per_operator"]["wait_seconds"]]
+    nd = share(lambda o: o["nothing_delivered"])
+
+    def sub(name, keys):
+        out = {}
+        for k in keys:
+            c = sum(o[name][k] for o in oc)
+            out[k] = {"operators": c, "share_of_nothing_delivered":
+                      (c / sum(o["nothing_delivered"] for o in oc)) if sum(o["nothing_delivered"] for o in oc) else 0.0,
+                      "share_of_all_operators": c / tot if tot else 0.0}
+        return out
+
+    return {
+        "trials": len(runs),
+        "operators_with_messages_total": tot,
+        "first_message_delivered_within_hours_share": {
+            str(h): share(lambda o, h=h: o["first_message_delivered_within_hours"][str(h)])
+            for h in WITHIN_HOURS},
+        "first_message_delivered_within_hours_run_spread": {
+            str(h): spread(lambda o, h=h: o["first_message_delivered_within_hours"][str(h)])
+            for h in WITHIN_HOURS},
+        "first_message_delivered_ever_share": share(lambda o: o["first_message_delivered_ever"]),
+        "first_message_never_delivered_share": share(lambda o: o["first_message_never_delivered"]),
+        "operators_delivered_first_message": len(att),
+        "attempts_to_first_delivery": {"median": pct(att, 50), "p90": pct(att, 90)} if att else None,
+        "wait_hours_first_attempt_to_first_delivery": {"median": pct(wt, 50), "p90": pct(wt, 90)} if wt else None,
+        "nothing_delivered_share": nd,
+        "nothing_delivered_by_end_state": sub("nothing_delivered_by_end_state", END_STATES),
+        "nothing_delivered_by_last_failure_cause": sub("nothing_delivered_by_last_failure_cause", LAST_CAUSES),
+    }
+
+
+def operator_text(o: dict, duration_hours: int = 24) -> str:
+    L = ["  per operator (time from the operator's first attempt to the end of the session that "
+         "delivers its first message):"]
+    w = o["first_message_delivered_within_hours_share"]
+    L.append("    first message out within " + ", ".join(
+        f"{h} h {100 * w[str(h)]:.1f} %" for h in WITHIN_HOURS)
+        + f"; ever {100 * o['first_message_delivered_ever_share']:.1f} %; never "
+        f"{100 * o['first_message_never_delivered_share']:.1f} %"
+        + (f" (windows longer than the {duration_hours} h run equal 'ever')"
+           if duration_hours < max(WITHIN_HOURS) else ""))
+    a, t = o["attempts_to_first_delivery"], o["wait_hours_first_attempt_to_first_delivery"]
+    if a:
+        L.append(f"    of the {o['operators_delivered_first_message']} operators who got one out: attempts "
+                 f"median {a['median']:.0f}, 90th pct {a['p90']:.0f}; wait median {t['median']:.2f} h, "
+                 f"90th pct {t['p90']:.2f} h")
+    else:
+        L.append("    no operator got a first message out")
+    L.append(f"    nothing delivered: {100 * o['nothing_delivered_share']:.1f} % of operators")
+    if o["nothing_delivered_share"] > 0:
+        L.append("      by end state: " + ", ".join(
+            f"{k} {100 * v['share_of_nothing_delivered']:.1f} %"
+            for k, v in o["nothing_delivered_by_end_state"].items()))
+        L.append("      by cause of the last failed attempt: " + ", ".join(
+            f"{k} {100 * v['share_of_nothing_delivered']:.1f} %"
+            for k, v in o["nothing_delivered_by_last_failure_cause"].items()))
+    return "\n".join(L)
+
+
 def run_text(r: dict, scn=None) -> str:
     L = []
     off = r["offered"]
     L.append(f"Disaster country {r['country']}, start {r['start_hour_utc']:02d}:00 UTC, seed {r['seed']}")
     L.append(f"  operators trying: {r['operators']}   messages offered: {off}")
     pc = (lambda x: f"{100.0 * x / off:.1f} %") if off else (lambda x: "n/a")
+    H = len(r["delivered_by_hour_since_start"])
     L.append(f"  delivered {r['delivered']} ({pc(r['delivered'])}), dropped {r['dropped']} "
-             f"({pc(r['dropped'])}), unfinished at 24 h {r['unfinished_at_end']} ({pc(r['unfinished_at_end'])})")
+             f"({pc(r['dropped'])}), unfinished at {H} h {r['unfinished_at_end']} ({pc(r['unfinished_at_end'])})")
     L.append(f"  attempts {r['attempts']}, sessions started {r['sessions_started']}")
     sh = r["failed_attempt_share_by_cause"]
     L.append("  failed attempts by cause: " + ", ".join(f"{c} {100 * sh[c]:.1f} %" for c in CAUSES))
     dl = r["dropped_messages_by_last_cause"]
     L.append("  dropped (out of attempts), by cause of the last failure: "
              + ", ".join(f"{c} {dl[c]}" for c in CAUSES))
+    if "operator_outcomes_summary" in r:
+        L.append(operator_text(r["operator_outcomes_summary"], len(r["delivered_by_hour_since_start"])))
     L.append("  delivered by hour since start: " + " ".join(str(v) for v in r["delivered_by_hour_since_start"]))
     L.append("  gateway countries: " + _top(r["delivered_by_gateway_country"]))
     L.append("  bands: " + _top(r["delivered_by_band"]))
@@ -79,11 +158,12 @@ def sweep_summary(runs: List[dict]) -> dict:
         "mean_delivered_per_run_by_gateway_country": dict(sorted(gw.items(), key=lambda kv: -kv[1])),
         "mean_delivered_per_run_by_band": dict(sorted(bands.items(), key=lambda kv: -kv[1])),
         "mean_gateway_utilisation_overall": float(np.mean([r["gateway_utilisation_overall"] for r in runs])),
+        "operator_outcomes": operator_summary(runs),
     }
     return out
 
 
-def sweep_text(title: str, s: dict) -> str:
+def sweep_text(title: str, s: dict, duration_hours: int = 24) -> str:
     d, sh = s["delivered"], s["delivered_share_of_offered"]
     L = [title, f"  trials: {s['trials']}"]
     L.append(f"  delivered per run: median {d['median']:.0f}, 10th pct {d['p10']:.0f}, "
@@ -92,7 +172,7 @@ def sweep_text(title: str, s: dict) -> str:
              f"(10th {s['offered']['p10']:.0f}, 90th {s['offered']['p90']:.0f})")
     L.append(f"  delivered share of offered: median {100 * sh['median']:.1f} %, "
              f"10th {100 * sh['p10']:.1f} %, 90th {100 * sh['p90']:.1f} %")
-    L.append(f"  dropped per run: median {s['dropped']['median']:.0f}; unfinished at 24 h: "
+    L.append(f"  dropped per run: median {s['dropped']['median']:.0f}; unfinished at {duration_hours} h: "
              f"median {s['unfinished_at_end']['median']:.0f}; runs with 0 delivered: "
              f"{s['runs_with_zero_delivered']} of {s['trials']}")
     L.append("  mean share of failed attempts by cause: "
@@ -102,4 +182,5 @@ def sweep_text(title: str, s: dict) -> str:
     L.append("  mean delivered per run by band: "
              + _top(s["mean_delivered_per_run_by_band"], 6, "{:.0f}"))
     L.append(f"  mean gateway utilisation: {100 * s['mean_gateway_utilisation_overall']:.1f} %")
+    L.append(operator_text(s["operator_outcomes"], duration_hours))
     return "\n".join(L)

@@ -103,6 +103,31 @@ class Config:
     # Simulated span in hours (CLI: --duration-hours).
     horizon_hours: int = 24
 
+    # --- 6. interference between callers (OPTIONAL HYPOTHESIS, OFF) ------
+    # Calls on one frequency disturb each other and the sessions in progress,
+    # which slows messages down.  NO DATA in this project calibrates any of
+    # the numbers below: they are assumptions, there to see how large the
+    # effect could be, not to predict it.  With `interference` false the
+    # simulation is exactly the one without this section.
+    interference: bool = False
+    # Two transmissions overlap in frequency when their centres are closer
+    # than this (Hz).  ASSUMPTION: about one HF data channel.
+    channel_bandwidth_hz: float = 2300.0
+    # Chance that a client that finds an overlapping frequency occupied hears
+    # it (and backs off without transmitting).  ASSUMPTION; sensitivity 0, 0.5, 1.
+    p_detect_busy: float = 0.5
+    # A call overlapping other calls in time and frequency at its gateway is
+    # decoded only if its level exceeds the power sum of the others by this
+    # many dB (capture).  ASSUMPTION; sensitivity 3, 6, 10.
+    capture_db: float = 6.0
+    # A session with no progress for this long fails (its message goes back
+    # to the queue).  ASSUMPTION.
+    session_abort_seconds: float = 120.0
+    # A session whose SINR (dB over noise) is below this makes no progress.
+    # None = the connect threshold (the rate table is used down to it, as in
+    # the model without interference); the lowest row of the table is -8 dB.
+    sinr_floor_db: Optional[float] = None
+
     def validate(self) -> "Config":
         if not 0 <= self.background_load < 1:
             raise ValueError("background_load must be in [0, 1)")
@@ -132,6 +157,12 @@ class Config:
                 raise ValueError("window_hours must be in (0, horizon_hours]")
             if self.arrival_profile_local is not None:
                 raise ValueError("window_hours and arrival_profile_local are exclusive")
+        if not 0 <= self.p_detect_busy <= 1:
+            raise ValueError("p_detect_busy must be in [0, 1]")
+        if self.capture_db < 0:
+            raise ValueError("capture_db must be >= 0")
+        if self.channel_bandwidth_hz <= 0 or self.session_abort_seconds <= 0:
+            raise ValueError("channel_bandwidth_hz and session_abort_seconds must be > 0")
         if self.messages_per_operator_day < 0:
             raise ValueError("messages per operator must be >= 0")
         return self

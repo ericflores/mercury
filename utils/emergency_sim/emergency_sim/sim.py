@@ -48,7 +48,7 @@ LAST_CAUSES = CAUSES + ("none",)
 
 
 def _operator_outcomes(n_ops, first_arr, first_done, first_att, deliv_n, sess_unf,
-                       pending, last_cause):
+                       pending, last_cause, last_causes=LAST_CAUSES):
     """What each operator experienced.  Time is counted from the operator's
     first attempt (= the arrival of its first message: an attempt starts at
     once) to the end of the session that delivered that message."""
@@ -59,8 +59,8 @@ def _operator_outcomes(n_ops, first_arr, first_done, first_att, deliv_n, sess_un
     within = {str(h): sum(1 for w in wait if w <= h * 3600.0) for h in WITHIN_HOURS}
     none_ = [i for i in with_msg if deliv_n[i] == 0]
     by_state = {k: 0 for k in END_STATES}
-    by_cause = {k: 0 for k in LAST_CAUSES}
-    cross = {k: {c: 0 for c in LAST_CAUSES} for k in END_STATES}
+    by_cause = {k: 0 for k in last_causes}
+    cross = {k: {c: 0 for c in last_causes} for k in END_STATES}
     for i in none_:
         k = ("session_unfinished_at_end" if sess_unf[i]
              else "still_trying_at_end" if pending[i] > 0 else "out_of_attempts")
@@ -86,6 +86,9 @@ def run(scn: Scenario, start_hour: int, seed: int,
     """Simulate `horizon_hours` from `start_hour`:00 UTC.
 
     `arrivals` (tests only) is a pair (operator ids, seconds), sorted."""
+    if scn.cfg.interference:
+        from .interference import run_interference
+        return run_interference(scn, start_hour, seed, arrivals)
     cfg = scn.cfg
     rates = scn.rates
     rng = random.Random(seed)
@@ -118,6 +121,7 @@ def run(scn: Scenario, start_hour: int, seed: int,
     fail = {c: 0 for c in CAUSES}
     dropped_last = {c: 0 for c in CAUSES}
     attempts_total = 0
+    sess_log: list = []          # (bytes, seconds) of each delivered session
     delivered = dropped = unfinished_sessions = 0
     by_hour = [0] * cfg.horizon_hours
     by_country: Dict[str, int] = {}
@@ -151,7 +155,8 @@ def run(scn: Scenario, start_hour: int, seed: int,
             continue
 
         if kind == 1:                       # a session ends (delivery)
-            n, s, band, was_first, att = payload
+            n, s, band, was_first, att, T = payload
+            sess_log.append((n * cfg.message_bytes, T))
             deliv_n[op] += n
             if was_first:
                 first_done[op] = t
@@ -199,7 +204,7 @@ def run(scn: Scenario, start_hour: int, seed: int,
             first_q[op] = False
             if end <= horizon:
                 seq += 1
-                heapq.heappush(heap, (end, seq, 1, op, (n, s, tier.band, was_first, attempts[op] + 1)))
+                heapq.heappush(heap, (end, seq, 1, op, (n, s, tier.band, was_first, attempts[op] + 1, T)))
             else:
                 unfinished_sessions += n
                 sess_unf[op] = True
@@ -221,6 +226,21 @@ def run(scn: Scenario, start_hour: int, seed: int,
                 heapq.heappush(heap, (nxt, seq, 0, op, None))
             # else: the message is still queued when the 24 h end
 
+    return _result(scn, start_hour, seed, offered, pending, delivered, dropped, unfinished_sessions,
+                   by_hour, by_country, by_band, attempts_total, sessions, fail, dropped_last,
+                   busy_sec, first_arr, first_done, first_att, deliv_n, sess_unf, last_cause,
+                   sess_log, CAUSES)
+
+
+def _result(scn, start_hour, seed, offered, pending, delivered, dropped, unfinished_sessions,
+            by_hour, by_country, by_band, attempts_total, sessions, fail, dropped_last,
+            busy_sec, first_arr, first_done, first_att, deliv_n, sess_unf, last_cause,
+            sess_log, causes, extra=None) -> dict:
+    """Assemble the result dict (shared by the model with and without the
+    interference hypothesis)."""
+    cfg = scn.cfg
+    n_ops = scn.n_operators
+    horizon = cfg.horizon_hours * 3600.0
     unfinished_queue = sum(pending)
     unfinished = unfinished_queue + unfinished_sessions
     assert delivered + dropped + unfinished == offered, (delivered, dropped, unfinished, offered)
@@ -235,8 +255,9 @@ def run(scn: Scenario, start_hour: int, seed: int,
     tot_open = sum(open_sec.values())
     failed_attempts = sum(fail.values())
     outcomes, per_op = _operator_outcomes(
-        n_ops, first_arr, first_done, first_att, deliv_n, sess_unf, pending, last_cause)
-    return {
+        n_ops, first_arr, first_done, first_att, deliv_n, sess_unf, pending, last_cause,
+        tuple(causes) + ("none",))
+    res = {
         "operator_outcomes": outcomes,
         "_per_operator": per_op,      # raw lists for pooling in sweeps; not written to JSON
         "country": scn.country,
@@ -255,11 +276,15 @@ def run(scn: Scenario, start_hour: int, seed: int,
         "sessions_started": sessions,
         "failed_attempts_by_cause": fail,
         "failed_attempt_share_by_cause": {c: (fail[c] / failed_attempts if failed_attempts else 0.0)
-                                          for c in CAUSES},
+                                          for c in causes},
         "dropped_messages_by_last_cause": dropped_last,
         "dropped_share_out_of_attempts": (dropped / offered) if offered else 0.0,
         "gateway_utilisation_by_country": dict(sorted(util_country.items(), key=lambda kv: -kv[1])),
         "gateway_utilisation_overall": (sum(busy_sec) / tot_open) if tot_open else 0.0,
         "busiest_station_busy_share_of_24h": (max(busy_sec) / horizon) if busy_sec else 0.0,
         "stations_used": sum(1 for b in busy_sec if b > 0),
+        "_sessions": sess_log,         # raw (bytes, seconds) pairs; not written to JSON
     }
+    if extra:
+        res.update(extra)
+    return res

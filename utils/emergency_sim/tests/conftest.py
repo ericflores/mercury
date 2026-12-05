@@ -19,7 +19,8 @@ def make_data(links, stations, active_by_country, unmapped=()):
     """Tiny synthetic inputs.
 
     links: [(tx, rx, band, median_snr, std, spots)] for all 24 hours
-    stations: [(ssid, country, band, hours_utc, family, status)]
+    stations: [(ssid, country, band, hours_utc, family, status[, frequency_hz])]
+        (frequency_hz defaults to 14,100,000: only the interference hypothesis reads it)
     active_by_country: {iso3: active operators}
     """
     rows = []
@@ -30,9 +31,11 @@ def make_data(links, stations, active_by_country, unmapped=()):
     matrix = pd.DataFrame(rows, columns=["tx_country_iso3", "rx_country_iso3", "hour_utc", "band",
                                          "median_snr_db", "snr_std_db", "reliability", "spot_count"])
     channels = pd.DataFrame(
-        [dict(ssid_callsign=s, country_iso3=c, band=b, hours_utc=h, mode_family=f, status=st)
-         for s, c, b, h, f, st in stations],
-        columns=["ssid_callsign", "country_iso3", "band", "hours_utc", "mode_family", "status"])
+        [dict(ssid_callsign=r[0], country_iso3=r[1], band=r[2], hours_utc=r[3], mode_family=r[4],
+              status=r[5], frequency_hz=float(r[6]) if len(r) > 6 else 14_100_000.0)
+         for r in stations],
+        columns=["ssid_callsign", "country_iso3", "band", "hours_utc", "mode_family", "status",
+                 "frequency_hz"])
     amateurs = pd.DataFrame(
         [dict(pais=k, iso3=k, activos_est_punto_medio_20pct=v) for k, v in active_by_country.items()])
     return Data(matrix, channels, amateurs, list(unmapped))

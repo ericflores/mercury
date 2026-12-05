@@ -22,7 +22,7 @@ Instrument: `python -m emergency_sim sweep`, seeds 1 to N, one run = one
 24 h simulation. The start hour is drawn per run from the seed (uniform over
 0-23 UTC). `tools/run_results.sh` regenerates every file; the output is
 deterministic (the same with `--jobs 1` and `--jobs 4`, checked on a 12-run
-JPN sweep and by a test). `pytest`: 49 tests, a few seconds.
+JPN sweep and by a test). `pytest`: 67 tests, under ten seconds.
 
 **Two gateway choice rules, shown side by side.** No data in this project
 says how real operators choose a gateway; both are assumptions.
@@ -287,7 +287,7 @@ measured rows, not a measured quantity.
 | the Winlink gateway list, hours and status (one snapshot, 2026-12-04) | that every listed channel runs Mercury (most do not; hypothetical) |
 | licence counts and the 15-25 % active estimate (some counts "approx") | `hf_capable_fraction` 0.25, 2 messages, 1500 bytes, uniform arrivals |
 | Mercury's session costs and thresholds, as simulator output with the citations in section 4 | background load, the gateway choice rule (weighted over all stations, or top-3), attempt time, backoff, 20 attempts: no measurement; and section 3 shows the choice rule dominates |
-| | steady channel (no fading) and no co-channel interference, no ionospheric disturbance, no loss of power or equipment, no operator fatigue |
+| | steady channel (no fading) and no co-channel interference (unless the optional hypothesis of section 8 is switched on: uncalibrated), no ionospheric disturbance, no loss of power or equipment, no operator fatigue |
 
 Nothing was measured on air or with real operators. The model also leaves
 out: the disaster's effect on propagation or noise, local gateways that
@@ -436,3 +436,243 @@ What the tables say, for this model:
   show. It can show only that, even with every one of those removed, a burst of
   this size can lock operators out through congestion alone, if the
   assumptions hold.
+
+## 8. A hypothesis: calls on the same frequency disturb each other
+
+**This is a hypothesis with no data behind it.** Nothing in this project
+measures how often Winlink callers or sessions collide on HF, how a client
+hears an occupied frequency, or how much a co-channel signal slows a session.
+Every number below the switch is an assumption written in `Config` section 6
+(`interference`, off by default; `channel_bandwidth_hz`, `p_detect_busy`,
+`capture_db`, `session_abort_seconds`, `sinr_floor_db`). The tables show how
+large the effect would be **if** the assumptions held, and which assumption it
+rests on. They are not predictions, N is hypothetical, and no real event is
+reproduced. With the switch off every result of sections 2 to 7 is unchanged
+for the same seed (a test pins the PRI drill and the JPN 24 h numbers; the 200
+run PRI cells of section 7.2 were regenerated and equal the earlier files
+field by field apart from the new keys).
+
+**Why.** The owner's point is that interference lowers the speed of messages.
+Sections 2 to 7 give every caller a clean channel: the only way another
+operator matters is by keeping a gateway busy. The model of the hypothesis
+(README, "Interference hypothesis"; code in `emergency_sim/interference.py`):
+a call is a transmission on the frequency of the chosen gateway channel; two
+transmissions closer than 2,300 Hz overlap, also those aimed at different
+gateways; a gateway hears an interferer only through a direct matrix cell
+(country of the callers to its country, on the band and hour), drawn from that
+cell's normal at the same +17 dB offset; before calling a client hears an
+occupied frequency with probability `p_detect_busy` and backs off; overlapping
+calls survive only by `capture_db` over the power sum of the others; a session
+in progress runs at the rate of its SINR while interferers overlap it, makes
+no progress below the floor, and fails after 120 s without progress, its
+message back in the queue. New failure causes: `channel_busy_heard`,
+`collision`, `interference`.
+
+### 8.1 How many stations share frequencies (data)
+
+`python -m emergency_sim frequencies --country PRI --operators 1000 --hour 14
+--duration-hours 6` (centres closer than 2,300 Hz; a pair is two different
+stations with at least one such pair of channels):
+
+| set | stations | channels | station pairs that overlap | same exact frequency | in different countries | stations in at least one pair |
+|---|---|---|---|---|---|---|
+| all listed (GREEN or YELLOW, HF families, every country) | 313 | 1,547 | 16,851 of 48,828 (34.5 %) | 2,154 | 6,664 | 308 |
+| usable for the PRI drill (path data in 14:00-19:59 UTC) | 203 | 1,024 | 11,103 of 20,503 (54.2 %) | 1,541 | 1,532 | 201 |
+
+So frequency overlap is the rule, not the exception: Winlink gateways are
+packed into a few narrow sub-band segments and a 2,300 Hz window reaches most
+of them. This is a property of the channel list and of the bandwidth
+assumption; the bandwidth was not varied (see limits).
+
+### 8.2 The drill, hypothesis off versus on
+
+Same drill as section 7.2: PRI, start 14:00 UTC, one 1,500-byte message per
+operator, first messages uniform in the first 2 h, 6 h simulated, default
+choice rule (`weighted_all`), top_k not used. **200 runs per cell** (seeds 1
+to 200), so 10,000, 40,000, 200,000 and 1,000,000 operators pooled per cell.
+On = `p_detect_busy` 0.5, `capture_db` 6 (the defaults). Regenerate:
+`sh tools/run_interference.sh` (about 32 minutes at 4 jobs; output
+`results/interference/`, tables `results/interference/tables.md`). Output is
+the same for `--jobs 1` and `--jobs N` (a test).
+
+Definitions as in 7.2. "Mean rate" = delivered bytes over the session time of
+the delivered sessions, pooled over the 200 runs; "session s" = median (90th
+percentile) session duration from the end of the 30 s call to the end of the
+session. Sessions that end after the 6 h are not in either.
+
+| N | hypothesis | within 1 h | within 3 h | within 6 h | never | attempts median / 90th | wait median / 90th (min) | delivered per run, median (10th-90th) | mean rate (bytes/s) | session s, median (90th) | mean gateway utilisation |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 50 | off | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 1 / 3 | 5 / 12 | 50 (50-50) | 4.48 | 285 (679) | 0.3 % |
+| 50 | on | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 1 / 3 | 6 / 14 | 50 (50-50) | 4.54 | 285 (679) | 0.3 % |
+| 200 | off | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 1 / 3 | 5 / 13 | 200 (200-200) | 4.48 | 285 (679) | 1.1 % |
+| 200 | on | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 2 / 5 | 8 / 19 | 200 (200-200) | 4.48 | 285 (679) | 1.2 % |
+| 1000 | off | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 2 / 4 | 7 / 15 | 1,000 (1,000-1,000) | 4.47 | 285 (679) | 5.5 % |
+| 1000 | on | 80.0 % | 81.8 % | 81.8 % | 18.2 % | 6 / 16 | 20 / 47 | 817 (801-837) | 3.97 | 285 (679) | 5.3 % |
+| 5000 | off | 80.2 % | 81.6 % | 81.6 % | 18.4 % | 7 / 17 | 20 / 46 | 4,078 (4,048-4,113) | 4.43 | 285 (679) | 22.5 % |
+| 5000 | on | 17.0 % | 18.5 % | 18.5 % | 81.5 % | 10 / 19 | 30 / 58 | 926 (905-945) | 3.23 | 363 (709) | 7.0 % |
+
+Failed attempts by cause (mean share of the failed attempts of a run; propagation / busy / channel busy heard / collision / interference; no station open and no path data are 0 in every cell):
+
+| N | hypothesis | propagation | busy | channel busy heard | collision | interference |
+|---|---|---|---|---|---|---|
+| 50 | off | 7.9 % | 92.1 % | - | - | - |
+| 50 | on | 5.7 % | 68.2 % | 21.1 % | 2.4 % | 2.6 % |
+| 200 | off | 6.7 % | 93.3 % | - | - | - |
+| 200 | on | 3.0 % | 40.2 % | 44.9 % | 7.4 % | 4.6 % |
+| 1000 | off | 3.8 % | 96.2 % | - | - | - |
+| 1000 | on | 1.2 % | 24.4 % | 50.4 % | 23.3 % | 0.7 % |
+| 5000 | off | 0.4 % | 99.6 % | - | - | - |
+| 5000 | on | 0.9 % | 20.3 % | 50.0 % | 28.8 % | 0.0 % |
+
+Operators with nothing delivered, by the cause of their last failed attempt
+(share of all operators; all end as out of attempts):
+
+| N | hypothesis | propagation | busy | channel busy heard | collision | interference |
+|---|---|---|---|---|---|---|
+| 50 | off | 0.00 % | 0.00 % | - | - | - |
+| 50 | on | 0.00 % | 0.00 % | 0.00 % | 0.00 % | 0.00 % |
+| 200 | off | 0.00 % | 0.00 % | - | - | - |
+| 200 | on | 0.00 % | 0.00 % | 0.00 % | 0.00 % | 0.00 % |
+| 1000 | off | 0.00 % | 0.00 % | - | - | - |
+| 1000 | on | 0.20 % | 4.45 % | 9.13 % | 4.29 % | 0.12 % |
+| 5000 | off | 0.08 % | 18.33 % | - | - | - |
+| 5000 | on | 0.76 % | 16.35 % | 40.73 % | 23.62 % | 0.04 % |
+
+What the hypothesis does, mean per run:
+
+| N | calls transmitted | not made (channel busy heard) | failed by collision | sessions started | sessions with interference | sessions aborted |
+|---|---|---|---|---|---|---|
+| 50 | 77 | 7 | 1 | 50 delivered | 8 | 0.9 |
+| 200 | 360 | 130 | 22 | 200 delivered | 97 | 13.4 |
+| 1000 | 5,330 | 4,588 | 2,117 | 818 delivered | 662 | 63.3 |
+| 5000 | 45,860 | 44,909 | 25,844 | 925 delivered | 871 | 17.7 |
+
+### 8.3 Sensitivity at N = 1000 and N = 5000
+
+One cell per pair of `p_detect_busy` and `capture_db`, 200 runs each. The
+failure-cause columns are shares of failed attempts. With `p_detect_busy` 1
+nobody transmits into an occupied frequency, so `capture_db` has no effect
+(the three rows are identical, as they should be).
+
+| p_detect_busy | capture_db | within 6 h | never | delivered per run, median (10th-90th) | mean rate (bytes/s) | session s, median (90th) | collision | channel busy heard | busy | interference | sessions aborted per run |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 3 | 88.6 % | 11.4 % | 887 (868-904) | 3.86 | 285 (679) | 49.2 % | 0.0 % | 47.9 % | 0.7 % | 52.1 |
+| 0 | 6 | 80.8 % | 19.2 % | 809 (790-826) | 3.68 | 303 (679) | 52.6 % | 0.0 % | 44.8 % | 0.4 % | 40.0 |
+| 0 | 10 | 74.2 % | 25.8 % | 741 (722-763) | 3.47 | 318 (679) | 54.4 % | 0.0 % | 43.1 % | 0.3 % | 33.8 |
+| 0.5 | 3 | 87.1 % | 12.9 % | 871 (853-886) | 4.06 | 285 (679) | 20.9 % | 51.4 % | 25.5 % | 1.0 % | 77.3 |
+| 0.5 | 6 | 81.8 % | 18.2 % | 817 (801-837) | 3.97 | 285 (679) | 23.3 % | 50.4 % | 24.4 % | 0.7 % | 63.3 |
+| 0.5 | 10 | 76.4 % | 23.6 % | 764 (745-783) | 3.81 | 285 (679) | 24.9 % | 49.8 % | 23.6 % | 0.5 % | 54.0 |
+| 1 | 3 | 69.6 % | 30.4 % | 695 (683-711) | 4.64 | 285 (679) | 0.0 % | 96.9 % | 2.9 % | 0.0 % | 0.0 |
+| 1 | 6 | 69.6 % | 30.4 % | 695 (683-711) | 4.64 | 285 (679) | 0.0 % | 96.9 % | 2.9 % | 0.0 % | 0.0 |
+| 1 | 10 | 69.6 % | 30.4 % | 695 (683-711) | 4.64 | 285 (679) | 0.0 % | 96.9 % | 2.9 % | 0.0 % | 0.0 |
+
+| p_detect_busy | capture_db | within 6 h | never | delivered per run, median (10th-90th) | mean rate (bytes/s) | session s, median (90th) | collision | channel busy heard | busy | interference | sessions aborted per run |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 3 | 18.8 % | 81.2 % | 941 (919-962) | 3.27 | 351 (710) | 59.2 % | 0.0 % | 39.0 % | 0.0 % | 14.9 |
+| 0 | 6 | 15.7 % | 84.3 % | 787 (769-805) | 3.02 | 462 (739) | 60.6 % | 0.0 % | 37.5 % | 0.0 % | 14.3 |
+| 0 | 10 | 13.8 % | 86.2 % | 690 (672-706) | 2.79 | 679 (768) | 61.3 % | 0.0 % | 36.7 % | 0.0 % | 13.9 |
+| 0.5 | 3 | 21.2 % | 78.8 % | 1,060 (1,037-1,083) | 3.44 | 320 (709) | 28.0 % | 50.1 % | 21.0 % | 0.0 % | 20.4 |
+| 0.5 | 6 | 18.5 % | 81.5 % | 926 (905-945) | 3.23 | 363 (709) | 28.8 % | 50.0 % | 20.3 % | 0.0 % | 17.7 |
+| 0.5 | 10 | 16.6 % | 83.4 % | 832 (814-848) | 3.04 | 518 (717) | 29.3 % | 49.9 % | 19.9 % | 0.0 % | 16.4 |
+| 1 | 3 | 19.5 % | 80.5 % | 977 (959-995) | 4.56 | 285 (679) | 0.0 % | 99.4 % | 0.5 % | 0.0 % | 0.0 |
+| 1 | 6 | 19.5 % | 80.5 % | 977 (959-995) | 4.56 | 285 (679) | 0.0 % | 99.4 % | 0.5 % | 0.0 % | 0.0 |
+| 1 | 10 | 19.5 % | 80.5 % | 977 (959-995) | 4.56 | 285 (679) | 0.0 % | 99.4 % | 0.5 % | 0.0 % | 0.0 |
+
+### 8.4 What the tables say, for this model
+
+* **With the hypothesis on, what dominates is calls not made or lost, not slow
+  sessions.** From N = 1000 up, half of the failed attempts are "channel busy
+  heard" and a quarter are collisions; the gateway being busy ("busy"), which
+  was 96 to 100 % of failures without it, falls to 20 to 24 %. At N = 5000, 56
+  % of the calls that are transmitted collide (25,844 of 45,860 per run) and
+  only about 925 of 5,000 messages get out (81.5 % never delivered in 6 h,
+  against 18.4 % without the hypothesis). This is consistent with the 54 % overlap
+  of the stations in 8.1 (under a 2,300 Hz window most calls find an occupied
+  frequency, so the supply behaves like a few shared channels rather than
+  203 gateways), but the bandwidth was not varied, so the link is not tested.
+* **Messages are slower, but less than they are fewer.** The mean transfer
+  rate falls from 4.47 to 3.97 bytes/s at N = 1000 (-11 %) and from 4.43 to
+  3.23 at N = 5000 (-27 %); at N = 50 and 200 it does not move (4.48 to 4.54
+  and 4.48; the small differences are which gateways were used). The median
+  session duration is 285 s in every cell except N = 5000 (363 s, 90th
+  percentile 709 s against 679 s): most sessions are never overlapped,
+  because a session lasts about 5 minutes and the callers who would disturb
+  it mostly hear the frequency busy or collide with each other first. Where
+  the effect shows is in the tail and in the aborted sessions: 13 of 200
+  sessions per run at N = 200, 63 per run at N = 1000, 18 per run at N =
+  5000. An aborted session returns its message to the queue; its cause is the last
+  failure of 0.04 to 0.12 % of all operators (N = 1000, 5000) and 0.0 to 4.6 %
+  of failed attempts, so it is not what keeps operators from getting out.
+* **Listening more does not help here.** With `p_detect_busy` 1 collisions
+  and aborts go to zero and the mean rate is 4.64 and 4.56 bytes/s at N =
+  1000 and 5000 (the undisturbed rate), but 97 to 99 % of the failed attempts are
+  "channel busy heard", and at N = 1000 only 69.6 % of operators get out
+  in 6 h (695 messages per run) against 81.8 % at 0.5 and 80.8 % at 0 (with
+  `capture_db` 6). At N = 5000 `p_detect_busy` 1, 0.5 and 0 give 19.5, 18.5 and 15.7 %. With 20
+  attempts and a mean wait of 2 minutes, an operator who defers cannot wait
+  out a shared channel.
+* **A stricter capture margin costs both speed and delivery.** `capture_db`
+  3 to 10 at `p_detect_busy` 0.5: delivered 871 to 764 per run at N = 1000
+  and 1,060 to 832 at N = 5000; mean rate 4.06 to 3.81 and 3.44 to 3.04
+  bytes/s; median session 285 to 285 s and 320 to 518 s. Presumably a larger
+  margin fails more calls, the failed callers retry, and every retry is
+  another transmission that can disturb a session; this was not isolated, and
+  it would be an indirect effect of the assumption, not a property of the
+  sessions.
+* **The mean rate is not a measurement of speed on a link.** It is pooled over
+  the sessions that finished, a different mix of gateways in each cell, and
+  excludes sessions that ended after the 6 h. The off/on difference at
+  N = 50 and 200 is that mix, not interference.
+
+### 8.5 Judgement calls
+
+1. **Floor of the rate table.** The instruction was "below the lowest row, no
+   progress". The table's lowest row is -8 dB, but the model without
+   interference lets a link connect down to -11.1 dB and uses the -8 dB row
+   there. Using -8 dB as the floor would stop sessions that run alone, and
+   would make a tiny interferer stop a session that is fine without it.
+   `sinr_floor_db` therefore defaults to the connect threshold (-11.1 dB);
+   it can be set to -8. Consequence: an equal-level interferer at a strong
+   level (SINR about 0 dB) slows a session by a large factor but does not
+   stop it; it stops it only when the signal is within about 1 dB of the
+   floor. The tests state both cases.
+2. **Interference needs a direct cell.** The own link of a caller may use the
+   reverse cell (as everywhere in the model); as an interferer at another
+   gateway only a direct cell (callers' country to the gateway's) counts, as
+   specified. No cell, no interference; this understates it, as 40 to 48 % of
+   open channel-hours have no cell in the PRI case (7.1).
+3. **Busy detection** looks at any call or session on an overlapping
+   frequency, wherever it is, without a propagation check: the client is
+   assumed to hear it at probability `p_detect_busy` regardless. A client that
+   hears the frequency busy never reaches the gateway; one that does not hear
+   it calls, and its call disturbs the others even if its gateway is busy or
+   out of reach.
+4. **Calls are tested against calls only** (as specified); a session in
+   progress does not stop another call from being decoded. Sessions do
+   disturb other sessions and calls disturb sessions. A call is judged at the
+   gateway it is addressed to, against every overlapping call that gateway
+   hears, including calls addressed elsewhere.
+5. **Levels** are drawn once per transmission and gateway, and the session
+   that follows a call keeps its levels; the own level is the draw already
+   used by the model (so, with no interferer, a session lasts what it does
+   without the hypothesis). Interference levels and busy detection use a
+   second random stream per seed, so they do not change the gateway picks.
+6. **Message transfer metrics** count delivered sessions only (a session that
+   ended after the horizon or was aborted is not in them), over session time
+   without the 30 s call. They are now in every sweep summary, also with the
+   hypothesis off (a new key; no existing value changed).
+7. **Frequencies.** A station's channel on the chosen band is taken from the
+   channels open that hour (any on the band when none lists the hour); a
+   station keeps one session at a time whatever its channels.
+
+### 8.6 Limits
+
+The gateway's own transmissions, other users and noise, fading, partial
+overlap (the overlap test is all-or-nothing), different caller powers and a
+second channel in use at one station are not modelled. The 2,300 Hz bandwidth,
+the 0.5 detection probability, the 6 dB capture, the 120 s abort and the
+floor are assumptions; **only `p_detect_busy` and `capture_db` were varied**.
+The bandwidth, which sets the 54 % overlap that drives most of the result,
+was not, and a narrower one would move the result toward section 7. No result
+of this section should be quoted without the sentence that the hypothesis is
+uncalibrated.

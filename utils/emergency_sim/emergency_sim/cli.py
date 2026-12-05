@@ -14,8 +14,9 @@ from typing import List, Optional
 from . import sim
 from .config import Config
 from .data import CountryDataError, Data
+from .interference import frequency_report, frequency_text
 from .rates import RateTable
-from .report import operator_summary, run_text, sweep_summary, sweep_text
+from .report import operator_summary, run_text, sweep_summary, sweep_text, transfer_stats
 from .scenario import Scenario
 
 # Shared with forked workers (set before the pool is created).
@@ -75,7 +76,8 @@ def cmd_run(a) -> int:
     scn = _scenario(iso3, licences)
     res = sim.run(scn, hour, a.seed)
     res["operator_outcomes_summary"] = operator_summary([res])
-    del res["_per_operator"]
+    res["message_transfer"] = transfer_stats(res["_sessions"])
+    del res["_per_operator"], res["_sessions"]
     res["demand_source"] = scn.demand_source
     res["supply"] = scn.supply
     res["config"] = cfg.to_dict()
@@ -131,6 +133,20 @@ def cmd_sweep(a) -> int:
                  f"any path data; {100 * s['share_channel_hours_without_path_data']:.1f} % of open "
                  f"channel-hours have no matrix cell in either direction")
     _write(a.out, name, payload, text)
+    return 0
+
+
+def cmd_frequencies(a) -> int:
+    """How many station pairs share overlapping frequencies (input of the
+    interference hypothesis; the hypothesis itself is not run)."""
+    cfg = _G["cfg"]
+    scn = None
+    hour = a.hour if a.hour is not None else 0
+    if a.country:
+        scn = _scenario(a.country.upper(), a.licences)
+    rep = frequency_report(_G["data"], cfg, scn, hour, cfg.horizon_hours)
+    name = "frequency_overlap" + (f"_{a.country.upper()}_h{hour:02d}" if scn else "")
+    _write(a.out, name, rep, frequency_text(rep))
     return 0
 
 
@@ -199,6 +215,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--jobs", type=int, default=1, help="worker processes")
     s.add_argument("--tag", help="suffix for the output file names")
     s.set_defaults(fn=cmd_sweep)
+    f = sub.add_parser("frequencies", help="station pairs that share overlapping frequencies")
+    common(f)
+    f.set_defaults(fn=cmd_frequencies)
     c = sub.add_parser("coverage", help="gateway coverage of every country in the demand table")
     common(c)
     c.set_defaults(fn=cmd_coverage)

@@ -95,6 +95,10 @@ class Scenario:
         self.st_ssid: List[str] = []
         self.st_country: List[str] = []
         self.st_open: List[Dict[str, List[bool]]] = []   # band -> 24 booleans
+        # band -> [(frequency_hz, 24 booleans)]; only the interference
+        # hypothesis reads it (a channel without a frequency is left out)
+        self.st_chan: List[Dict[str, List[Tuple[float, Tuple[bool, ...]]]]] = []
+        has_freq = "frequency_hz" in ch.columns
         index: Dict[str, int] = {}
         for row in ch.itertuples(index=False):
             try:
@@ -108,9 +112,12 @@ class Scenario:
                 self.st_ssid.append(row.ssid_callsign)
                 self.st_country.append(row.country_iso3)
                 self.st_open.append({})
+                self.st_chan.append({})
             cur = self.st_open[i].setdefault(row.band, [False] * 24)
             for h in range(24):
                 cur[h] = cur[h] or hrs[h]
+            if has_freq and not pd.isna(row.frequency_hz):
+                self.st_chan[i].setdefault(row.band, []).append((float(row.frequency_hz), hrs))
         self.n_stations = len(self.st_ssid)
 
     # -- link -------------------------------------------------------------

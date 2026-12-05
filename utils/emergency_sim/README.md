@@ -58,6 +58,12 @@ python3 -m venv .venv && .venv/bin/pip install pandas pyarrow numpy pytest
   `horizon_hours` field; the UTC start hour wraps, utilisation is over the
   simulated span). Not combined with an arrival profile.
   `tools/run_pri_drill.sh` is the Puerto Rico case of the findings document.
+* Interference hypothesis (off by default; see "Interference hypothesis"
+  below): `"interference": true` in the `--config` JSON.
+  `python -m emergency_sim frequencies [--country PRI --operators N --hour 14]`
+  counts the station pairs that share overlapping frequencies.
+  `tools/run_interference.sh` regenerates the Puerto Rico comparison of
+  findings section 8.
 
 Run inside `utils/emergency_sim/` so that `emergency_sim` is importable.
 `.venv/` is git-ignored.
@@ -173,6 +179,73 @@ no gateway lists a channel open this hour; `no_path_data`: channels open but no
 matrix cell; `propagation`: the SNR draw was below the threshold; `busy`), and
 the cause of the last failure of the dropped messages.
 
+## Interference hypothesis (optional, off by default, uncalibrated)
+
+`"interference": true` makes calls on the same frequency disturb each other
+and the sessions in progress, which slows messages down. **It is a
+hypothesis. No data in this project calibrates it; every number below is an
+assumption in `Config` (section 6), there to see how large the effect could
+be, not to predict it.** With it off (the default) `sim.run` never touches
+`emergency_sim/interference.py`, and every result is identical for the same
+seed (tests pin it).
+
+1. *Frequency.* A client calling a station transmits on the
+   `frequency_hz` of the station's channel on the band it chose (open that
+   hour; one picked at random by seed when several). Two transmissions
+   overlap in frequency when their centres are closer than
+   `channel_bandwidth_hz` (2300), so callers of different gateways that share
+   or neighbour a frequency interact. Sessions and calls to a gateway are
+   modelled as transmissions of the caller only; the gateway's own
+   transmissions are not.
+2. *Who is heard where.* An interferer matters at a gateway only if the matrix
+   has a **direct** cell (tx = the disaster country, rx = the gateway's
+   country) on the interferer's band and hour; its level there is drawn from
+   that cell's normal, with the same power offset. No cell, no interference at
+   that gateway: this **understates** it (reverse cells are not used for
+   interference, and in the PRI case 40 to 48 % of open channel-hours have no cell at all).
+   A transmission is always heard, at its own level, by the gateway it is
+   addressed to.
+3. *Busy detection.* Before calling, a client that finds an overlapping
+   frequency occupied (any call or session on the air, no propagation check)
+   hears it with probability `p_detect_busy` (0.5; sensitivity 0, 0.5, 1) and
+   backs off without transmitting: a failed attempt with cause
+   `channel_busy_heard`.
+4. *Call collisions.* Calls (`attempt_seconds`, 30 s) that overlap in time and
+   frequency at a gateway: a call is decoded only if its level exceeds the
+   power sum of the others heard there by `capture_db` (6; sensitivity 3, 6,
+   10); otherwise it fails with cause `collision`. A call that fails for any
+   other reason (busy station, no propagation) still transmits and disturbs.
+   Ongoing sessions do not enter this test (they do disturb other sessions,
+   point 5), which understates it.
+5. *Sessions in progress.* While interferers (calls, or other sessions) heard
+   at the session's gateway overlap it, the session advances at
+   1 / T(SINR), T the session time from the rate table at that SINR (the same
+   lookup, `step_down`), SINR = own level minus the power sum of the
+   interferers and the noise (all levels are dB over noise, so noise is 0 dB).
+   With no interferer SINR is the level itself and the session lasts what it
+   does without the hypothesis. Below `sinr_floor_db` (default: the connect
+   threshold, -11.1 dB, the floor the model already uses; the table's lowest row
+   is -8 dB) there is no progress; after `session_abort_seconds` (120)
+   without progress the session fails, its message returns to the operator's
+   queue and the attempt counts as failed with cause `interference`. Session
+   ends are rescheduled each time the set of interferers changes.
+6. *Outputs.* The failure causes `channel_busy_heard`, `collision` and
+   `interference` appear wherever causes are reported (only when the
+   hypothesis is on; with it off the four original causes are unchanged); an
+   `interference` block per run (calls transmitted, calls not made,
+   collisions, sessions disturbed, sessions aborted). Every run and sweep,
+   with the hypothesis on or off, reports `message_transfer`: the mean message
+   transfer rate (delivered bytes over the session time of the delivered
+   sessions, pooled) and the median and 90th percentile session duration
+   (from the end of the 30 s call to the end of the session; sessions that end
+   after the horizon are not in it).
+
+Known gaps, all of which make the hypothesis weaker than reality or unknown:
+the gateway's transmissions, noise from other users, selective fading, a
+second channel of a station in use, partial overlap of two transmissions (the
+overlap test is all-or-nothing), the callers' differing power, and any data on
+how often co-channel interference happens on Winlink gateways.
+
 ## Every assumption and its default
 
 | parameter | default | basis |
@@ -200,6 +273,12 @@ the cause of the last failure of the dropped messages.
 | `operators` | none (licence-based) | drill mode: hypothetical N, set by the user |
 | `window_hours` | none (whole run) | drill mode: hypothetical |
 | `horizon_hours` | 24 | `--duration-hours` |
+| `interference` | false | HYPOTHESIS, off; the five below apply only when on |
+| `channel_bandwidth_hz` | 2300 | assumption: about one HF data channel |
+| `p_detect_busy` | 0.5 | assumption; sensitivity 0, 0.5, 1 |
+| `capture_db` | 6 | assumption; sensitivity 3, 6, 10 |
+| `session_abort_seconds` | 120 | assumption |
+| `sinr_floor_db` | none (connect threshold, -11.1) | judgement call, see above |
 
 ## Data sources and licences (from the SOURCE files in `data/`)
 
@@ -235,7 +314,10 @@ the cause of the last failure of the dropped messages.
 `scenario.py`, `sim.py`, `report.py`, `cli.py`); `data/` the inputs and the rate
 table; `tools/build_rate_table.py` (regenerates the table from `docs/` and
 asserts that it agrees with the printed tables) and `tools/run_results.sh`
-(regenerates `results/`) and `tools/run_pri_drill.sh` (`results/pri_drill/`); `tests/`; `results/` (default rule) and
+(regenerates `results/`) and `tools/run_pri_drill.sh` (`results/pri_drill/`) and
+`tools/run_interference.sh` (`results/interference/`, tables by
+`tools/interference_tables.py`); `emergency_sim/interference.py` (the
+hypothesis); `tests/`; `results/` (default rule) and
 `results/top_k/` (pessimistic rule).
 
 Results, sensitivity and the list of judgement calls:

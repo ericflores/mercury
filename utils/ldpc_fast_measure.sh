@@ -5,6 +5,7 @@
 #
 #   1. mercury itself on the null audio backend (no radio, no sound card):
 #      resident memory with the persistent mode pool open, and CPU while idle;
+#      the LDPC kernel mercury logged is shown; a missing report fails the run;
 #   2. listening control: idle_cpu_probe, DATAC16 on noise (false syncs),
 #      with stock and fast alternating three times on shorter spans;
 #   3. decoding: modem_cpu_probe, every OFDM mode, at +10 dB (frames that
@@ -206,11 +207,31 @@ idle_mercury() {   # fast(0|1); writes "rss_kB hwm_kB cpu_percent threads" to it
 
 stage_header "1. mercury -x null (mode pool open, idle, silence)"
 idle_mercury 0
+if grep -q "LDPC fast decoder" "$TMP/mercury0.log"; then
+  mercury_failure "mercury logged the LDPC fast decoder despite MERCURY_RX_LDPC_FAST=0; log follows:" \
+    "$TMP/mercury0.log"
+  exit 1
+fi
 read M0_RSS M0_HWM M0_CPU M0_THREADS < "$TMP/mercury0.result"
 say "stock: RSS $M0_RSS kB, peak $M0_HWM kB, CPU $M0_CPU % of one core, $M0_THREADS threads"
 idle_mercury 1
+if ! grep -q "LDPC fast decoder" "$TMP/mercury1.log"; then
+  mercury_failure "mercury did not log the LDPC fast decoder with MERCURY_RX_LDPC_FAST=1; log follows:" \
+    "$TMP/mercury1.log"
+  exit 1
+fi
+LDPC_DECODER=$(grep -m1 "LDPC fast decoder" "$TMP/mercury1.log" |
+  sed 's/.*\[modem\] //')
+case $LDPC_DECODER in
+  "LDPC fast decoder requested but not active:"*)
+    mercury_failure "mercury did not activate the LDPC fast decoder with MERCURY_RX_LDPC_FAST=1; log follows:" \
+      "$TMP/mercury1.log"
+    exit 1
+    ;;
+esac
 read M1_RSS M1_HWM M1_CPU M1_THREADS < "$TMP/mercury1.result"
 say "fast:  RSS $M1_RSS kB, peak $M1_HWM kB, CPU $M1_CPU % of one core, $M1_THREADS threads"
+say "mercury: $LDPC_DECODER"
 grep -m1 "mode pool" "$TMP/mercury1.log" | sed 's/.*\[modem\] /pool:  /' | tee -a "$OUT" || true
 
 stage_header "2. listening control: idle_cpu_probe DATAC16, 60 s of noise, 3 alternating runs per variant"
@@ -260,6 +281,7 @@ run_probe "$TMP/ldpc_speed.txt" "ldpc_speed 2.5 1 all" \
   echo ""
   echo "== summary"
   echo "mercury idle, null backend: whole-process resident memory (RSS) $M0_RSS -> $M1_RSS kB (+$((M1_RSS - M0_RSS)) kB), peak $M0_HWM -> $M1_HWM kB, CPU $M0_CPU -> $M1_CPU %"
+  echo "mercury logged: $LDPC_DECODER"
   echo "The heap figure in the findings document (ldpc_flat_bytes()) is lower than this RSS growth because of allocator overhead and whole pages touched."
   for snr in 10 0; do
     echo "receive CPU, CPU-s per audio-s, ${snr} dB (stock -> fast; frames delivered of 40, stock / fast):"

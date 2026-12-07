@@ -140,6 +140,16 @@ struct ofdm_chan_acc {
 #define OFDM_PT_MAXTRK 8   /* tracked paths */
 #define OFDM_PT_MAXPATHS 3 /* paths one frame's matching pursuit can report */
 
+/* Metadata for one cached template spectrum (preamble or postamble) in the
+ * folded acquisition path; checked on every search before reuse. */
+struct ofdm_acq_cache {
+  const void *src;
+  int npsam;
+  int nfft;
+  uint64_t hash;
+  bool valid;
+};
+
 struct OFDM {
   struct OFDM_CONFIG config;
 
@@ -371,6 +381,22 @@ struct OFDM {
   int   acq_nfft;             /* transform length, 0 = not initialised    */
   void *acq_buf;              /* one block: a, A, b, B, C, c (6 * nfft)   */
   bool  acq_fft_en;           /* false forces the brute-force search      */
+
+  /* Folded-spectrum burst acquisition search (off by default).  Owned solely
+   * by this instance and allocated lazily when acq_fold_en is true. */
+  bool  acq_fold_en;
+  unsigned long acq_fold_used;
+  int   acq_fold_coarse_t[2];
+  float acq_fold_coarse_f[2];
+  float acq_fold_coarse_mx[2];
+  void *acq_fold_inv;         /* kiss_fft_cfg, inverse of length nfft/tstep */
+  void *acq_fold_buf;         /* B_pre, B_post, C_fold, c_dec               */
+  int   acq_fold_nfft;
+  int   acq_fold_tstep;
+  size_t acq_fold_inv_bytes;
+  size_t acq_fold_buf_bytes;
+  struct ofdm_acq_cache acq_cache_pre;
+  struct ofdm_acq_cache acq_cache_post;
 };
 
 /* Prototypes */
@@ -465,6 +491,9 @@ struct ofdm_chan_est {
  * sums allow (ok_time, ok_freq say which); returns 0 when neither. */
 int ofdm_chan_acc_result(const struct ofdm_chan_acc *a, int nc, float row_dt,
                          float df, struct ofdm_chan_est *out);
+
+/* Extra heap bytes held by this instance for the folded acquisition path. */
+size_t ofdm_acq_fold_bytes(const struct OFDM *ofdm);
 
 #ifdef __cplusplus
 }

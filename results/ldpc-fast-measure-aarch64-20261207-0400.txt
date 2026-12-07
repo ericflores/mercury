@@ -1,0 +1,214 @@
+Mon Dec  7 03:36:31 UTC 2026
+Linux raspberrypi 6.18.60+rpt-rpi-v8 #1 SMP PREEMPT Debian 1:6.18.60-1+rpt1 (2026-11-03) aarch64 GNU/Linux
+commit 99500ed263a3d0d48ac56b8c0a8edea257b2daac
+temp=62.3'C
+throttled=0xd0008
+frequency(48)=1200126000
+               total        used        free      shared  buff/cache   available
+Mem:             904         178         122           5         673         725
+Swap:            903           0         903
+== machine
+model:   Raspberry Pi 3 Model B Plus Rev 1.3
+arch:    aarch64   cores: 4   kernel: 6.18.60+rpt-rpi-v8
+memory:  MemTotal: 926640 kB
+cc:      cc (Debian 14.2.0-19) 14.2.0
+source:  99500ed
+
+== build
+built: mercury, utils/ldpc_speed, utils/modem_cpu_probe, utils/idle_cpu_probe
+
+== 1. mercury -x null (mode pool open, idle, silence) (elapsed 145s)
+stock: RSS 24320 kB, peak 24320 kB, CPU 60.3 % of one core, 16 threads
+fast:  RSS 34328 kB, peak 34328 kB, CPU 59.3 % of one core, 16 threads
+pool:  Initialized persistent mode pool (18 modes: DATAC16/DATAC15/DATAC13/DATAC4/DATAC3/DATAC1/DATAC17/QAM16C2/MFSK/MFSK500/DATAC17W/QAM16C2W/DATAN1/QAM16N1/QAM16N2/MFSK2K/PSK3/PSKC), frames per burst: 1
+
+== 2. listening control: idle_cpu_probe DATAC16, 60 s of noise, 3 alternating runs per variant (elapsed 305s)
+control: the LDPC decoder barely runs here, differences are noise
+Minimum CPU % is reported per threshold; every run's raw output and false-sync counts follow.
+
+-- listening control run 1, stock --
+DATAC16 idle, 60 s of noise per setting (sigma 3000); CPU is process
+time, CPU% is that per real-time audio second on one core
+
+LDPC decoder stock
+  thresh  CPU%   cpu s   syncs   syncs/h  frames  frames/h
+   0.40   20.0    12.0       0        0       0         0
+   0.40   19.9    12.0       0        0       0         0
+   0.35   19.9    12.0       0        0       0         0
+   0.30   19.7    11.8       5      300       0         0
+   0.25   18.6    11.1      45     2698       0         0
+
+-- listening control run 1, fast --
+DATAC16 idle, 60 s of noise per setting (sigma 3000); CPU is process
+time, CPU% is that per real-time audio second on one core
+
+LDPC decoder fast (MERCURY_RX_LDPC_FAST=1)
+  thresh  CPU%   cpu s   syncs   syncs/h  frames  frames/h
+   0.40   20.2    12.2       0        0       0         0
+   0.40   19.8    11.9       0        0       0         0
+   0.35   19.8    11.9       0        0       0         0
+   0.30   19.6    11.7       5      300       0         0
+   0.25   18.5    11.1      45     2698       0         0
+
+-- listening control run 2, stock --
+DATAC16 idle, 60 s of noise per setting (sigma 3000); CPU is process
+time, CPU% is that per real-time audio second on one core
+
+LDPC decoder stock
+  thresh  CPU%   cpu s   syncs   syncs/h  frames  frames/h
+   0.40   19.8    11.9       0        0       0         0
+   0.40   19.9    12.0       0        0       0         0
+   0.35   20.1    12.1       0        0       0         0
+   0.30   19.6    11.8       5      300       0         0
+   0.25   18.8    11.3      45     2698       0         0
+
+-- listening control run 2, fast --
+DATAC16 idle, 60 s of noise per setting (sigma 3000); CPU is process
+time, CPU% is that per real-time audio second on one core
+
+LDPC decoder fast (MERCURY_RX_LDPC_FAST=1)
+  thresh  CPU%   cpu s   syncs   syncs/h  frames  frames/h
+   0.40   19.9    11.9       0        0       0         0
+   0.40   19.9    11.9       0        0       0         0
+   0.35   19.9    11.9       0        0       0         0
+   0.30   19.6    11.8       5      300       0         0
+   0.25   18.6    11.1      45     2698       0         0
+
+-- listening control run 3, stock --
+DATAC16 idle, 60 s of noise per setting (sigma 3000); CPU is process
+time, CPU% is that per real-time audio second on one core
+
+LDPC decoder stock
+  thresh  CPU%   cpu s   syncs   syncs/h  frames  frames/h
+   0.40   19.8    11.9       0        0       0         0
+   0.40   19.9    11.9       0        0       0         0
+   0.35   19.9    11.9       0        0       0         0
+   0.30   19.6    11.8       5      300       0         0
+   0.25   18.5    11.1      45     2698       0         0
+
+-- listening control run 3, fast --
+DATAC16 idle, 60 s of noise per setting (sigma 3000); CPU is process
+time, CPU% is that per real-time audio second on one core
+
+LDPC decoder fast (MERCURY_RX_LDPC_FAST=1)
+  thresh  CPU%   cpu s   syncs   syncs/h  frames  frames/h
+   0.40   19.9    11.9       0        0       0         0
+   0.40   19.9    11.9       0        0       0         0
+   0.35   20.0    12.0       0        0       0         0
+   0.30   19.7    11.8       5      300       0         0
+   0.25   18.6    11.2      45     2698       0         0
+
+== 3. decoding: modem_cpu_probe, 40 frames per mode (elapsed 658s)
+modem_cpu_probe: 40 frames per mode, decode at +10.0 dB SNR3k awgn, sync held across frames, LDPC decoder stock
+CPU s per audio s (CPU% of one core); tx = raw-data encode per burst second, rx = rawdatarx in sync per audio second (gap included)
+
+mode     bytes/fr  air_s/fr tx_cpu/x rx_cpu/x  tx+rx/x  delivered
+DATAC3        128     3.410    0.017    0.025    0.042         40
+DATAC1        512     4.400    0.020    0.030    0.050         40
+DATAC17      1186     5.440    0.021    0.041    0.063         40
+QAM16C2      1185     2.880    0.021    0.139    0.160         40
+DATAC16        16     3.300    0.016    0.037    0.053         40
+DATAC15        32     3.960    0.016    0.034    0.050         40
+DATAC4         56     5.390    0.016    0.032    0.048         40
+
+modem_cpu_probe: 40 frames per mode, decode at +10.0 dB SNR3k awgn, sync held across frames, LDPC decoder fast (MERCURY_RX_LDPC_FAST=1)
+CPU s per audio s (CPU% of one core); tx = raw-data encode per burst second, rx = rawdatarx in sync per audio second (gap included)
+
+mode     bytes/fr  air_s/fr tx_cpu/x rx_cpu/x  tx+rx/x  delivered
+DATAC3        128     3.410    0.017    0.024    0.041         40
+DATAC1        512     4.400    0.020    0.025    0.045         40
+DATAC17      1186     5.440    0.021    0.027    0.048         40
+QAM16C2      1185     2.880    0.021    0.054    0.075         40
+DATAC16        16     3.300    0.016    0.036    0.053         40
+DATAC15        32     3.960    0.016    0.034    0.050         40
+DATAC4         56     5.390    0.016    0.031    0.047         40
+
+modem_cpu_probe: 40 frames per mode, decode at +0.0 dB SNR3k awgn, sync held across frames, LDPC decoder stock
+CPU s per audio s (CPU% of one core); tx = raw-data encode per burst second, rx = rawdatarx in sync per audio second (gap included)
+
+mode     bytes/fr  air_s/fr tx_cpu/x rx_cpu/x  tx+rx/x  delivered
+DATAC3        128     3.410    0.017    0.026    0.043         40
+DATAC1        512     4.400    0.020    0.183    0.203          0
+DATAC17      1186     5.440    0.021    0.515    0.536          0
+QAM16C2      1185     2.880    0.021    0.576    0.597          0
+DATAC16        16     3.300    0.016    0.037    0.053         40
+DATAC15        32     3.960    0.016    0.034    0.050         40
+DATAC4         56     5.390    0.016    0.032    0.048         40
+
+modem_cpu_probe: 40 frames per mode, decode at +0.0 dB SNR3k awgn, sync held across frames, LDPC decoder fast (MERCURY_RX_LDPC_FAST=1)
+CPU s per audio s (CPU% of one core); tx = raw-data encode per burst second, rx = rawdatarx in sync per audio second (gap included)
+
+mode     bytes/fr  air_s/fr tx_cpu/x rx_cpu/x  tx+rx/x  delivered
+DATAC3        128     3.410    0.017    0.024    0.041         40
+DATAC1        512     4.400    0.020    0.053    0.073          0
+DATAC17      1186     5.440    0.021    0.112    0.133          0
+QAM16C2      1185     2.880    0.021    0.200    0.221          0
+DATAC16        16     3.300    0.016    0.037    0.053         40
+DATAC15        32     3.960    0.016    0.034    0.050         40
+DATAC4         56     5.390    0.016    0.031    0.047         40
+
+
+== 4. the decoder alone: ldpc_speed 2.5 1 all (elapsed 1243s)
+# ldpc_speed: Eb/N0 2.50 dB for the converging decodes; CPU ms per decode, fastest of 3 rounds, same inputs
+code                  N      M maxit |     stock      flat      neon | what
+H_128_256_5         256    128   100 |     11.18      7.31      3.22 | fail (noise, 100 iters), ms
+                                     |      0.89      0.44      0.22 | converging, ms (5.5 iters, 100/100 ok)
+                                     |     1.00x     1.53x     3.47x | fail speed-up over stock
+H_256_512_4         512    256   100 |     20.63     13.17      5.80 | fail (noise, 100 iters), ms
+                                     |      1.88      0.96      0.47 | converging, ms (6.7 iters, 100/100 ok)
+                                     |     1.00x     1.57x     3.56x | fail speed-up over stock
+H_256_768_22        768    512   100 |     28.54     18.83      8.56 | fail (noise, 100 iters), ms
+                                     |      3.08      1.63      0.79 | converging, ms (8.0 iters, 100/100 ok)
+                                     |     1.00x     1.52x     3.33x | fail speed-up over stock
+H_1024_2048_4f     2048   1024   100 |    134.92     80.10     39.63 | fail (noise, 100 iters), ms
+                                     |     13.94      6.51      3.37 | converging, ms (7.7 iters, 20/20 ok)
+                                     |     1.00x     1.68x     3.40x | fail speed-up over stock
+H_IRA_3072_1536    3072   1536   100 |    119.62     75.03     35.56 | fail (noise, 100 iters), ms
+                                     |     13.16      6.87      3.39 | converging, ms (8.4 iters, 20/20 ok)
+                                     |     1.00x     1.59x     3.36x | fail speed-up over stock
+H_4096_8192_3d     8192   4096   100 |    697.85    254.63    125.50 | fail (noise, 100 iters), ms
+                                     |     83.62     26.95     13.97 | converging, ms (10.0 iters, 6/6 ok)
+                                     |     1.00x     2.74x     5.56x | fail speed-up over stock
+H_16200_9720      16200   6480   100 |   2703.70   1044.01    480.22 | fail (noise, 100 iters), ms
+                                     |    294.04    102.98     48.94 | converging, ms (9.3 iters, 6/6 ok)
+                                     |     1.00x     2.59x     5.63x | fail speed-up over stock
+
+== summary
+mercury idle, null backend: whole-process resident memory (RSS) 24320 -> 34328 kB (+10008 kB), peak 24320 -> 34328 kB, CPU 60.3 -> 59.3 %
+The heap figure in the findings document (ldpc_flat_bytes()) is lower than this RSS growth because of allocator overhead and whole pages touched.
+receive CPU, CPU-s per audio-s, 10 dB (stock -> fast; frames delivered of 40, stock / fast):
+  DATAC3    0.025 ->  0.024   (40 / 40)
+  DATAC1    0.030 ->  0.025   (40 / 40)
+  DATAC17   0.041 ->  0.027   (40 / 40)
+  QAM16C2   0.139 ->  0.054   (40 / 40)
+  DATAC16   0.037 ->  0.036   (40 / 40)
+  DATAC15   0.034 ->  0.034   (40 / 40)
+  DATAC4    0.032 ->  0.031   (40 / 40)
+receive CPU, CPU-s per audio-s, 0 dB (stock -> fast; frames delivered of 40, stock / fast):
+  DATAC3    0.026 ->  0.024   (40 / 40)
+  DATAC1    0.183 ->  0.053   (0 / 0)
+  DATAC17   0.515 ->  0.112   (0 / 0)
+  QAM16C2   0.576 ->  0.200   (0 / 0)
+  DATAC16   0.037 ->  0.037   (40 / 40)
+  DATAC15   0.034 ->  0.034   (40 / 40)
+  DATAC4    0.032 ->  0.031   (40 / 40)
+listening control, minimum CPU % of 3 alternating runs (stock / fast):
+control: the LDPC decoder barely runs here, differences are noise
+  False syncs are from the run that produced each CPU minimum.
+  threshold                 minimum CPU %       false syncs
+  0.40 (stock threshold)      19.8 / 19.9     0 / 0
+  0.40                        19.9 / 19.8     0 / 0
+  0.35                        19.9 / 19.8     0 / 0
+  0.30                        19.6 / 19.6     5 / 5
+  0.25                        18.5 / 18.5     45 / 45
+
+Total elapsed: 1420 s
+== after
+Mon Dec  7 04:00:15 UTC 2026
+temp=68.8'C
+throttled=0xd0008
+frequency(48)=1200000000
+               total        used        free      shared  buff/cache   available
+Mem:             904         157         140           6         678         747
+Swap:            903           0         903
+ALL DONE exit=0 Mon Dec  7 04:00:15 UTC 2026

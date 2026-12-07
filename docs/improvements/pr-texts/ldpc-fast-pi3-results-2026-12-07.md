@@ -8,6 +8,8 @@ I ran the requested measurement on a Raspberry Pi 3B+ (I have no Pi 4) with `uti
 
 Conditions: one script run, simulated AWGN channel, 40 frames per mode; the CPU ran at 1.2 GHz at both samples with the soft temperature limit active, so the absolute figures are those of a 3B+ held at 1.2 GHz, not at its maximum; the since-boot under-voltage flags cannot be attributed to this run. The three 0 dB rows above are failing decodes (0 of 40 frames delivered with both decoders), so every decode runs to the iteration limit. This is not a Pi 4, and nothing is claimed about one.
 
+Which kernel ran: the same build on the same Pi logs `LDPC fast decoder on: neon, 13 of 13 OFDM instances` at pool open. I checked that after the run, by starting `mercury` once more with `MERCURY_RX_LDPC_FAST=1`; the script does not print that line in its output yet.
+
 <details><summary>Output of the script's summary block</summary>
 
 ```

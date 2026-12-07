@@ -269,6 +269,13 @@ rx_bandstop = false
 ; true or false (default false).  MERCURY_LDPC_FAST=1 overrides it.
 rx_ldpc_fast = false
 
+; Use a folded burst-acquisition search on the OFDM modes to reduce idle
+; listening CPU.  The search takes the same decisions up to floating-point
+; rounding and costs about 70 kB of memory per receiver instance.  Receiver
+; only: it works with any peer.  Not covered by rx_improvements.  true or
+; false (default false).  MERCURY_ACQ_FOLD=1 overrides it.
+rx_acq_fold = false
+
 ; One more decode attempt for OFDM frames that every other attempt failed
 ; (issue #20).  The receiver's channel estimate rests on 2 pilot symbols per
 ; carrier and frame; here the decoder's own belief about the 4 data symbols
@@ -352,7 +359,8 @@ rx_mfsk_kb_loop = false
 ; station works with any peer, and nothing it transmits changes.  Each key
 ; above can still switch its feature on without this one, and a feature's
 ; environment variable set to 0 switches that feature off even with this
-; on.  true or false (default false).  MERCURY_RX_ALL=1 overrides it.
+; on.  rx_acq_fold is not covered by rx_improvements.  true or false (default
+; false).  MERCURY_RX_ALL=1 overrides it.
 rx_improvements = false
 
 ; TX keying delay in milliseconds (default: 10), waited after PTT ON before

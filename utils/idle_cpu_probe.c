@@ -38,6 +38,7 @@
 #include <math.h>
 
 #include "freedv_api.h"
+#include "modem_freedv.h"
 #include "bench_common.h"
 
 #define FS 8000
@@ -95,6 +96,9 @@ int main(int argc, char **argv) {
   struct freedv *probe = freedv_open(mode);
   if (!probe) return 1;
   freedv_set_frames_per_burst(probe, 1);
+  if (modem_freedv_acq_fold_setting())
+    freedv_set_acq_fold_enable(probe, 1);
+  int fold_on = freedv_get_acq_fold_enable(probe);
   float stock_thresh = freedv_get_timing_mx_thresh(probe);
   freedv_close(probe);
 
@@ -117,12 +121,15 @@ int main(int argc, char **argv) {
   if (step_hz > 0.0)
     printf("coarse grid step %.1f Hz (stock 5), fine window +-%.1f Hz\n",
            step_hz, fine_hz > 0.0 ? fine_hz : 3.0);
+  printf("acquisition fold: %s\n", fold_on ? "on" : "off");
   printf("  thresh  CPU%%   cpu s   syncs   syncs/h  frames  frames/h\n");
 
   for (int it = 0; it < nthresh; it++) {
     struct freedv *rx = freedv_open(mode);
     if (!rx) return 1;
     freedv_set_frames_per_burst(rx, 1);
+    if (modem_freedv_acq_fold_setting())
+      freedv_set_acq_fold_enable(rx, 1);
     freedv_set_timing_mx_thresh(rx, thresh_list[it]);
     if (span > 0.0)
       freedv_set_freq_search_range(rx, (float)-span, (float)span);

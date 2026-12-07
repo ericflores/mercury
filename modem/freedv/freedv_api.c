@@ -1791,6 +1791,15 @@ void freedv_set_acq_fft_enable(struct freedv *f, bool val) {
   if (f != NULL && f->ofdm != NULL) ofdm_set_acq_fft_enable(f->ofdm, val);
 }
 
+void freedv_set_acq_fold_enable(struct freedv *f, int on) {
+  if (f != NULL && f->ofdm != NULL)
+    ofdm_set_acq_fold_enable(f->ofdm, on != 0);
+}
+
+int freedv_get_acq_fold_enable(struct freedv *f) {
+  return (f != NULL && f->ofdm != NULL) ? (f->ofdm->acq_fold_en ? 1 : 0) : 0;
+}
+
 void freedv_set_chanest_alt(struct freedv *f, int mode) {
   if (f != NULL && f->ofdm != NULL && f->rx_syms_alt != NULL)
     ofdm_set_chanest_alt(f->ofdm, mode);

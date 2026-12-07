@@ -205,6 +205,28 @@ static int ldpc_fast_setting(void)
     return e[0] == '1';
 }
 
+/* Folded OFDM burst-acquisition search: 94.7 % of idle instructions were in
+ * acquisition and 74.1 % in kiss_fft, and this selects the cheaper folded
+ * search for receiver instances opened through this backend.  OFF by default:
+ * audio:rx_acq_fold in the ini (modem_freedv_set_acq_fold(), before the
+ * instances are opened) or MERCURY_ACQ_FOLD=1, which wins when set (any other
+ * non-empty value switches it off).  Not part of MERCURY_RX_ALL because its
+ * decisions are the same only up to floating-point rounding. */
+static int g_acq_fold = 0;
+
+void modem_freedv_set_acq_fold(int on)
+{
+    g_acq_fold = on ? 1 : 0;
+}
+
+int modem_freedv_acq_fold_setting(void)
+{
+    const char *e = getenv("MERCURY_ACQ_FOLD");
+    if (!e || !*e)
+        return g_acq_fold;
+    return e[0] == '1';
+}
+
 /* Decision-directed channel estimation (docs/improvements/20): the last
  * decode attempt, from a channel estimate that uses the decoder's own belief
  * about the data symbols as well as the pilots.  Receiver only.  OFF unless
@@ -357,6 +379,8 @@ static void *fdv_open(int mode)
         freedv_set_noise_weight(f, noise_weight_setting());
         freedv_set_ldpc_early_stop(f, early_stop_setting());
         freedv_set_ldpc_fast(f, ldpc_fast_setting());
+        if (modem_freedv_acq_fold_setting())
+            freedv_set_acq_fold_enable(f, 1);
         freedv_set_decision_directed(f, decision_directed_setting());
         if (mode == ARQ_CONTROL_MODE && modem_freedv_known_bits())
             freedv_set_known_bits(f, 1);

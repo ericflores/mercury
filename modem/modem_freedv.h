@@ -43,6 +43,13 @@ void modem_freedv_set_early_stop(int on);
  * Overridden by MERCURY_LDPC_FAST when set. */
 void modem_freedv_set_ldpc_fast(int on);
 
+/* Folded OFDM burst-acquisition search for receiver instances opened through
+ * this backend: same decisions up to floating-point rounding, less idle CPU.
+ * 0 = off (default), 1 = on.  Overridden by MERCURY_ACQ_FOLD when set; not
+ * part of MERCURY_RX_ALL. */
+void modem_freedv_set_acq_fold(int on);
+int  modem_freedv_acq_fold_setting(void);
+
 /* Per-frame telemetry line in the timing log for instances opened from now
  * on: 0 = off (default), 1 = on.  Overridden by MERCURY_CHANSTATS when that
  * is set. */

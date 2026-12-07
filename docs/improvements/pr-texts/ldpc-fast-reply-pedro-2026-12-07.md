@@ -11,7 +11,7 @@ Thanks, Pedro. All five script issues, the logging gap and the nit are fixed in 
 1. **Listening stage.** It is now a labelled control: three alternating stock/fast runs of 60 s, the minimum CPU % per threshold, the false-sync counts next to it, and a line saying that the LDPC decoder barely runs there, so differences are noise. The first row is labelled as the stock threshold. On my machine stock and fast now agree within 0.2 points (1.9 to 2.2 %).
 2. **Failures.** A failed build prints the last 30 lines of its log and exits 1. If mercury does not start, the script prints its log and exits 1. I checked with port 18300 in use: it shows the bind error instead of a shell error. On any failure the logs are kept and their path is printed.
 3. **Runtime.** The header states the two real measurements and that a Pi has not been measured yet. Each stage prints the elapsed time, and the total is printed at the end (293 s here).
-4. **Memory.** The summary line says it is whole-process RSS and why the findings' heap figure is lower. The findings now show both: heap 16.99 → 7.03 MB, RSS +10.1 MB here and +10.0 MB on your i5-8350U (77b69cd, now 99500ed).
+4. **Memory.** The summary line says it is whole-process RSS and why the findings' heap figure is lower. The findings now show both: heap 16.99 → 7.03 MB, RSS +10.1 MB here and +10.0 MB on your i5-8350U (99500ed).
 5. **Model line.** No more "cannot open" on machines without a device tree.
 
 **The logging gap (c856208)**

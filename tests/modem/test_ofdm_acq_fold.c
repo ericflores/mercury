@@ -24,8 +24,8 @@
  *      switch-off record, except windows where the double-precision reference
  *      shows a genuine near tie at the coarse stage (the reference correlation
  *      at the fold's pick within 1e-5 relative of its maximum); those are
- *      counted and printed, at most 3 are tolerated (a paired run over 581,265
- *      windows found one), and anything else fails;
+ *      counted and printed, at most 3 are tolerated (a paired run over
+ *      1,010,642 windows found one), and anything else fails;
  *  (3) end-to-end freedv_rawdatarx call sequences over long multi-burst
  *      streams match call for call and byte for byte.
  *
@@ -861,12 +861,12 @@ static void test_acq_fold_windows(void)
            total_coarse_non_tie, global_coarse_max_rel);
 
     TEST_ASSERT_EQUAL_UINT(0, total_other_diff_wins);
-    /* Paired runs of the fold against the stock search over 581,265 windows
-     * (DATAC16, DATAC15, DATAC1, DATAC17; noise and bursts) found one differing
-     * window, so more than 3 accepted near ties in the 7201 windows of this
-     * test is a defect, not chance; without a bound the acceptance rule, which
-     * looks only at the coarse pick, would hide a fault after the coarse
-     * stage. */
+    /* A paired run of the fold against the stock search over 1,010,642 windows
+     * in nine cases (DATAC16 twice, DATAC15, DATAC1, DATAC17, DATAC4, DATAC3,
+     * QAM16C2, DATAC13; noise and bursts) found one differing window, so more
+     * than 3 accepted near ties in the 7201 windows of this test is a defect,
+     * not chance; without a bound the acceptance rule, which looks only at the
+     * coarse pick, would hide a fault after the coarse stage. */
     TEST_ASSERT_TRUE_MESSAGE(
         total_near_tie_wins <= 3,
         "more accepted near ties than chance allows: a defect after the coarse stage?");

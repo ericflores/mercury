@@ -41,8 +41,8 @@ and the fold allocates nothing. A unit test checks both.
 
 The stock coarse cross-correlation runs once for the preamble and once for
 the postamble. Each pass does 2 forward transforms and 21 inverse transforms
-of 3200 points. That is 46 transforms in all, counting the shared forward
-transform of the receive window twice.
+of 3200 points. That is 46 transforms in all, and the stock code transforms
+the same receive window once in each pass.
 
 The transmit preamble and postamble do not change after `ofdm_create`, and
 both passes transform the same receive window. The fold caches the spectra
@@ -164,12 +164,17 @@ The ratio of the means is 0.59. The two receive workers go from 31.2 and
 25.5 to 19.2 and 13.0 percent of one core. VmData is 315616 kB off and
 316512 kB on, 896 kB more, as on x86-64; resident memory is equal at 27.2 MB.
 
-The board was at 60 to 67 C for the whole run with the firmware's soft
-temperature limit active (`throttled=0xd0008`), so its clock was capped at
-1.2 GHz instead of 1.4 GHz. Off and on alternate and repeat within 1 %, so
-the comparison holds; the absolute figures are those of a warm board at the
-capped clock. The same flags say an under-voltage happened at some time
-since boot, not at any of the five readings.
+At the four readings taken before the build, before the tests, before the
+probe and before the idle runs, the board was at 60.1 to 66.6 C with the
+firmware's soft temperature limit active (`throttled=0xd0008`), which caps
+the clock at 1.2 GHz instead of 1.4 GHz. At the reading after the last run,
+it was at 59.6 C and the limit had lifted (`throttled=0xd0000`). The
+driver's own two readings, before the measurement started and after it
+ended, both show 60.1 C, the limit active and the clock at 1.2 GHz.
+Off and on alternate and repeat within 1 %, so the comparison holds; the
+absolute figures are those of a warm board at the capped clock. The same
+flags say an under-voltage happened at some time since boot, not at any of
+these readings.
 
 The full report was made with `utils/pi_acq_fold.sh` and is
 `results/pi-acq-fold-aarch64-20261208-0559.txt` on `bench-results`.
@@ -179,11 +184,22 @@ The full report was made with `utils/pi_acq_fold.sh` and is
 A search the fold cannot serve runs the stock search and is counted. The
 decline cases are:
 
+- The stock transform-based search is switched off for the instance
+  (`acq_fft_en`); the fold is built on it.
+- The preamble template is missing, or, with postamble detection on, the
+  postamble template is missing.
 - The search grid is too small for the transforms to repay their overhead.
 - No transform length gives the frequency step exactly, or the length is not
   a multiple of the coarse timing step.
 - The frequency grid does not sit on the transform's bins.
 - An allocation failed.
+
+The same conditions are checked when the switch is enabled on an instance
+and again at every search. If they fail when the switch is set, the switch
+stays off on that instance, `ofdm_set_acq_fold_enable` returns false and the
+modem's log line counts the instance as declined; if they fail at a search,
+that search runs the stock code and the instance's counter of declined
+searches goes up.
 
 Every frequency hypothesis must land on an integer transform bin. Otherwise
 rounding can map two hypotheses onto one bin, where they tie exactly. This

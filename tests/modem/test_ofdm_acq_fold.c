@@ -35,8 +35,8 @@
  * prints the table (one line per mode: window count and hash) instead of
  * testing; paste it over acq_fold_golden[].  The hash is FNV-1a 64 over the
  * four fields of each window as four little-endian bytes.  Comparison is done
- * only on x86-64 without fused multiply-add and without fast-math; elsewhere
- * it prints a SKIP line.
+ * only on x86-64 with SSE arithmetic, without fused multiply-add and without
+ * fast-math; elsewhere it prints a SKIP line.
  *
  * Copyright (C) 2026 Rhizomatica
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -658,7 +658,7 @@ static void verify_off_against_golden(const mode_case_t *cases, unsigned n_modes
                                       win_rec_t *const *off_recs,
                                       unsigned total_windows)
 {
-#if defined(__x86_64__) && !defined(__FMA__) && !defined(__FAST_MATH__)
+#if defined(__x86_64__) && !defined(__FMA__) && !defined(__FAST_MATH__) && defined(__SSE2_MATH__)
     (void)audios;
     (void)audio_lens;
     TEST_ASSERT_EQUAL_UINT(
@@ -695,6 +695,9 @@ static void verify_off_against_golden(const mode_case_t *cases, unsigned n_modes
         "built with fused multiply-add (__FMA__): the table was recorded without it";
 #elif defined(__FAST_MATH__)
     const char *skip_reason = "built with fast-math (__FAST_MATH__)";
+#elif !defined(__SSE2_MATH__)
+    const char *skip_reason =
+        "not built with SSE arithmetic (x87 excess precision)";
 #endif
     printf("SKIP golden comparison: %s\n", skip_reason);
     unsigned checked = 0;

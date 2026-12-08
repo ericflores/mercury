@@ -1416,11 +1416,27 @@ try_shm_connect2:
     HLOGI("modem", "Created data buffers for ARQ and BROADCAST datalink, tx/rx paths.");
 
     pthread_mutex_lock(&modem_pool_lock);
+    modem_freedv_acq_fold_counts_reset();
     if (init_mode_pool_locked(frames_per_burst, freedv_verbosity) < 0)
     {
         pthread_mutex_unlock(&modem_pool_lock);
         HLOGE("modem", "Failed to initialize persistent FreeDV pool");
         return -1;
+    }
+    if (modem_freedv_acq_fold_setting())
+    {
+        int fold_active = 0, fold_declined = 0;
+        size_t fold_bytes = 0;
+        modem_freedv_acq_fold_counts(&fold_active, &fold_declined, &fold_bytes);
+        int fold_total = fold_active + fold_declined;
+        if (fold_declined > 0)
+            HLOGW("modem",
+                  "acquisition fold on: %d of %d OFDM receiver instances in the pool use it, %d declined, %zu bytes of extra memory",
+                  fold_active, fold_total, fold_declined, fold_bytes);
+        else
+            HLOGI("modem",
+                  "acquisition fold on: %d of %d OFDM receiver instances in the pool use it, %d declined, %zu bytes of extra memory",
+                  fold_active, fold_total, fold_declined, fold_bytes);
     }
 
     size_t payload_bytes_per_modem_frame = 0;

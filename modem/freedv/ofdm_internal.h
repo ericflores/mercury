@@ -370,22 +370,27 @@ struct OFDM {
   float EsNodB; /* EsNo est used for LDPC decoder */
   char *state_machine;
 
-  /* --- FFT-accelerated burst acquisition search (Mercury) ---
+  /* --- FFT-accelerated burst acquisition search ---
    * The coarse timing/frequency search is a cross-correlation of the receive
-   * window against the frequency-shifted preamble, and doing it by brute force
-   * dominated idle RX CPU (measured 90 % of it).  Done by FFT instead; these
-   * are allocated lazily on first use and sized to acq_nfft.  NULL/0 means the
-   * brute-force path is in use, which is always a valid fallback. */
-  void *acq_fwd;              /* kiss_fft_cfg, forward                    */
+   * window against the frequency-shifted preamble, done by FFT instead of
+   * direct dot products.  Allocated lazily on first search (or eagerly when
+   * ofdm_set_acq_fold_enable enables the folded coarse pass below, which
+   * shares acq_fwd and the leading buffers of acq_buf) and sized to acq_nfft.
+   * NULL/0 means the brute-force path is in use, which is always a valid
+   * fallback. */
+  void *acq_fwd;              /* kiss_fft_cfg, forward (shared by fold)   */
   void *acq_inv;              /* kiss_fft_cfg, inverse                    */
   int   acq_nfft;             /* transform length, 0 = not initialised    */
-  void *acq_buf;              /* one block: a, A, b, B, C, c (6 * nfft)   */
-  bool  acq_fft_en;           /* false forces the brute-force search      */
+  void *acq_buf;              /* 6 * nfft: a, A, b, B, C, c (a,A,b shared)*/
+  bool  acq_fft_en;           /* false forces brute force (and no fold)   */
 
   /* Folded-spectrum burst acquisition search (off by default).  Owned solely
-   * by this instance and allocated lazily when acq_fold_en is true. */
+   * by this instance and prepared eagerly by ofdm_set_acq_fold_enable (and
+   * resized on search if grid parameters later change). */
   bool  acq_fold_en;
   unsigned long acq_fold_used;
+  unsigned long acq_fold_declined;
+  int   acq_fold_fail_alloc_after;
   int   acq_fold_coarse_t[2];
   float acq_fold_coarse_f[2];
   float acq_fold_coarse_mx[2];
@@ -494,6 +499,8 @@ int ofdm_chan_acc_result(const struct ofdm_chan_acc *a, int nc, float row_dt,
 
 /* Extra heap bytes held by this instance for the folded acquisition path. */
 size_t ofdm_acq_fold_bytes(const struct OFDM *ofdm);
+/* Test seam: 0 = never fail; n > 0 = fail the n-th allocation in fold setup. */
+void ofdm_acq_fold_test_fail_alloc(struct OFDM *ofdm, int n);
 
 #ifdef __cplusplus
 }

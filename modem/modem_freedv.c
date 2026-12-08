@@ -205,14 +205,29 @@ static int ldpc_fast_setting(void)
     return e[0] == '1';
 }
 
-/* Folded OFDM burst-acquisition search: 94.7 % of idle instructions were in
- * acquisition and 74.1 % in kiss_fft, and this selects the cheaper folded
- * search for receiver instances opened through this backend.  OFF by default:
- * audio:rx_acq_fold in the ini (modem_freedv_set_acq_fold(), before the
- * instances are opened) or MERCURY_ACQ_FOLD=1, which wins when set (any other
- * non-empty value switches it off).  Not part of MERCURY_RX_ALL because its
- * decisions are the same only up to floating-point rounding. */
+/* Folded OFDM burst-acquisition search.  OFF by default: audio:rx_acq_fold in
+ * the ini (modem_freedv_set_acq_fold(), before the instances are opened) or
+ * MERCURY_ACQ_FOLD=1, which wins when set (any other non-empty value switches
+ * it off).  Not part of MERCURY_RX_ALL because its decisions are the same only
+ * up to floating-point rounding.
+ *
+ * Scope: every OFDM receiver instance opened through the FreeDV backend
+ * (fdv_open below) -- the mode pool opened at start-up (DATAC16 through the
+ * control backend, DATAC15, DATAC13, DATAC4, DATAC3, DATAC1, DATAC17, QAM16C2,
+ * DATAC17W, QAM16C2W, DATAN1, QAM16N1, QAM16N2), the standalone start-up
+ * instance when its mode is not in the pool, and the monitor workers.  It
+ * applies only to the burst-mode search and, per instance, only when its
+ * preconditions hold: a mode whose search grid is too small, or whose
+ * transform length is not a multiple of the coarse timing step of 4, stays on
+ * the old path and is counted as declined.  It does not apply to the MFSK and
+ * PSK modes (no OFDM acquisition), to the FSK_LDPC instance, nor to instances
+ * other code opens with freedv_open directly (such as the mode listing in
+ * common/mercury_cli.c).  The per-mode test table is in
+ * tests/modem/test_acq_fold_switch.c. */
 static int g_acq_fold = 0;
+static atomic_int g_acq_fold_active = 0;
+static atomic_int g_acq_fold_declined = 0;
+static atomic_size_t g_acq_fold_bytes = 0;
 
 void modem_freedv_set_acq_fold(int on)
 {
@@ -225,6 +240,23 @@ int modem_freedv_acq_fold_setting(void)
     if (!e || !*e)
         return g_acq_fold;
     return e[0] == '1';
+}
+
+void modem_freedv_acq_fold_counts_reset(void)
+{
+    atomic_store(&g_acq_fold_active, 0);
+    atomic_store(&g_acq_fold_declined, 0);
+    atomic_store(&g_acq_fold_bytes, 0);
+}
+
+void modem_freedv_acq_fold_counts(int *active, int *declined, size_t *bytes)
+{
+    if (active)
+        *active = atomic_load(&g_acq_fold_active);
+    if (declined)
+        *declined = atomic_load(&g_acq_fold_declined);
+    if (bytes)
+        *bytes = atomic_load(&g_acq_fold_bytes);
 }
 
 /* Decision-directed channel estimation (docs/improvements/20): the last
@@ -380,7 +412,17 @@ static void *fdv_open(int mode)
         freedv_set_ldpc_early_stop(f, early_stop_setting());
         freedv_set_ldpc_fast(f, ldpc_fast_setting());
         if (modem_freedv_acq_fold_setting())
-            freedv_set_acq_fold_enable(f, 1);
+        {
+            if (freedv_set_acq_fold_enable(f, 1))
+            {
+                atomic_fetch_add(&g_acq_fold_active, 1);
+                atomic_fetch_add(&g_acq_fold_bytes, freedv_get_acq_fold_bytes(f));
+            }
+            else
+            {
+                atomic_fetch_add(&g_acq_fold_declined, 1);
+            }
+        }
         freedv_set_decision_directed(f, decision_directed_setting());
         if (mode == ARQ_CONTROL_MODE && modem_freedv_known_bits())
             freedv_set_known_bits(f, 1);

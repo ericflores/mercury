@@ -63,6 +63,7 @@ static int est_timing(struct OFDM *, complex float *, int, int, float *, int *,
                       int);
 static float est_freq_offset_pilot_corr(struct OFDM *, complex float *, int,
                                         int);
+static bool acq_fold_usable(struct OFDM *, int *);
 static int ofdm_sync_search_core(struct OFDM *);
 static void ofdm_demod_core(struct OFDM *, int *);
 static void ofdm_pt_snapshot(struct OFDM *);
@@ -280,6 +281,8 @@ struct OFDM *ofdm_create(const struct OFDM_CONFIG *config) {
   ofdm->acq_fft_en = true; /* FFT acquisition search on by default */
   ofdm->acq_fold_en = false;
   ofdm->acq_fold_used = 0;
+  ofdm->acq_fold_declined = 0;
+  ofdm->acq_fold_fail_alloc_after = 0;
   for (i = 0; i < 2; i++) {
     ofdm->acq_fold_coarse_t[i] = 0;
     ofdm->acq_fold_coarse_f[i] = 0.0f;
@@ -1257,13 +1260,28 @@ void ofdm_set_acq_fft_enable(struct OFDM *ofdm, bool val) {
   ofdm->acq_fft_en = val;
 }
 
-void ofdm_set_acq_fold_enable(struct OFDM *ofdm, bool val) {
-  ofdm->acq_fold_en = val;
+bool ofdm_set_acq_fold_enable(struct OFDM *ofdm, bool val) {
+  if (ofdm == NULL) return false;
+  if (!val) {
+    ofdm->acq_fold_en = false;
+    return false;
+  }
+  if (!acq_fold_usable(ofdm, NULL)) {
+    ofdm->acq_fold_en = false;
+    return false;
+  }
+  ofdm->acq_fold_en = true;
+  return true;
 }
 
 size_t ofdm_acq_fold_bytes(const struct OFDM *ofdm) {
   if (ofdm == NULL) return 0;
   return ofdm->acq_fold_inv_bytes + ofdm->acq_fold_buf_bytes;
+}
+
+void ofdm_acq_fold_test_fail_alloc(struct OFDM *ofdm, int n) {
+  if (ofdm == NULL) return;
+  ofdm->acq_fold_fail_alloc_after = (n > 0) ? n : 0;
 }
 
 void ofdm_set_timing_mx_thresh(struct OFDM *ofdm, float val) {
@@ -1460,13 +1478,26 @@ int ofdm_sync_search_shorts(struct OFDM *ofdm, short *rxbuf_in, float gain) {
  * Returns false when no suitable length exists (fstep not dividing fs, or the
  * transform getting silly), and the caller falls back to brute force.  The
  * fine stage does that: its fstep of 1 Hz would demand an 8000-point transform
- * to save 35 dot products.
+ * to save 35 dot products.  When acq_fold_en is enabled for burst modes,
+ * acq_fold_search_burst() below replaces this per-sequence coarse pass with a
+ * folded-spectrum pass that shares the receive-window forward transform and
+ * caches the template spectra.
  */
 
-/* Minimum brute-force work before the transforms are worth their overhead. */
+/* Coarse timing step (samples) for two-stage burst acquisition. */
+#define OFDM_ACQ_COARSE_TSTEP 4
+/* Minimum brute-force work before the transforms are worth their overhead
+ * (checked by both est_timing_and_freq_fft and acq_fold_usable). */
 #define OFDM_ACQ_FFT_MIN_DOTS 512
 /* Refuse to allocate a silly transform. */
 #define OFDM_ACQ_FFT_MAX 16384
+
+static bool acq_fold_alloc_ok(struct OFDM *ofdm) {
+  if (ofdm->acq_fold_fail_alloc_after > 0) {
+    if (--ofdm->acq_fold_fail_alloc_after == 0) return false;
+  }
+  return true;
+}
 
 static bool acq_fft_len(struct OFDM *ofdm, int Nrx, float fstep, int *nfft_out) {
   if (fstep <= 0.0f) return false;
@@ -1479,7 +1510,8 @@ static bool acq_fft_len(struct OFDM *ofdm, int Nrx, float fstep, int *nfft_out) 
   return true;
 }
 
-static bool acq_fft_prepare(struct OFDM *ofdm, int nfft) {
+static bool acq_fft_prepare_inner(struct OFDM *ofdm, int nfft,
+                                  bool fold_setup) {
   if (ofdm->acq_nfft == nfft && ofdm->acq_fwd && ofdm->acq_inv && ofdm->acq_buf)
     return true;
 
@@ -1488,9 +1520,15 @@ static bool acq_fft_prepare(struct OFDM *ofdm, int nfft) {
   if (ofdm->acq_buf) { FREE(ofdm->acq_buf); ofdm->acq_buf = NULL; }
   ofdm->acq_nfft = 0;
 
-  kiss_fft_cfg fwd = kiss_fft_alloc(nfft, 0, NULL, NULL);
-  kiss_fft_cfg inv = kiss_fft_alloc(nfft, 1, NULL, NULL);
-  kiss_fft_cpx *buf = (kiss_fft_cpx *)MALLOC(sizeof(kiss_fft_cpx) * 6 * nfft);
+  kiss_fft_cfg fwd = NULL;
+  kiss_fft_cfg inv = NULL;
+  kiss_fft_cpx *buf = NULL;
+  if (!fold_setup || acq_fold_alloc_ok(ofdm))
+    fwd = kiss_fft_alloc(nfft, 0, NULL, NULL);
+  if (fwd && (!fold_setup || acq_fold_alloc_ok(ofdm)))
+    inv = kiss_fft_alloc(nfft, 1, NULL, NULL);
+  if (inv && (!fold_setup || acq_fold_alloc_ok(ofdm)))
+    buf = (kiss_fft_cpx *)MALLOC(sizeof(kiss_fft_cpx) * 6 * (size_t)nfft);
   if (!fwd || !inv || !buf) {
     if (fwd) KISS_FFT_FREE(fwd);
     if (inv) KISS_FFT_FREE(inv);
@@ -1502,6 +1540,10 @@ static bool acq_fft_prepare(struct OFDM *ofdm, int nfft) {
   ofdm->acq_buf = buf;
   ofdm->acq_nfft = nfft;
   return true;
+}
+
+static bool acq_fft_prepare(struct OFDM *ofdm, int nfft) {
+  return acq_fft_prepare_inner(ofdm, nfft, false);
 }
 
 static bool est_timing_and_freq_fft(struct OFDM *ofdm, int *t_est,
@@ -1577,6 +1619,17 @@ static bool est_timing_and_freq_fft(struct OFDM *ofdm, int *t_est,
   return true;
 }
 
+static float acq_timing_mx_from_corr(const complex float *known,
+                                     const complex float *rx, int t_est,
+                                     int Npsam, float mx_fft) {
+  float mag1 = 0, mag2 = 0;
+  for (int i = 0; i < Npsam; i++) {
+    mag1 += cabsf(known[i] * conjf(known[i]));
+    mag2 += cabsf(rx[i + t_est] * conjf(rx[i + t_est]));
+  }
+  return mx_fft * mx_fft / (mag1 * mag2 + 1E-12);
+}
+
 /* Joint estimation of timing and freq used for burst data acquisition */
 
 static float est_timing_and_freq(struct OFDM *ofdm, int *t_est, float *foff_est,
@@ -1586,18 +1639,15 @@ static float est_timing_and_freq(struct OFDM *ofdm, int *t_est, float *foff_est,
                                  float fstep) {
   /* Same search by FFT when the grid is big enough to pay for the transforms
    * and an exact-bin length exists; identical (t_est, foff_est, timing_mx).
-   * Falls through to the direct loop below otherwise. */
+   * Falls through to the direct loop below otherwise.  When acq_fold_en is
+   * active, burst acquisition runs acq_fold_search_burst() for the coarse
+   * stage and calls this function only for the fine stage. */
   {
     float mx_fft;
     if (est_timing_and_freq_fft(ofdm, t_est, foff_est, &mx_fft, rx, Nrx,
                                 known_samples, Npsam, tstep, fmin, fmax,
                                 fstep)) {
-      float mag1 = 0, mag2 = 0;
-      for (int i = 0; i < Npsam; i++) {
-        mag1 += cabsf(known_samples[i] * conjf(known_samples[i]));
-        mag2 += cabsf(rx[i + *t_est] * conjf(rx[i + *t_est]));
-      }
-      return mx_fft * mx_fft / (mag1 * mag2 + 1E-12);
+      return acq_timing_mx_from_corr(known_samples, rx, *t_est, Npsam, mx_fft);
     }
   }
 
@@ -1624,18 +1674,31 @@ static float est_timing_and_freq(struct OFDM *ofdm, int *t_est, float *foff_est,
   }
 
   /* obtain normalised real number for timing_mx */
-  float mag1 = 0, mag2 = 0;
-  for (int i = 0; i < Npsam; i++) {
-    mag1 += cabsf(known_samples[i] * conjf(known_samples[i]));
-    mag2 += cabsf(rx[i + *t_est] * conjf(rx[i + *t_est]));
-  }
-  float timing_mx = max_corr * max_corr / (mag1 * mag2 + 1E-12);
+  float timing_mx =
+      acq_timing_mx_from_corr(known_samples, rx, *t_est, Npsam, max_corr);
   if (ofdm->verbose > 2) {
     fprintf(stderr, "  t_est: %4d timing:mx: %f foff_est: %f\n", *t_est,
             (double)timing_mx, (double)*foff_est);
   }
 
   return timing_mx;
+}
+
+static void acq_fine_stage(struct OFDM *ofdm, complex float *rx, int n,
+                           complex float *known_sequence, int tstep,
+                           float fstep, int *ct_est, float *foff_est,
+                           float *timing_mx) {
+  float fine_hz = (ofdm->freq_search_fine > 0.0f) ? ofdm->freq_search_fine
+                                                   : ceilf(fstep / 2.0);
+  float fmin = *foff_est - fine_hz;
+  float fmax = *foff_est + fine_hz;
+  int fine_st = n + *ct_est - tstep / 2.0;
+  *timing_mx = est_timing_and_freq(
+      ofdm, ct_est, foff_est, &rx[fine_st], ofdm->samplesperframe + tstep,
+      known_sequence, ofdm->samplesperframe, 1, fmin, fmax, 1.0);
+
+  // refer ct_est to nominal start of frame rx[n]
+  *ct_est += fine_st - n;
 }
 
 /* Two stage burst mode acquisition  */
@@ -1648,7 +1711,7 @@ static void burst_acquisition_detector(struct OFDM *ofdm, complex float *rx,
   int tstep;
 
   // initial search over coarse grid
-  tstep = 4;
+  tstep = OFDM_ACQ_COARSE_TSTEP;
   fstep = ofdm->freq_search_step;
   fmin = ofdm->fmin;
   fmax = ofdm->fmax;
@@ -1657,40 +1720,30 @@ static void burst_acquisition_detector(struct OFDM *ofdm, complex float *rx,
       ofdm->samplesperframe, tstep, fmin, fmax, fstep);
 
   // refine estimate over finer grid
-  float fine_hz = (ofdm->freq_search_fine > 0.0f) ? ofdm->freq_search_fine
-                                                   : ceilf(fstep / 2.0);
-  fmin = *foff_est - fine_hz;
-  fmax = *foff_est + fine_hz;
-  int fine_st = n + *ct_est - tstep / 2.0;
-  *timing_mx = est_timing_and_freq(
-      ofdm, ct_est, foff_est, &rx[fine_st], ofdm->samplesperframe + tstep,
-      known_sequence, ofdm->samplesperframe, 1, fmin, fmax, 1.0);
-
-  // refer ct_est to nominal start of frame rx[n]
-  *ct_est += fine_st - n;
+  acq_fine_stage(ofdm, rx, n, known_sequence, tstep, fstep, ct_est, foff_est,
+                 timing_mx);
 }
 
 /* ---- Folded-spectrum burst acquisition search -------------------------
  *
- * On an idle receiver listening continuously for bursts, 94.7 % of all
- * instructions executed by the process sit under ofdm_sync_search ->
- * burst_acquisition_detector -> est_timing_and_freq, with 74.1 % inside
- * kiss_fft.  Each search (every 880 samples for DATAC16 / DATAC15) runs the
- * coarse FFT cross-correlation once for the preamble and once for the
- * postamble: 2 forward FFTs + 21 inverse FFTs per pass, or 46 FFTs of 3200
- * points per search, even though:
- *  1. tx_preamble and tx_postamble do not change after ofdm_create;
- *  2. both passes transform the identical receive window &rxbuf[st];
- *  3. the coarse scan only reads every tstep-th lag (tstep = 4), and by the
- *     DFT decimation identity IDFT_N(C)[u * tstep] = IDFT_{N/tstep}(C_fold)[u]
- *     where C_fold[j] = sum_{r=0}^{tstep-1} C[j + r * (N / tstep)].
+ * With the stock FFT search, each burst acquisition search runs the coarse
+ * cross-correlation once for the preamble and once for the postamble, doing
+ * 2 forward transforms and 21 inverse transforms of 3200 points for each of
+ * preamble and postamble (46 in all, counting the shared forward transform of
+ * the window twice), even though:
+ *  - tx_preamble and tx_postamble do not change after ofdm_create;
+ *  - both passes transform the identical receive window &rxbuf[st];
+ *  - the coarse scan only reads every tstep-th lag, and by the DFT decimation
+ *    identity the decimated inverse transform equals the inverse transform of
+ *    length N / tstep applied to the spectrum folded across tstep blocks of
+ *    length N / tstep.
  *
- * This path replaces the 46 transforms of 3200 points with 1 forward transform
- * of 3200 points plus 42 inverse transforms of 800 points (when postamble
- * detection is on), folds the frequency-shifted product without modulo
- * divisions, and then runs the existing fine stage unchanged.  Gated behind
- * ofdm->acq_fold_en (off by default) so the stock path executes unchanged when
- * disabled or when any precondition is not met. */
+ * When postamble detection is on, this path does 1 forward transform of 3200
+ * points and 42 inverse transforms of 800 points, folds the frequency-shifted
+ * product without modulo divisions, and then runs the shared fine stage
+ * acq_fine_stage().  Gated behind ofdm->acq_fold_en (off by default) so the
+ * stock path executes unchanged when disabled or when any precondition is not
+ * met. */
 
 static uint64_t acq_fnv1a_64(const void *data, size_t nbytes) {
   const uint8_t *p = (const uint8_t *)data;
@@ -1711,10 +1764,14 @@ static bool acq_fold_prepare(struct OFDM *ofdm, int nfft, int tstep) {
   int nfft_dec = nfft / tstep;
   size_t inv_bytes = 0;
   (void)kiss_fft_alloc(nfft_dec, 1, NULL, &inv_bytes);
-  kiss_fft_cfg inv_dec = kiss_fft_alloc(nfft_dec, 1, NULL, NULL);
   size_t buf_bytes =
       sizeof(kiss_fft_cpx) * (size_t)(2 * nfft + 2 * nfft_dec);
-  kiss_fft_cpx *fold_buf = (kiss_fft_cpx *)MALLOC(buf_bytes);
+  kiss_fft_cfg inv_dec = NULL;
+  kiss_fft_cpx *fold_buf = NULL;
+  if (acq_fold_alloc_ok(ofdm))
+    inv_dec = kiss_fft_alloc(nfft_dec, 1, NULL, NULL);
+  if (inv_dec && acq_fold_alloc_ok(ofdm))
+    fold_buf = (kiss_fft_cpx *)MALLOC(buf_bytes);
   if (!inv_dec || !fold_buf) {
     if (inv_dec) KISS_FFT_FREE(inv_dec);
     if (fold_buf) FREE(fold_buf);
@@ -1731,6 +1788,52 @@ static bool acq_fold_prepare(struct OFDM *ofdm, int nfft, int tstep) {
   ofdm->acq_fold_buf_bytes = buf_bytes;
   ofdm->acq_cache_pre.valid = false;
   ofdm->acq_cache_post.valid = false;
+  return true;
+}
+
+static bool acq_fold_usable(struct OFDM *ofdm, int *nfft_out) {
+  if (ofdm == NULL) return false;
+  /* Do not test data_mode == "burst" here: the setter is called right after
+   * the instance is opened, before freedv_set_frames_per_burst() sets
+   * data_mode = "burst" and postambledetectoren.  The folded search itself is
+   * only reached in burst mode via ofdm_sync_search_burst(). */
+  if (!ofdm->acq_fft_en) return false;
+  if (ofdm->tx_preamble == NULL) return false;
+  if (ofdm->postambledetectoren && ofdm->tx_postamble == NULL) return false;
+
+  const int tstep = OFDM_ACQ_COARSE_TSTEP;
+  const float fstep = ofdm->freq_search_step;
+  const float fmin = ofdm->fmin;
+  const float fmax = ofdm->fmax;
+  const int Nrx = 2 * ofdm->samplesperframe;
+  const int Npsam = ofdm->samplesperframe;
+  const int Ncorr = Nrx - Npsam + 1;
+  if (Ncorr <= 0 || tstep <= 0 || fstep <= 0.0f || fmax < fmin) return false;
+
+  int nfreq = (int)floorf((fmax - fmin) / fstep) + 1;
+  int nt = (Ncorr + tstep - 1) / tstep;
+  if ((int64_t)nfreq * (int64_t)nt < OFDM_ACQ_FFT_MIN_DOTS) return false;
+
+  int nfft = 0;
+  if (!acq_fft_len(ofdm, Nrx, fstep, &nfft)) return false;
+  if (nfft <= 0 || (nfft % tstep) != 0) return false;
+
+  int hyp_guard = 0;
+  for (float afcoarse = fmin; afcoarse <= fmax; afcoarse += fstep) {
+    if (++hyp_guard > 100000) return false;
+    int64_t k0 = llrint((double)nfft * (double)afcoarse / (double)ofdm->fs);
+    if (k0 <= -(int64_t)nfft || k0 >= (int64_t)nfft) return false;
+  }
+
+  int prev_acq_nfft = ofdm->acq_nfft;
+  if (!acq_fft_prepare_inner(ofdm, nfft, true)) return false;
+  if (prev_acq_nfft != nfft) {
+    ofdm->acq_cache_pre.valid = false;
+    ofdm->acq_cache_post.valid = false;
+  }
+  if (!acq_fold_prepare(ofdm, nfft, tstep)) return false;
+
+  if (nfft_out != NULL) *nfft_out = nfft;
   return true;
 }
 
@@ -1761,8 +1864,8 @@ static void acq_fold_ensure_template(struct OFDM *ofdm,
 }
 
 static float acq_fold_coarse_one(struct OFDM *ofdm, int *t_est, float *foff_est,
-                                 const COMP *rx, int Nrx,
-                                 const COMP *known_samples, int Npsam,
+                                 const complex float *rx, int Nrx,
+                                 const complex float *known_samples, int Npsam,
                                  const kiss_fft_cpx *A, const kiss_fft_cpx *B,
                                  kiss_fft_cpx *C_fold, kiss_fft_cpx *c_dec,
                                  int nfft, int tstep, float fmin, float fmax,
@@ -1774,7 +1877,7 @@ static float acq_fold_coarse_one(struct OFDM *ofdm, int *t_est, float *foff_est,
   *foff_est = 0.0f;
 
   for (float afcoarse = fmin; afcoarse <= fmax; afcoarse += fstep) {
-    int k0 = (int)lrint((double)nfft * (double)afcoarse / (double)ofdm->fs);
+    int k0 = (int)llrint((double)nfft * (double)afcoarse / (double)ofdm->fs);
     int ks = -k0;
     if (ks < 0) ks += nfft;
 
@@ -1826,73 +1929,25 @@ static float acq_fold_coarse_one(struct OFDM *ofdm, int *t_est, float *foff_est,
   /* kiss_fft's inverse is unnormalised; the folded sum retains the full nfft
    * scale factor. */
   float mx_fft = sqrtf(max_corr_sq) / (float)nfft;
-  float mag1 = 0, mag2 = 0;
-  for (int i = 0; i < Npsam; i++) {
-    float kr = known_samples[i].real, ki = known_samples[i].imag;
-    float rr = rx[i + *t_est].real, ri = rx[i + *t_est].imag;
-    mag1 += hypotf(kr * kr + ki * ki, 0.0f);
-    mag2 += hypotf(rr * rr + ri * ri, 0.0f);
+  return acq_timing_mx_from_corr(known_samples, rx, *t_est, Npsam, mx_fft);
+}
+
+static bool acq_fold_search_burst(struct OFDM *ofdm, int st, int *pre_ct_out,
+                                  float *pre_foff_out, float *pre_mx_out,
+                                  int *post_ct_out, float *post_foff_out,
+                                  float *post_mx_out) {
+  int nfft = 0;
+  if (!acq_fold_usable(ofdm, &nfft)) {
+    ofdm->acq_fold_declined++;
+    return false;
   }
-  return mx_fft * mx_fft / (mag1 * mag2 + 1E-12);
-}
 
-static void acq_fold_refine_one(struct OFDM *ofdm, COMP *rx, int n,
-                                COMP *known_sequence, int tstep,
-                                float fstep, int *ct_est, float *foff_est,
-                                float *timing_mx) {
-  float fine_hz = (ofdm->freq_search_fine > 0.0f) ? ofdm->freq_search_fine
-                                                   : ceilf(fstep / 2.0);
-  float fmin = *foff_est - fine_hz;
-  float fmax = *foff_est + fine_hz;
-  int fine_st = n + *ct_est - tstep / 2.0;
-  *timing_mx = est_timing_and_freq(
-      ofdm, ct_est, foff_est, &ofdm->rxbuf[fine_st],
-      ofdm->samplesperframe + tstep, (void *)known_sequence,
-      ofdm->samplesperframe, 1, fmin, fmax, 1.0);
-  (void)rx;
-  *ct_est += fine_st - n;
-}
-
-static __attribute__((noinline)) bool
-acq_fold_search_burst(struct OFDM *ofdm, int st, int *pre_ct_out,
-                      float *pre_foff_out, float *pre_mx_out, int *post_ct_out,
-                      float *post_foff_out, float *post_mx_out) {
-  if (!ofdm->acq_fft_en) return false;
-  if (ofdm->tx_preamble == NULL) return false;
-  if (ofdm->postambledetectoren && ofdm->tx_postamble == NULL) return false;
-
-  const int tstep = 4;
+  const int tstep = OFDM_ACQ_COARSE_TSTEP;
   const float fstep = ofdm->freq_search_step;
   const float fmin = ofdm->fmin;
   const float fmax = ofdm->fmax;
   const int Nrx = 2 * ofdm->samplesperframe;
   const int Npsam = ofdm->samplesperframe;
-  const int Ncorr = Nrx - Npsam + 1;
-  if (Ncorr <= 0 || tstep <= 0 || fstep <= 0.0f || fmax < fmin) return false;
-
-  int nfreq = (int)floorf((fmax - fmin) / fstep) + 1;
-  int nt = (Ncorr + tstep - 1) / tstep;
-  if ((long)nfreq * nt < OFDM_ACQ_FFT_MIN_DOTS) return false;
-
-  int nfft = 0;
-  if (!acq_fft_len(ofdm, Nrx, fstep, &nfft)) return false;
-  if (nfft <= 0 || (nfft % tstep) != 0) return false;
-
-  int hyp_guard = 0;
-  for (float afcoarse = fmin; afcoarse <= fmax; afcoarse += fstep) {
-    if (++hyp_guard > 100000) return false;
-    long k0 = lrint((double)nfft * (double)afcoarse / (double)ofdm->fs);
-    if (k0 <= -(long)nfft || k0 >= (long)nfft) return false;
-  }
-
-  int prev_acq_nfft = ofdm->acq_nfft;
-  if (!acq_fft_prepare(ofdm, nfft)) return false;
-  if (prev_acq_nfft != nfft) {
-    ofdm->acq_cache_pre.valid = false;
-    ofdm->acq_cache_post.valid = false;
-  }
-  if (!acq_fold_prepare(ofdm, nfft, tstep)) return false;
-
   int nfft_dec = nfft / tstep;
   kiss_fft_cpx *B_pre = (kiss_fft_cpx *)ofdm->acq_fold_buf;
   kiss_fft_cpx *B_post = B_pre + nfft;
@@ -1913,10 +1968,10 @@ acq_fold_search_burst(struct OFDM *ofdm, int st, int *pre_ct_out,
   kiss_fft_cpx *a = (kiss_fft_cpx *)ofdm->acq_buf;
   kiss_fft_cpx *A = a + nfft;
   memset(a, 0, sizeof(kiss_fft_cpx) * (size_t)nfft);
-  const COMP *rx_win = (const COMP *)(const void *)&ofdm->rxbuf[st];
+  const complex float *rx_win = &ofdm->rxbuf[st];
   for (int i = 0; i < Nrx; i++) {
-    a[i].r = rx_win[i].real;
-    a[i].i = rx_win[i].imag;
+    a[i].r = crealf(rx_win[i]);
+    a[i].i = cimagf(rx_win[i]);
   }
   kiss_fft((kiss_fft_cfg)ofdm->acq_fwd, a, A);
 
@@ -1924,7 +1979,7 @@ acq_fold_search_burst(struct OFDM *ofdm, int st, int *pre_ct_out,
   float pre_foff = 0.0f;
   float pre_mx = acq_fold_coarse_one(
       ofdm, &pre_ct, &pre_foff, rx_win, Nrx,
-      ofdm->tx_preamble, Npsam, A, B_pre, C_fold, c_dec,
+      (const complex float *)ofdm->tx_preamble, Npsam, A, B_pre, C_fold, c_dec,
       nfft, tstep, fmin, fmax, fstep);
 
   int post_ct = 0;
@@ -1933,7 +1988,7 @@ acq_fold_search_burst(struct OFDM *ofdm, int st, int *pre_ct_out,
   if (ofdm->postambledetectoren) {
     post_mx = acq_fold_coarse_one(
         ofdm, &post_ct, &post_foff, rx_win, Nrx,
-        ofdm->tx_postamble, Npsam, A, B_post, C_fold,
+        (const complex float *)ofdm->tx_postamble, Npsam, A, B_post, C_fold,
         c_dec, nfft, tstep, fmin, fmax, fstep);
   }
 
@@ -1950,13 +2005,11 @@ acq_fold_search_burst(struct OFDM *ofdm, int st, int *pre_ct_out,
     ofdm->acq_fold_coarse_mx[1] = 0.0f;
   }
 
-  acq_fold_refine_one(ofdm, (COMP *)(void *)ofdm->rxbuf, st,
-                      ofdm->tx_preamble, tstep, fstep,
-                      &pre_ct, &pre_foff, &pre_mx);
+  acq_fine_stage(ofdm, ofdm->rxbuf, st, (complex float *)ofdm->tx_preamble,
+                 tstep, fstep, &pre_ct, &pre_foff, &pre_mx);
   if (ofdm->postambledetectoren) {
-    acq_fold_refine_one(ofdm, (COMP *)(void *)ofdm->rxbuf, st,
-                        ofdm->tx_postamble, tstep, fstep,
-                        &post_ct, &post_foff, &post_mx);
+    acq_fine_stage(ofdm, ofdm->rxbuf, st, (complex float *)ofdm->tx_postamble,
+                   tstep, fstep, &post_ct, &post_foff, &post_mx);
   }
 
   *pre_ct_out = pre_ct;

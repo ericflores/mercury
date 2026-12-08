@@ -270,10 +270,17 @@ rx_bandstop = false
 rx_ldpc_fast = false
 
 ; Use a folded burst-acquisition search on the OFDM modes to reduce idle
-; listening CPU.  The search takes the same decisions up to floating-point
-; rounding and costs about 70 kB of memory per receiver instance.  Receiver
-; only: it works with any peer.  Not covered by rx_improvements.  true or
-; false (default false).  MERCURY_ACQ_FOLD=1 overrides it.
+; listening CPU.  It applies to every OFDM receiver instance opened through
+; the FreeDV backend (the pooled OFDM modes including DATAC16 via the control
+; backend, any standalone non-pooled OFDM startup mode, and the monitor
+; workers), only for burst-mode search and only when the instance's search
+; grid is large enough and its transform length is a multiple of 4 (otherwise
+; the instance stays on the stock path and is logged as declined).  It does
+; not apply to MFSK, PSK, FSK_LDPC, or instances opened outside the backend
+; such as the CLI mode listing.  The search takes the same decisions up to
+; floating-point rounding, is receiver-only, and is not covered by
+; rx_improvements.  true or false (default false).  MERCURY_ACQ_FOLD=1
+; overrides it.
 rx_acq_fold = false
 
 ; One more decode attempt for OFDM frames that every other attempt failed

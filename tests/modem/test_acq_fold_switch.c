@@ -115,6 +115,28 @@ static void test_switch_reaches_backend_instances(void)
     unsetenv("MERCURY_RX_ALL");
 }
 
+static void fill_noise_and_burst(short *chunk, int nin, const struct OFDM *o, int step)
+{
+    for (int k = 0; k < nin; k++)
+        chunk[k] = (short)(300.0 * gauss());
+    if ((step % 4) == 2 && o->tx_preamble != NULL) {
+        int n = o->samplesperframe < nin ? o->samplesperframe : nin;
+        for (int k = 0; k < n; k++) {
+            double v = (double)chunk[k] + 0.15 * (double)o->tx_preamble[k].real;
+            if (v > 32767.0) v = 32767.0;
+            if (v < -32768.0) v = -32768.0;
+            chunk[k] = (short)v;
+        }
+    }
+}
+
+static void assert_search_bitwise_equal(const struct OFDM *a, const struct OFDM *b)
+{
+    TEST_ASSERT_EQUAL_INT(a->ct_est, b->ct_est);
+    TEST_ASSERT_EQUAL_INT(0, memcmp(&a->foff_est_hz, &b->foff_est_hz, sizeof(float)));
+    TEST_ASSERT_EQUAL_INT(0, memcmp(&a->timing_mx, &b->timing_mx, sizeof(float)));
+}
+
 static void test_enabled_runs_fold_on_noise(void)
 {
     unsetenv("MERCURY_ACQ_FOLD");
@@ -131,6 +153,228 @@ static void test_enabled_runs_fold_on_noise(void)
     modem_freedv_set_acq_fold(0);
 }
 
+static void test_alloc_failure(void)
+{
+    for (int fail_at = 1; fail_at <= 3; fail_at++) {
+        struct freedv *f = freedv_open(FREEDV_MODE_DATAC16);
+        TEST_ASSERT_NOT_NULL(f);
+        freedv_set_frames_per_burst(f, 1);
+        ofdm_acq_fold_test_fail_alloc(f->ofdm, fail_at);
+        int ret = freedv_set_acq_fold_enable(f, 1);
+        int en = freedv_get_acq_fold_enable(f);
+        size_t bytes = freedv_get_acq_fold_bytes(f);
+        feed_noise_frames(f, 40);
+        unsigned long used = f->ofdm->acq_fold_used;
+        printf("alloc_fail(%d): ret=%d en=%d bytes=%zu fold_used=%lu\n",
+               fail_at, ret, en, bytes, used);
+        TEST_ASSERT_EQUAL_INT(0, ret);
+        TEST_ASSERT_EQUAL_INT(0, en);
+        TEST_ASSERT_EQUAL_UINT(0, (unsigned)bytes);
+        TEST_ASSERT_EQUAL_UINT(0, (unsigned)used);
+        freedv_close(f);
+    }
+
+    struct freedv *f = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f);
+    freedv_set_frames_per_burst(f, 1);
+    ofdm_acq_fold_test_fail_alloc(f->ofdm, 100);
+    int ret = freedv_set_acq_fold_enable(f, 1);
+    ofdm_acq_fold_test_fail_alloc(f->ofdm, 0);
+    int en = freedv_get_acq_fold_enable(f);
+    size_t bytes = freedv_get_acq_fold_bytes(f);
+    feed_noise_frames(f, 40);
+    unsigned long used = f->ofdm->acq_fold_used;
+    printf("alloc_fail(100): ret=%d en=%d bytes=%zu fold_used=%lu\n",
+           ret, en, bytes, used);
+    TEST_ASSERT_EQUAL_INT(1, ret);
+    TEST_ASSERT_EQUAL_INT(1, en);
+    TEST_ASSERT_TRUE(bytes > 0);
+    TEST_ASSERT_TRUE(used > 0);
+    freedv_close(f);
+}
+
+static void test_cache_invalidation(void)
+{
+    short chunk[32768];
+    struct freedv *f_on = freedv_open(FREEDV_MODE_DATAC16);
+    struct freedv *f_off = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f_on);
+    TEST_ASSERT_NOT_NULL(f_off);
+    freedv_set_frames_per_burst(f_on, 1);
+    freedv_set_frames_per_burst(f_off, 1);
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_on, 1));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_off, 0));
+
+    for (int i = 0; i < 20; i++) {
+        int nin = ofdm_get_nin(f_on->ofdm);
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_off->ofdm));
+        TEST_ASSERT_TRUE(nin <= (int)(sizeof(chunk) / sizeof(chunk[0])));
+        fill_noise_and_burst(chunk, nin, f_on->ofdm, i);
+        ofdm_sync_search_shorts(f_on->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_off->ofdm, chunk, 1.0f);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+
+    int nmut = f_on->ofdm->samplesperframe < 32 ? f_on->ofdm->samplesperframe : 32;
+    for (int k = 0; k < nmut; k++) {
+        COMP s;
+        s.real = -f_on->ofdm->tx_preamble[k].imag * 1.25f + 500.0f;
+        s.imag = f_on->ofdm->tx_preamble[k].real * 0.75f - 250.0f;
+        f_on->ofdm->tx_preamble[k] = s;
+        f_off->ofdm->tx_preamble[k] = s;
+    }
+
+    unsigned long used_mid = f_on->ofdm->acq_fold_used;
+    for (int i = 20; i < 40; i++) {
+        int nin = ofdm_get_nin(f_on->ofdm);
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_off->ofdm));
+        TEST_ASSERT_TRUE(nin <= (int)(sizeof(chunk) / sizeof(chunk[0])));
+        fill_noise_and_burst(chunk, nin, f_on->ofdm, i);
+        ofdm_sync_search_shorts(f_on->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_off->ofdm, chunk, 1.0f);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+
+    printf("cache_invalidation: used_mid=%lu used_end=%lu last_ct=%d last_foff=%.3f last_mx=%.6f\n",
+           used_mid, f_on->ofdm->acq_fold_used, f_on->ofdm->ct_est,
+           (double)f_on->ofdm->foff_est_hz, (double)f_on->ofdm->timing_mx);
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)(f_on->ofdm->acq_fold_used - used_mid));
+
+    freedv_close(f_on);
+    freedv_close(f_off);
+}
+
+static void test_nfft_change(void)
+{
+    short chunk[32768];
+    struct freedv *f_on = freedv_open(FREEDV_MODE_DATAC16);
+    struct freedv *f_off = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f_on);
+    TEST_ASSERT_NOT_NULL(f_off);
+    freedv_set_frames_per_burst(f_on, 1);
+    freedv_set_frames_per_burst(f_off, 1);
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_on, 1));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_off, 0));
+
+    for (int i = 0; i < 20; i++) {
+        int nin = ofdm_get_nin(f_on->ofdm);
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_off->ofdm));
+        TEST_ASSERT_TRUE(nin <= (int)(sizeof(chunk) / sizeof(chunk[0])));
+        fill_noise_and_burst(chunk, nin, f_on->ofdm, i);
+        ofdm_sync_search_shorts(f_on->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_off->ofdm, chunk, 1.0f);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+
+    int nfft_before = f_on->ofdm->acq_nfft;
+    unsigned long used_before = f_on->ofdm->acq_fold_used;
+    unsigned long decl_before = freedv_get_acq_fold_declined(f_on);
+
+    ofdm_set_freq_search_step(f_on->ofdm, 4.0f);
+    ofdm_set_freq_search_step(f_off->ofdm, 4.0f);
+
+    for (int i = 20; i < 40; i++) {
+        int nin = ofdm_get_nin(f_on->ofdm);
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_off->ofdm));
+        TEST_ASSERT_TRUE(nin <= (int)(sizeof(chunk) / sizeof(chunk[0])));
+        fill_noise_and_burst(chunk, nin, f_on->ofdm, i);
+        ofdm_sync_search_shorts(f_on->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_off->ofdm, chunk, 1.0f);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+
+    int nfft_after = f_on->ofdm->acq_nfft;
+    unsigned long used_delta = f_on->ofdm->acq_fold_used - used_before;
+    unsigned long decl_delta = freedv_get_acq_fold_declined(f_on) - decl_before;
+    const char *which = (used_delta > 0) ? "acq_fold_used" : "acq_fold_declined";
+    printf("nfft_change: nfft %d->%d, grew=%s (used_delta=%lu, declined_delta=%lu)\n",
+           nfft_before, nfft_after, which, used_delta, decl_delta);
+
+    TEST_ASSERT_EQUAL_INT(2000, nfft_after);
+    TEST_ASSERT_TRUE((used_delta == 20 && decl_delta == 0) ||
+                     (used_delta == 0 && decl_delta == 20));
+
+    freedv_close(f_on);
+    freedv_close(f_off);
+}
+
+static void test_per_mode_table(void)
+{
+    static const struct {
+        const char *name;
+        int mode;
+    } table[] = {
+#ifdef FREEDV_MODE_DATAC16
+        { "DATAC16",  FREEDV_MODE_DATAC16  },
+#endif
+#ifdef FREEDV_MODE_DATAC15
+        { "DATAC15",  FREEDV_MODE_DATAC15  },
+#endif
+#ifdef FREEDV_MODE_DATAC13
+        { "DATAC13",  FREEDV_MODE_DATAC13  },
+#endif
+#ifdef FREEDV_MODE_DATAC4
+        { "DATAC4",   FREEDV_MODE_DATAC4   },
+#endif
+#ifdef FREEDV_MODE_DATAC3
+        { "DATAC3",   FREEDV_MODE_DATAC3   },
+#endif
+#ifdef FREEDV_MODE_DATAC1
+        { "DATAC1",   FREEDV_MODE_DATAC1   },
+#endif
+#ifdef FREEDV_MODE_DATAC17
+        { "DATAC17",  FREEDV_MODE_DATAC17  },
+#endif
+#ifdef FREEDV_MODE_QAM16C2
+        { "QAM16C2",  FREEDV_MODE_QAM16C2  },
+#endif
+#ifdef FREEDV_MODE_DATAC17W
+        { "DATAC17W", FREEDV_MODE_DATAC17W },
+#endif
+#ifdef FREEDV_MODE_QAM16C2W
+        { "QAM16C2W", FREEDV_MODE_QAM16C2W },
+#endif
+#ifdef FREEDV_MODE_DATAN1
+        { "DATAN1",   FREEDV_MODE_DATAN1   },
+#endif
+#ifdef FREEDV_MODE_QAM16N1
+        { "QAM16N1",  FREEDV_MODE_QAM16N1  },
+#endif
+#ifdef FREEDV_MODE_QAM16N2
+        { "QAM16N2",  FREEDV_MODE_QAM16N2  },
+#endif
+    };
+
+    short chunk[32768];
+    printf("%-10s %8s %8s %5s %6s %9s %10s\n",
+           "mode", "spf", "nfft5", "tstep", "setter", "fold_used", "fold_bytes");
+    for (unsigned i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        struct freedv *f = freedv_open(table[i].mode);
+        TEST_ASSERT_NOT_NULL(f);
+        freedv_set_frames_per_burst(f, 1);
+        int ret = freedv_set_acq_fold_enable(f, 1);
+
+        int nfft5 = 0;
+        for (int s = 0; s < 40; s++) {
+            int nin = ofdm_get_nin(f->ofdm);
+            TEST_ASSERT_TRUE(nin <= (int)(sizeof(chunk) / sizeof(chunk[0])));
+            for (int k = 0; k < nin; k++)
+                chunk[k] = (short)(300.0 * gauss());
+            ofdm_sync_search_shorts(f->ofdm, chunk, 1.0f);
+            if (s == 4)
+                nfft5 = f->ofdm->acq_nfft;
+        }
+
+        unsigned long used = f->ofdm->acq_fold_used;
+        size_t bytes = freedv_get_acq_fold_bytes(f);
+        printf("%-10s %8d %8d %5d %6d %9lu %10zu\n",
+               table[i].name, f->ofdm->samplesperframe, nfft5, 4,
+               ret, used, bytes);
+        TEST_ASSERT_EQUAL_INT(ret, used > 0 ? 1 : 0);
+        freedv_close(f);
+    }
+}
+
 int main(void)
 {
     BE = &modem_backend_freedv;
@@ -138,5 +382,9 @@ int main(void)
     RUN_TEST(test_default_off_and_never_used);
     RUN_TEST(test_switch_reaches_backend_instances);
     RUN_TEST(test_enabled_runs_fold_on_noise);
+    RUN_TEST(test_alloc_failure);
+    RUN_TEST(test_cache_invalidation);
+    RUN_TEST(test_nfft_change);
+    RUN_TEST(test_per_mode_table);
     return UNITY_END();
 }

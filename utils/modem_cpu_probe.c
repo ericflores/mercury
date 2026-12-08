@@ -64,6 +64,11 @@ int main(int argc, char **argv) {
          "sync held across frames\n", frames, snr);
   printf("CPU s per audio s (CPU%% of one core); tx = raw-data encode per burst "
          "second, rx = rawdatarx in sync per audio second (gap included)\n\n");
+  int fold_req = modem_freedv_acq_fold_setting();
+  printf("acquisition fold: %s\n", fold_req ? "requested" : "not requested");
+  printf("%-8s %8s %9s %8s %8s %8s %10s %4s\n",
+         "mode", "bytes/fr", "air_s/fr", "tx_cpu/x", "rx_cpu/x", "tx+rx/x", "delivered", "fold");
+
   bench_rng rng;
   for (unsigned i = 0; i < sizeof(MODES) / sizeof(MODES[0]); i++) {
     int mode = MODES[i].mode;
@@ -72,14 +77,8 @@ int main(int argc, char **argv) {
     if (!tx || !rx) { fprintf(stderr, "freedv_open(%s) failed\n", MODES[i].name); return 1; }
     freedv_set_frames_per_burst(tx, 1);
     freedv_set_frames_per_burst(rx, 1);
-    if (modem_freedv_acq_fold_setting())
-      freedv_set_acq_fold_enable(rx, 1);
-    if (i == 0) {
-      printf("acquisition fold: %s\n",
-             freedv_get_acq_fold_enable(rx) ? "on" : "off");
-      printf("%-8s %8s %9s %8s %8s %8s %10s\n",
-             "mode", "bytes/fr", "air_s/fr", "tx_cpu/x", "rx_cpu/x", "tx+rx/x", "delivered");
-    }
+    int fold_rc = fold_req ? freedv_set_acq_fold_enable(rx, 1) : 0;
+    const char *fold_str = !fold_req ? "-" : (fold_rc ? "yes" : "no");
 
     int nbytes = freedv_get_bits_per_modem_frame(tx) / 8;
     int npre   = freedv_get_n_tx_preamble_modem_samples(tx);
@@ -158,9 +157,10 @@ int main(int argc, char **argv) {
     }
     free(stream);
 
-    printf("%-8s %8d %9.3f %8.3f %8.3f %8.3f %10d\n",
+    printf("%-8s %8d %9.3f %8.3f %8.3f %8.3f %10d %4s\n",
            MODES[i].name, nbytes, air_s,
-           tx_cpu / tx_audio, rx_cpu / audio, tx_cpu / tx_audio + rx_cpu / audio, delivered);
+           tx_cpu / tx_audio, rx_cpu / audio, tx_cpu / tx_audio + rx_cpu / audio, delivered,
+           fold_str);
     fflush(stdout);
 
     free(burst); free(chunk); free(payload); free(out);

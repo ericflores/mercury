@@ -221,6 +221,32 @@ reference hashes regenerated there. Its switch should follow the pattern
 upstream accepted for the LDPC decoder, and the history will be re-cut for
 that version.
 
+## Tried and dropped: sharing the search between receivers
+
+The DATAC16 control and DATAC15 payload receivers share symbol timing, carriers,
+receive filter, preamble, postamble and search grid, so identical samples give
+the same search. A separate-switch prototype let one take the other's result
+only for bit-identical inputs, comparing the full window, not a hash. Tests gave
+every receiver its unshared result bit for bit in all four fold combinations.
+
+When idle, the payload receiver listens on the mode set by `-m`, default DATAC3.
+DATAC3 and DATAC16 preambles differ. Results were taken in 0 of 1452 searches.
+
+x86-64 tests fed Gaussian noise at real-time rate, with 2 runs per case and
+run-to-run spread about 0.3. Figures are percent of one core for the whole
+program, without sharing and with sharing. The memory cost was 132104 bytes.
+
+| Listening on | Fold | Without | With | Taken |
+|---|---|---:|---:|---:|
+| DATAC3 (default) | off | 11.70 | 11.38 | 0 of 1452 |
+| DATAC3 (default) | on | 8.24 | 8.13 | 0 of 1452 |
+| DATAC15 | off | 11.02 | 9.29 | 726 of 1452 |
+| DATAC15 | on | 8.26 | 7.38 | 726 of 1452 |
+
+With the fold on, the search is only part of what each receive worker does, so
+even an identical pair saves about 0.9 of 8.3 percent of a core. The prototype
+was not kept or measured on a Raspberry Pi. Non-search work remains unprofiled.
+
 ## How to reproduce
 
 Build the modem library and the two new tests, then run them. Look for zero

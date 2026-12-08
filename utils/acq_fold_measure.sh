@@ -7,7 +7,8 @@
 #   1. ENV: machine, source, compiler and thermal/load health;
 #   2. BUILD: the modem library, program, probe and three acquisition tests;
 #   3. TEST: the stock acquisition test and the two fold tests;
-#   4. PROBE: alternating fold-off/fold-on noise runs for five OFDM modes;
+#   4. PROBE: alternating fold-off/fold-on noise runs for five OFDM modes,
+#      each at its stock threshold;
 #   5. IDLE: the real program without a radio, alternating off and on, with
 #      process CPU, memory, fold logging and the five busiest threads;
 #   6. SUMMARY: test results, probe and idle means, memory cost and throttling.
@@ -26,9 +27,6 @@
 # Linux only (/proc).  No root access is needed.  The exit status is non-zero
 # when anything was not measured as planned, even if the report reaches its
 # final ALL DONE line.  An interrupted run does not print ALL DONE.
-#
-# Copyright (C) 2026 Rhizomatica
-# SPDX-License-Identifier: GPL-3.0-or-later
 set -u
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
@@ -50,7 +48,10 @@ say() {
 
 # Program output can contain terminal escapes and other control bytes.
 clean_log_text() {
-  printf '%s' "$1" | tr -d '[:cntrl:]'
+  local esc
+
+  esc=$(printf '\033')
+  printf '%s' "$1" | sed "s/${esc}\[[0-9;]*[[:alpha:]]//g" | tr -d '[:cntrl:]'
 }
 
 if ! : > "$BUILD_LOG"; then
@@ -386,7 +387,7 @@ skip_build() {
 # Section 1: machine and source environment.
 say "ENV section=machine"
 say "ENV date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-say "ENV uname=\"$(uname -a 2>/dev/null)\""
+say "ENV uname=\"$(uname -srm 2>/dev/null)\""
 if [[ -r /proc/device-tree/model ]]; then
   BOARD_MODEL=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)
   [[ -n $BOARD_MODEL ]] || BOARD_MODEL=unknown
@@ -523,7 +524,7 @@ run_probe_mode() {
   local threshold=$3
   local mode_table=$TMP_DIR/probe_${mode}.table
   local pair variant log rc wall fold_state row_count line
-  local row row_threshold tool_cpu_pct cpu_s syncs syncs_per_h frames frames_per_h
+  local row_threshold tool_cpu_pct cpu_s syncs syncs_per_h frames frames_per_h
   local cpu_pct mean_data off_mean on_mean ratio off_count on_count
   local probe_run_failed=0
   local on_fold_state=
@@ -535,10 +536,7 @@ run_probe_mode() {
   for ((pair = 1; pair <= pairs; pair++)); do
     for variant in off on; do
       log=$TMP_DIR/probe_${mode}_${pair}_${variant}.log
-      probe_args=("$mode" "$AUDIO_S")
-      if [[ -n $threshold ]]; then
-        probe_args+=("$threshold")
-      fi
+      probe_args=("$mode" "$AUDIO_S" "$threshold")
       if [[ $variant == on ]]; then
         run_capture "$log" env -u MERCURY_RX_ALL MERCURY_ACQ_FOLD=1 \
           utils/idle_cpu_probe "${probe_args[@]}"
@@ -570,23 +568,23 @@ run_probe_mode() {
           on_fold_state=mixed
         fi
       fi
-      row_count=0
-      while IFS='|' read -r row row_threshold tool_cpu_pct cpu_s syncs syncs_per_h frames frames_per_h; do
-        [[ -n $row ]] || continue
+      row_count=$(awk '
+        NF == 7 && $1 ~ /^[0-9]+([.][0-9]+)?$/ {rows++}
+        END {print rows + 0}' "$log")
+      if [[ $row_count -ne 1 ]]; then
+        probe_run_failed=1
+        INCOMPLETE=1
+        say "PROBE mode=$mode variant=$variant pair=$pair audio_s=$AUDIO_S rc=0 wall_s=$wall error=unexpected_row_count rows=$row_count"
+        continue
+      fi
+      while IFS='|' read -r row_threshold tool_cpu_pct cpu_s syncs syncs_per_h frames frames_per_h; do
         cpu_pct=$(awk -v cpu="$cpu_s" -v audio="$AUDIO_S" 'BEGIN {printf "%.2f", 100 * cpu / audio}')
-        row_count=$((row_count + 1))
-        say "PROBE mode=$mode variant=$variant pair=$pair row=$row audio_s=$AUDIO_S threshold=$row_threshold fold=$fold_state rc=0 wall_s=$wall cpu_s=$cpu_s cpu_pct=$cpu_pct tool_cpu_pct=$tool_cpu_pct false_syncs=$syncs syncs_per_h=$syncs_per_h frames=$frames frames_per_h=$frames_per_h"
+        say "PROBE mode=$mode variant=$variant pair=$pair audio_s=$AUDIO_S threshold=$row_threshold fold=$fold_state rc=0 wall_s=$wall cpu_s=$cpu_s cpu_pct=$cpu_pct tool_cpu_pct=$tool_cpu_pct false_syncs=$syncs syncs_per_h=$syncs_per_h frames=$frames frames_per_h=$frames_per_h"
         printf '%s|%s|%s\n' "$variant" "$cpu_pct" "$cpu_s" >> "$mode_table"
       done < <(awk '
         NF == 7 && $1 ~ /^[0-9]+([.][0-9]+)?$/ {
-          row++
-          printf "%d|%s|%s|%s|%s|%s|%s|%s\n", row, $1, $2, $3, $4, $5, $6, $7
+          printf "%s|%s|%s|%s|%s|%s|%s\n", $1, $2, $3, $4, $5, $6, $7
         }' "$log")
-      if [[ $row_count -eq 0 ]]; then
-        probe_run_failed=1
-        INCOMPLETE=1
-        say "PROBE mode=$mode variant=$variant pair=$pair audio_s=$AUDIO_S rc=0 wall_s=$wall error=no_measurement_rows"
-      fi
     done
   done
 
@@ -629,10 +627,10 @@ elif ! awk -v audio="$AUDIO_S" 'BEGIN {exit !(audio >= 10)}'; then
   say "PROBE status=skipped reason=audio_seconds_below_10 value=\"$AUDIO_S\""
 fi
 if [[ $PROBE_ENABLED -eq 1 ]]; then
-  run_probe_mode DATAC16 3 ""
-  run_probe_mode DATAC15 1 ""
+  run_probe_mode DATAC16 3 0.40
+  run_probe_mode DATAC15 1 0.40
   run_probe_mode DATAC1 1 0.10
-  run_probe_mode DATAC17 1 ""
+  run_probe_mode DATAC17 1 0.10
   run_probe_mode DATAC4 1 0.50
 fi
 

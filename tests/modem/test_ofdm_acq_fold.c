@@ -1,13 +1,12 @@
 /*
  * Folded-spectrum OFDM burst acquisition verification
  *
- * On an idle receiver listening for bursts, 94.7 % of all process instructions
- * sit under ofdm_sync_search -> burst_acquisition_detector ->
- * est_timing_and_freq, with 74.1 % inside kiss_fft (46 transforms of 3200
- * points per search on DATAC16 / DATAC15).  The folded path caches the
- * template spectra, transforms the receive window once for both preamble and
- * postamble, and folds the product spectrum by tstep before an (nfft/tstep)-pt
- * inverse FFT.
+ * On an idle receiver listening for bursts, ofdm_sync_search ->
+ * burst_acquisition_detector -> est_timing_and_freq dominates the work, with
+ * most of it inside kiss_fft (46 transforms of 3200 points per search on
+ * DATAC16 / DATAC15).  The folded path caches the template spectra, transforms
+ * the receive window once for both preamble and postamble, and folds the
+ * product spectrum by tstep before an (nfft/tstep)-pt inverse FFT.
  *
  * Acquisition sets the fringe floor of every burst data mode: a fast path that
  * silently picked a different correlation peak -- or only agreed on clean
@@ -15,15 +14,28 @@
  * rewrite, folding changes floating-point addition order, so the peak metric
  * may differ at single-precision rounding (~1e-6) while making the same sync
  * decisions.  This test checks:
- *  (1) with the switch off, window outputs are bitwise equal to the golden
- *      file recorded from the unmodified library before the change;
+ *  (1) with the switch off, window outputs are bitwise equal to the per-mode
+ *      hashes (acq_fold_golden below) of the records of the unmodified library,
+ *      taken before the change;
  *  (2) with the switch on, over >5000 windows spanning noise levels, low/high
  *      SNRs, arbitrary sample alignments, frequency offsets inside/between/
- *      outside the +-50 Hz grid, and fallback configurations, timing_mx
- *      agrees within 1e-4 relative error and estimates match (allowing at most
- *      tiny near-tie exceptions within 1e-4);
+ *      outside the +-50 Hz grid, and fallback configurations, every window
+ *      record (timing_mx, foff, ct_est, timing_valid) is bitwise equal to the
+ *      switch-off record, except windows where the double-precision reference
+ *      shows a genuine near tie at the coarse stage (the reference correlation
+ *      at the fold's pick within 1e-5 relative of its maximum); those are
+ *      counted and printed, and anything else fails;
  *  (3) end-to-end freedv_rawdatarx call sequences over long multi-burst
  *      streams match call for call and byte for byte.
+ *
+ * To regenerate acq_fold_golden[], build this file against the unmodified
+ * library with -DACQ_FOLD_REFERENCE_BUILD (so that none of the new code is
+ * referenced) and run it with ACQ_FOLD_GOLDEN_WRITE=1 in the environment: it
+ * prints the table (one line per mode: window count and hash) instead of
+ * testing; paste it over acq_fold_golden[].  The hash is FNV-1a 64 over the
+ * four fields of each window as four little-endian bytes.  Comparison is done
+ * only on x86-64 without fused multiply-add and without fast-math; elsewhere
+ * it prints a SKIP line.
  *
  * Copyright (C) 2026 Rhizomatica
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -212,6 +224,9 @@ typedef struct {
     unsigned long fold_used;
     size_t fold_bytes;
     unsigned n_wins;
+    unsigned diff_wins;
+    unsigned near_tie_wins;
+    unsigned other_diff_wins;
     unsigned coarse_wins_checked;
     unsigned coarse_diff_tf;
     unsigned coarse_non_tie_diff;
@@ -375,7 +390,8 @@ static short *build_mode_stream(const mode_case_t *mc, uint64_t seed,
  * the search advances cleanly through the stream. */
 static win_rec_t *run_window_stream(const mode_case_t *mc, bool fold_en,
                                     const short *audio, int total_samples,
-                                    run_meta_t *meta)
+                                    run_meta_t *meta,
+                                    const win_rec_t *off_recs)
 {
     struct freedv *f = freedv_open(mc->mode);
     TEST_ASSERT_NOT_NULL(f);
@@ -414,13 +430,35 @@ static win_rec_t *run_window_stream(const mode_case_t *mc, bool fold_en,
 
         (void)ofdm_sync_search_shorts(o, chunk, 1.0f);
 
-#ifndef ACQ_FOLD_REFERENCE_BUILD
-        if (fold_en && o->acq_fold_used > prev_fold_used && (n_wins % 8u) == 0u) {
+        /* Record the window output immediately so the coarse reference check
+         * can inspect any discrepancy against off_recs[n_wins] on the spot. */
+        win_rec_t cur_rec;
+        cur_rec.mx_bits      = f32_bits(o->timing_mx);
+        cur_rec.foff_bits    = f32_bits(o->foff_est_hz);
+        cur_rec.ct_est       = (int32_t)o->ct_est;
+        cur_rec.timing_valid = (int32_t)o->timing_valid;
+
+#ifdef ACQ_FOLD_REFERENCE_BUILD
+        (void)off_recs;
+#else
+        bool rec_diff = (off_recs != NULL &&
+                         memcmp(&cur_rec, &off_recs[n_wins], sizeof(win_rec_t)) != 0);
+        if (rec_diff)
+            meta->diff_wins++;
+
+        bool fold_ran = (fold_en && o->acq_fold_used > prev_fold_used);
+        if (fold_ran && ((n_wins % 8u) == 0u || rec_diff)) {
+            /* Check every 8th window as a periodic sample, plus every window
+             * whose output record differs from off_recs; count each evaluated
+             * window once even when both conditions hold. */
             meta->coarse_wins_checked++;
             bool win_tf_diff = false;
+            bool all_passes_within_tie = true;
+            double worst_gap = 0.0;
             const COMP *knowns[2] = { o->tx_preamble, o->tx_postamble };
             const char *tags[2]   = { "pre", "post" };
             int n_pass = o->postambledetectoren ? 2 : 1;
+            const char *passes_str = (n_pass == 2) ? "pre+post" : "pre";
             if (!o->postambledetectoren) {
                 TEST_ASSERT_EQUAL_INT(0, o->acq_fold_coarse_t[1]);
                 TEST_ASSERT_EQUAL_UINT32(f32_bits(0.0f),
@@ -448,23 +486,90 @@ static win_rec_t *run_window_stream(const mode_case_t *mc, bool fold_en,
                     TEST_ASSERT_EQUAL_FLOAT(0.0f, fold_mx);
                 }
 
+                double rel_gap = (ref_corr > 0.0 && fold_corr >= 0.0)
+                    ? fabs(ref_corr - fold_corr) / ref_corr
+                    : 1.0;
+                if (rel_gap > worst_gap)
+                    worst_gap = rel_gap;
+                bool pass_within_tie =
+                    (ref_corr > 0.0 && fold_corr >= 0.0 && rel_gap < 1e-5);
+                if (!pass_within_tie)
+                    all_passes_within_tie = false;
+
                 if (fold_t != ref_t || f32_bits(fold_f) != f32_bits(ref_f)) {
                     win_tf_diff = true;
-                    double rel_gap = (ref_corr > 0.0 && fold_corr >= 0.0)
-                        ? fabs(ref_corr - fold_corr) / ref_corr
-                        : 1.0;
                     printf("  [coarse-diff] mode=%s win=%u %s "
                            "ref=(t=%d f=%.2f |corr|=%.8e) "
                            "fold=(t=%d f=%.2f |corr|=%.8e) rel_gap=%.3e\n",
                            mc->name, n_wins, tags[p],
                            ref_t, (double)ref_f, ref_corr,
                            fold_t, (double)fold_f, fold_corr, rel_gap);
-                    if (!(ref_corr > 0.0 && fold_corr >= 0.0 && rel_gap < 1e-5))
+                    if (!pass_within_tie)
                         meta->coarse_non_tie_diff++;
                 }
             }
             if (win_tf_diff)
                 meta->coarse_diff_tf++;
+
+            if (rec_diff) {
+                /* Fine search code is shared by both paths, so a different
+                 * final record is an accepted near tie when, for every pass
+                 * evaluated, the reference correlation at the fold's coarse
+                 * (t, f) is within 1e-5 relative of the reference maximum
+                 * (including gap 0 when the stock path flipped on a tie while
+                 * the fold's pick matched the double reference). */
+                float mx_off = 0.0f, mx_on = 0.0f;
+                float foff_off = 0.0f, foff_on = 0.0f;
+                memcpy(&mx_off,   &off_recs[n_wins].mx_bits,   sizeof(float));
+                memcpy(&mx_on,    &cur_rec.mx_bits,            sizeof(float));
+                memcpy(&foff_off, &off_recs[n_wins].foff_bits, sizeof(float));
+                memcpy(&foff_on,  &cur_rec.foff_bits,          sizeof(float));
+                if (all_passes_within_tie) {
+                    meta->near_tie_wins++;
+                    printf("  [near-tie] mode=%s win=%u "
+                           "off=(ct=%d foff=%.2f mx=%.8e valid=%d) "
+                           "on=(ct=%d foff=%.2f mx=%.8e valid=%d) "
+                           "passes=%s rel_gap=%.3e\n",
+                           mc->name, n_wins,
+                           (int)off_recs[n_wins].ct_est, (double)foff_off,
+                           (double)mx_off, (int)off_recs[n_wins].timing_valid,
+                           (int)cur_rec.ct_est, (double)foff_on,
+                           (double)mx_on, (int)cur_rec.timing_valid,
+                           passes_str, worst_gap);
+                } else {
+                    meta->other_diff_wins++;
+                    printf("  [win-defect] mode=%s win=%u "
+                           "off=(ct=%d foff=%.2f mx=%.8e valid=%d) "
+                           "on=(ct=%d foff=%.2f mx=%.8e valid=%d) "
+                           "passes=%s rel_gap=%.3e\n",
+                           mc->name, n_wins,
+                           (int)off_recs[n_wins].ct_est, (double)foff_off,
+                           (double)mx_off, (int)off_recs[n_wins].timing_valid,
+                           (int)cur_rec.ct_est, (double)foff_on,
+                           (double)mx_on, (int)cur_rec.timing_valid,
+                           passes_str, worst_gap);
+                }
+            }
+        } else if (rec_diff) {
+            /* Fallback windows do not take the fold path and must match off
+             * bit for bit; any difference without folding is a defect. */
+            float mx_off = 0.0f, mx_on = 0.0f;
+            float foff_off = 0.0f, foff_on = 0.0f;
+            memcpy(&mx_off,   &off_recs[n_wins].mx_bits,   sizeof(float));
+            memcpy(&mx_on,    &cur_rec.mx_bits,            sizeof(float));
+            memcpy(&foff_off, &off_recs[n_wins].foff_bits, sizeof(float));
+            memcpy(&foff_on,  &cur_rec.foff_bits,          sizeof(float));
+            meta->other_diff_wins++;
+            printf("  [win-defect] mode=%s win=%u "
+                   "off=(ct=%d foff=%.2f mx=%.8e valid=%d) "
+                   "on=(ct=%d foff=%.2f mx=%.8e valid=%d) "
+                   "pass=none rel_gap=%.3e\n",
+                   mc->name, n_wins,
+                   (int)off_recs[n_wins].ct_est, (double)foff_off,
+                   (double)mx_off, (int)off_recs[n_wins].timing_valid,
+                   (int)cur_rec.ct_est, (double)foff_on,
+                   (double)mx_on, (int)cur_rec.timing_valid,
+                   0.0);
         }
 #endif
 
@@ -473,10 +578,7 @@ static win_rec_t *run_window_stream(const mode_case_t *mc, bool fold_en,
             recs = (win_rec_t *)realloc(recs, sizeof(win_rec_t) * cap);
             TEST_ASSERT_NOT_NULL(recs);
         }
-        recs[n_wins].mx_bits      = f32_bits(o->timing_mx);
-        recs[n_wins].foff_bits    = f32_bits(o->foff_est_hz);
-        recs[n_wins].ct_est       = (int32_t)o->ct_est;
-        recs[n_wins].timing_valid = (int32_t)o->timing_valid;
+        recs[n_wins] = cur_rec;
         n_wins++;
 
         if (o->nin <= 0 || o->rxbufst != o->nrxbufhistory) {
@@ -500,34 +602,53 @@ static win_rec_t *run_window_stream(const mode_case_t *mc, bool fold_en,
     return recs;
 }
 
-static void write_golden_file(const char *path, unsigned n_modes,
-                              const unsigned *win_counts,
-                              win_rec_t *const *off_recs)
+/* Feed each 32-bit field least-significant byte first via shifts so the
+ * digest is independent of host endianness and struct padding. */
+static uint64_t golden_hash(const win_rec_t *recs, unsigned n)
 {
-    FILE *fp = fopen(path, "w");
-    TEST_ASSERT_NOT_NULL_MESSAGE(fp, "cannot open ACQ_FOLD_GOLDEN_WRITE path");
-#ifdef __x86_64__
-    fprintf(fp, "# x86_64 gnu\n");
-#else
-    fprintf(fp, "# non_x86_64 gnu\n");
-#endif
-    unsigned total = 0;
-    for (unsigned m = 0; m < n_modes; m++) {
-        for (unsigned w = 0; w < win_counts[m]; w++) {
-            const win_rec_t *r = &off_recs[m][w];
-            fprintf(fp, "%u %u %08x %08x %d %d\n",
-                    m, w,
-                    (unsigned)r->mx_bits, (unsigned)r->foff_bits,
-                    (int)r->ct_est, (int)r->timing_valid);
-            total++;
+    uint64_t h = 14695981039346656037ULL;
+    for (unsigned w = 0; w < n; w++) {
+        uint32_t fields[4] = {
+            recs[w].mx_bits,
+            recs[w].foff_bits,
+            (uint32_t)recs[w].ct_est,
+            (uint32_t)recs[w].timing_valid
+        };
+        for (int f = 0; f < 4; f++) {
+            uint32_t v = fields[f];
+            for (int b = 0; b < 4; b++) {
+                h ^= (uint64_t)((v >> (8 * b)) & 0xffu);
+                h *= 1099511628211ULL;
+            }
         }
     }
-    int err = ferror(fp);
-    int rc  = fclose(fp);
-    TEST_ASSERT_EQUAL_INT(0, err);
-    TEST_ASSERT_EQUAL_INT(0, rc);
-    printf("wrote %u golden window lines to %s\n", total, path);
+    return h;
 }
+
+static void print_golden_table(unsigned n_modes, const mode_case_t *cases,
+                               const unsigned *win_counts,
+                               win_rec_t *const *off_recs)
+{
+    for (unsigned m = 0; m < n_modes; m++) {
+        uint64_t h = golden_hash(off_recs[m], win_counts[m]);
+        printf("    { %4u, 0x%016llxULL },  /* %s */\n",
+               win_counts[m], (unsigned long long)h, cases[m].name);
+    }
+}
+
+/* Computed from the window records of the unmodified library, which the
+ * switch-off path must reproduce bit for bit.  Valid only under the platform
+ * guard in verify_off_against_golden below (different FP rounding elsewhere). */
+static const struct { unsigned n_wins; uint64_t hash; } acq_fold_golden[] = {
+    { 3243, 0x617894b4f1cc3d65ULL },  /* DATAC16 */
+    { 2465, 0x29fb5ce0866bfa9fULL },  /* DATAC15 */
+    {  572, 0xf9d487ae8c4279edULL },  /* DATAC4 */
+    {  308, 0x40c4d5c5073dc8b9ULL },  /* DATAC1 */
+    {  245, 0x579c02d9d84593d4ULL },  /* DATAC3 */
+    {  189, 0x14f9f468da757259ULL },  /* DATAC17 */
+    {  110, 0xb5bbdaf76c55bf8bULL },  /* QAM16C2 */
+    {   69, 0xd3a66f56b2ef151bULL },  /* DATAC16_FSTEP7 */
+};
 
 static void verify_off_against_golden(const mode_case_t *cases, unsigned n_modes,
                                       short *const *audios,
@@ -536,68 +657,50 @@ static void verify_off_against_golden(const mode_case_t *cases, unsigned n_modes
                                       win_rec_t *const *off_recs,
                                       unsigned total_windows)
 {
-#ifdef __x86_64__
-    (void)cases;
+#if defined(__x86_64__) && !defined(__FMA__) && !defined(__FAST_MATH__)
     (void)audios;
     (void)audio_lens;
-    FILE *fp = fopen("modem/acq_fold_golden.txt", "r");
-    if (fp == NULL)
-        fp = fopen("tests/modem/acq_fold_golden.txt", "r");
-    TEST_ASSERT_NOT_NULL_MESSAGE(
-        fp, "missing modem/acq_fold_golden.txt (record with ACQ_FOLD_GOLDEN_WRITE)");
-
-    char line[256];
-    TEST_ASSERT_NOT_NULL_MESSAGE(fgets(line, sizeof(line), fp),
-                                 "empty golden file");
-    TEST_ASSERT_EQUAL_INT_MESSAGE(0, strncmp(line, "# x86_64 gnu", 12),
-                                  "unexpected golden platform header");
+    TEST_ASSERT_EQUAL_UINT(
+        (unsigned)(sizeof(acq_fold_golden) / sizeof(acq_fold_golden[0])),
+        n_modes);
 
     unsigned checked = 0;
     for (unsigned m = 0; m < n_modes; m++) {
-        for (unsigned w = 0; w < win_counts[m]; w++) {
-            char msg[160];
-            snprintf(msg, sizeof(msg),
-                     "golden EOF early at mode %u win %u", m, w);
-            TEST_ASSERT_NOT_NULL_MESSAGE(fgets(line, sizeof(line), fp), msg);
-
-            unsigned gm = 0, gw = 0, gmx = 0, gfoff = 0;
-            int gct = 0, gval = 0;
-            int nf = sscanf(line, "%u %u %x %x %d %d",
-                            &gm, &gw, &gmx, &gfoff, &gct, &gval);
-            TEST_ASSERT_EQUAL_INT_MESSAGE(6, nf, "malformed golden line");
-            TEST_ASSERT_EQUAL_UINT(m, gm);
-            TEST_ASSERT_EQUAL_UINT(w, gw);
-
-            win_rec_t gold;
-            memset(&gold, 0, sizeof(gold));
-            gold.mx_bits      = (uint32_t)gmx;
-            gold.foff_bits    = (uint32_t)gfoff;
-            gold.ct_est       = (int32_t)gct;
-            gold.timing_valid = (int32_t)gval;
-
-            snprintf(msg, sizeof(msg),
-                     "off run differs from golden at mode %u win %u", m, w);
-            TEST_ASSERT_EQUAL_INT_MESSAGE(
-                0, memcmp(&gold, &off_recs[m][w], sizeof(win_rec_t)), msg);
-            checked++;
+        if (win_counts[m] != acq_fold_golden[m].n_wins) {
+            printf("golden window count mismatch for %s: expected %u, got %u\n",
+                   cases[m].name, acq_fold_golden[m].n_wins, win_counts[m]);
+            TEST_FAIL_MESSAGE("off run window count differs from acq_fold_golden");
         }
+        uint64_t h = golden_hash(off_recs[m], win_counts[m]);
+        if (h != acq_fold_golden[m].hash) {
+            printf("golden hash mismatch for %s: expected 0x%016llx, got 0x%016llx\n",
+                   cases[m].name,
+                   (unsigned long long)acq_fold_golden[m].hash,
+                   (unsigned long long)h);
+            TEST_FAIL_MESSAGE("off run hash differs from acq_fold_golden");
+        }
+        checked += win_counts[m];
     }
-
-    char extra[256];
-    TEST_ASSERT_NULL_MESSAGE(fgets(extra, sizeof(extra), fp),
-                             "golden file has extra trailing lines");
-    TEST_ASSERT_TRUE(feof(fp) != 0);
-    fclose(fp);
     TEST_ASSERT_EQUAL_UINT(total_windows, checked);
     printf("(1) golden comparison (switch off): %u/%u windows bitwise identical\n",
            checked, total_windows);
 #else
-    printf("SKIP golden comparison: platform\n");
+    /* Builds without x86-64 SSE2 semantics, or with FMA / fast-math enabled,
+     * round differently from the build that recorded acq_fold_golden[]. */
+#if !defined(__x86_64__)
+    const char *skip_reason = "not x86_64";
+#elif defined(__FMA__)
+    const char *skip_reason =
+        "built with fused multiply-add (__FMA__): the table was recorded without it";
+#elif defined(__FAST_MATH__)
+    const char *skip_reason = "built with fast-math (__FAST_MATH__)";
+#endif
+    printf("SKIP golden comparison: %s\n", skip_reason);
     unsigned checked = 0;
     for (unsigned m = 0; m < n_modes; m++) {
         run_meta_t meta2;
         win_rec_t *off2 = run_window_stream(&cases[m], false, audios[m],
-                                            audio_lens[m], &meta2);
+                                            audio_lens[m], &meta2, NULL);
         TEST_ASSERT_EQUAL_UINT(win_counts[m], meta2.n_wins);
         TEST_ASSERT_EQUAL_INT(
             0, memcmp(off_recs[m], off2, sizeof(win_rec_t) * win_counts[m]));
@@ -635,7 +738,7 @@ static void test_acq_fold_windows(void)
         uint64_t seed = 0xAC0F01D0ULL + (uint64_t)m * 10007ULL;
         audios[m] = build_mode_stream(&cases[m], seed, &audio_lens[m]);
         off_recs[m] = run_window_stream(&cases[m], false, audios[m],
-                                        audio_lens[m], &off_meta[m]);
+                                        audio_lens[m], &off_meta[m], NULL);
         win_counts[m] = off_meta[m].n_wins;
         total_windows += win_counts[m];
         TEST_ASSERT_EQUAL_UINT(0, (unsigned)off_meta[m].fold_used);
@@ -646,7 +749,7 @@ static void test_acq_fold_windows(void)
 
     const char *gw = getenv("ACQ_FOLD_GOLDEN_WRITE");
     if (gw != NULL && gw[0] != '\0') {
-        write_golden_file(gw, (unsigned)N_CASES, win_counts, off_recs);
+        print_golden_table((unsigned)N_CASES, cases, win_counts, off_recs);
         for (int m = 0; m < N_CASES; m++) {
             free(off_recs[m]);
             free(audios[m]);
@@ -658,9 +761,9 @@ static void test_acq_fold_windows(void)
                               win_counts, off_recs, total_windows);
 
 #ifndef ACQ_FOLD_REFERENCE_BUILD
-    unsigned total_diff_est = 0;
-    unsigned total_bad_diff = 0;
-    double global_max_rel = 0.0;
+    unsigned total_diff_wins = 0;
+    unsigned total_near_tie_wins = 0;
+    unsigned total_other_diff_wins = 0;
     unsigned total_coarse_checked = 0;
     unsigned total_coarse_diff_tf = 0;
     unsigned total_coarse_non_tie = 0;
@@ -673,46 +776,10 @@ static void test_acq_fold_windows(void)
     for (int m = 0; m < N_CASES; m++) {
         run_meta_t on_meta;
         win_rec_t *on_recs = run_window_stream(&cases[m], true, audios[m],
-                                               audio_lens[m], &on_meta);
+                                               audio_lens[m], &on_meta,
+                                               off_recs[m]);
 
         TEST_ASSERT_EQUAL_UINT(win_counts[m], on_meta.n_wins);
-
-        unsigned mode_diff = 0;
-        double mode_max_rel = 0.0;
-        for (unsigned w = 0; w < win_counts[m]; w++) {
-            float mx_off = 0.0f, mx_on = 0.0f;
-            float foff_off = 0.0f, foff_on = 0.0f;
-            memcpy(&mx_off,   &off_recs[m][w].mx_bits,   sizeof(float));
-            memcpy(&mx_on,    &on_recs[w].mx_bits,       sizeof(float));
-            memcpy(&foff_off, &off_recs[m][w].foff_bits, sizeof(float));
-            memcpy(&foff_on,  &on_recs[w].foff_bits,     sizeof(float));
-
-            double rel = 0.0;
-            if (mx_off > 0.0f) {
-                rel = fabs((double)mx_on - (double)mx_off) / (double)mx_off;
-                if (rel > mode_max_rel) mode_max_rel = rel;
-                if (rel > global_max_rel) global_max_rel = rel;
-            } else {
-                TEST_ASSERT_EQUAL_UINT32(off_recs[m][w].mx_bits,
-                                         on_recs[w].mx_bits);
-            }
-
-            if (off_recs[m][w].ct_est != on_recs[w].ct_est ||
-                off_recs[m][w].foff_bits != on_recs[w].foff_bits) {
-                mode_diff++;
-                total_diff_est++;
-                printf("  [estimate-diff] mode=%s(%d) win=%u "
-                       "off=(ct=%d foff=%.2f mx=%.8e valid=%d) "
-                       "on=(ct=%d foff=%.2f mx=%.8e valid=%d) rel_mx_diff=%.3e\n",
-                       cases[m].name, m, w,
-                       (int)off_recs[m][w].ct_est, (double)foff_off,
-                       (double)mx_off, (int)off_recs[m][w].timing_valid,
-                       (int)on_recs[w].ct_est, (double)foff_on,
-                       (double)mx_on, (int)on_recs[w].timing_valid, rel);
-                if (!(mx_off > 0.0f && rel <= 1e-4))
-                    total_bad_diff++;
-            }
-        }
 
         bool took_fold = (on_meta.fold_used > 0);
         if (m == 0) {
@@ -723,6 +790,9 @@ static void test_acq_fold_windows(void)
                 stock_differing_precond++;
         }
 
+        total_diff_wins += on_meta.diff_wins;
+        total_near_tie_wins += on_meta.near_tie_wins;
+        total_other_diff_wins += on_meta.other_diff_wins;
         total_coarse_checked += on_meta.coarse_wins_checked;
         total_coarse_diff_tf += on_meta.coarse_diff_tf;
         total_coarse_non_tie += on_meta.coarse_non_tie_diff;
@@ -730,13 +800,18 @@ static void test_acq_fold_windows(void)
             global_coarse_max_rel = on_meta.coarse_max_rel_mx;
 
         printf("  mode=%-15s nfft=%4d fold_used=%4lu (%s) fold_bytes=%6zu "
-               "windows=%4u diff_est=%u max_rel_mx=%.3e "
+               "windows=%4u diff_wins=%u near_tie_wins=%u other_diff_wins=%u "
                "coarse_chk=%3u coarse_diff_tf=%u coarse_max_rel_mx=%.3e\n",
                cases[m].name, on_meta.nfft, on_meta.fold_used,
                took_fold ? "yes" : "no", on_meta.fold_bytes,
-               win_counts[m], mode_diff, mode_max_rel,
+               win_counts[m], on_meta.diff_wins, on_meta.near_tie_wins,
+               on_meta.other_diff_wins,
                on_meta.coarse_wins_checked, on_meta.coarse_diff_tf,
                on_meta.coarse_max_rel_mx);
+
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(
+            0, on_meta.other_diff_wins,
+            "window record differed from off without a < 1e-5 coarse near tie");
 
         if (took_fold) {
             TEST_ASSERT_TRUE(on_meta.coarse_wins_checked > 0);
@@ -761,8 +836,6 @@ static void test_acq_fold_windows(void)
                 memcmp(off_recs[m], on_recs, sizeof(win_rec_t) * win_counts[m]),
                 "fallback mode must be bitwise identical off vs on");
         }
-        TEST_ASSERT_TRUE_MESSAGE(mode_max_rel <= 1e-4,
-                                 "relative timing_mx error exceeded 1e-4");
 
         free(on_recs);
     }
@@ -776,17 +849,14 @@ static void test_acq_fold_windows(void)
                "verified via DATAC16_FSTEP7\n", datac16_nfft);
     }
 
-    printf("(2) TOTAL: windows=%u diff_est=%u non_tie_diff=%u max_rel_mx=%.3e "
-           "coarse_chk=%u coarse_diff_tf=%u coarse_non_tie=%u "
-           "coarse_max_rel_mx=%.3e\n",
-           total_windows, total_diff_est, total_bad_diff, global_max_rel,
-           total_coarse_checked, total_coarse_diff_tf, total_coarse_non_tie,
-           global_coarse_max_rel);
+    printf("(2) TOTAL: windows=%u diff_wins=%u near_tie_wins=%u "
+           "other_diff_wins=%u coarse_chk=%u coarse_diff_tf=%u "
+           "coarse_non_tie=%u coarse_max_rel_mx=%.3e\n",
+           total_windows, total_diff_wins, total_near_tie_wins,
+           total_other_diff_wins, total_coarse_checked, total_coarse_diff_tf,
+           total_coarse_non_tie, global_coarse_max_rel);
 
-    TEST_ASSERT_TRUE(global_max_rel <= 1e-4);
-    TEST_ASSERT_EQUAL_UINT(0, total_bad_diff);
-    TEST_ASSERT_TRUE_MESSAGE(total_diff_est <= 5,
-                             "too many near-tie estimate differences");
+    TEST_ASSERT_EQUAL_UINT(0, total_other_diff_wins);
     TEST_ASSERT_TRUE(total_coarse_checked > 0);
     TEST_ASSERT_EQUAL_UINT(0, total_coarse_non_tie);
     TEST_ASSERT_TRUE(global_coarse_max_rel <= 1e-4);

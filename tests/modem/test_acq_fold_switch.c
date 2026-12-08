@@ -286,55 +286,175 @@ static void test_alloc_failure(void)
     freedv_close(f);
 }
 
+static double seq_gain_for_rms(const COMP *seq, int npsam, double target_rms)
+{
+    if (seq == NULL || npsam <= 0)
+        return 1.0;
+    double sum_sq = 0.0;
+    for (int k = 0; k < npsam; k++) {
+        double r = (double)seq[k].real;
+        sum_sq += r * r;
+    }
+    double rms = sqrt(sum_sq / (double)npsam);
+    if (rms <= 0.0)
+        return 1.0;
+    return target_rms / rms;
+}
+
+static void fill_noise_and_sequence(short *chunk, int nin, const COMP *seq,
+                                    int npsam, double gain, int step)
+{
+    for (int k = 0; k < nin; k++)
+        chunk[k] = (short)(300.0 * gauss());
+    if ((step % 2) == 0 && seq != NULL) {
+        int n = npsam < nin ? npsam : nin;
+        for (int k = 0; k < n; k++) {
+            double v = (double)chunk[k] + gain * (double)seq[k].real;
+            if (v > 32767.0) v = 32767.0;
+            if (v < -32768.0) v = -32768.0;
+            chunk[k] = (short)v;
+        }
+    }
+}
+
+static void assert_coarse_bitwise_equal(const struct OFDM *a,
+                                        const struct OFDM *b, int pass)
+{
+    TEST_ASSERT_EQUAL_INT(a->acq_fold_coarse_t[pass], b->acq_fold_coarse_t[pass]);
+    TEST_ASSERT_EQUAL_INT(0, memcmp(&a->acq_fold_coarse_f[pass],
+                                    &b->acq_fold_coarse_f[pass],
+                                    sizeof(float)));
+    TEST_ASSERT_EQUAL_INT(0, memcmp(&a->acq_fold_coarse_mx[pass],
+                                    &b->acq_fold_coarse_mx[pass],
+                                    sizeof(float)));
+}
+
 static void test_cache_invalidation(void)
 {
     short chunk[32768];
+    const int cap = (int)(sizeof(chunk) / sizeof(chunk[0]));
     struct freedv *f_on = freedv_open(FREEDV_MODE_DATAC16);
     struct freedv *f_off = freedv_open(FREEDV_MODE_DATAC16);
+    struct freedv *f_ref_pre = freedv_open(FREEDV_MODE_DATAC16);
+    struct freedv *f_ref_post = freedv_open(FREEDV_MODE_DATAC16);
     TEST_ASSERT_NOT_NULL(f_on);
     TEST_ASSERT_NOT_NULL(f_off);
+    TEST_ASSERT_NOT_NULL(f_ref_pre);
+    TEST_ASSERT_NOT_NULL(f_ref_post);
     freedv_set_frames_per_burst(f_on, 1);
     freedv_set_frames_per_burst(f_off, 1);
+    freedv_set_frames_per_burst(f_ref_pre, 1);
+    freedv_set_frames_per_burst(f_ref_post, 1);
     TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_on, 1));
     TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_off, 0));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_ref_pre, 0));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_ref_post, 0));
+    TEST_ASSERT_TRUE(f_on->ofdm->postambledetectoren);
+    TEST_ASSERT_TRUE(f_off->ofdm->postambledetectoren);
+    TEST_ASSERT_TRUE(f_ref_pre->ofdm->postambledetectoren);
+    TEST_ASSERT_TRUE(f_ref_post->ofdm->postambledetectoren);
 
+    /* Feed all instances the exact same chunks so their search histories, nin,
+     * and receive buffers evolve identically. Keep fold off on f_ref_pre and
+     * f_ref_post so their fold caches are never filled with the old spectra,
+     * while f_on warms both its preamble and postamble fold caches. */
     for (int i = 0; i < 20; i++) {
         int nin = ofdm_get_nin(f_on->ofdm);
         TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_off->ofdm));
-        TEST_ASSERT_TRUE(nin <= (int)(sizeof(chunk) / sizeof(chunk[0])));
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_ref_pre->ofdm));
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_ref_post->ofdm));
+        TEST_ASSERT_TRUE(nin <= cap);
         fill_noise_and_burst(chunk, nin, f_on->ofdm, i);
         ofdm_sync_search_shorts(f_on->ofdm, chunk, 1.0f);
         ofdm_sync_search_shorts(f_off->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_ref_pre->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_ref_post->ofdm, chunk, 1.0f);
         assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
     }
+    unsigned long used_p1 = f_on->ofdm->acq_fold_used;
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)used_p1);
 
-    int nmut = f_on->ofdm->samplesperframe < 32 ? f_on->ofdm->samplesperframe : 32;
-    for (int k = 0; k < nmut; k++) {
-        COMP s;
-        s.real = -f_on->ofdm->tx_preamble[k].imag * 1.25f + 500.0f;
-        s.imag = f_on->ofdm->tx_preamble[k].real * 0.75f - 250.0f;
-        f_on->ofdm->tx_preamble[k] = s;
-        f_off->ofdm->tx_preamble[k] = s;
-    }
+    /* Regenerate the full preamble in place (same pointer, length, and FFT
+     * size) on all instances so only a content hash can trigger cache refresh
+     * on f_on, then enable fold on f_ref_pre so it starts with empty caches
+     * and identical history. */
+    ofdm_generate_preamble(f_on->ofdm, f_on->ofdm->tx_preamble, 5);
+    ofdm_generate_preamble(f_off->ofdm, f_off->ofdm->tx_preamble, 5);
+    ofdm_generate_preamble(f_ref_pre->ofdm, f_ref_pre->ofdm->tx_preamble, 5);
+    ofdm_generate_preamble(f_ref_post->ofdm, f_ref_post->ofdm->tx_preamble, 5);
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_ref_pre, 1));
 
-    unsigned long used_mid = f_on->ofdm->acq_fold_used;
-    for (int i = 20; i < 40; i++) {
+    double gain_pre = seq_gain_for_rms(f_on->ofdm->tx_preamble,
+                                       f_on->ofdm->samplesperframe, 4000.0);
+    float max_mx0 = 0.0f;
+    for (int i = 0; i < 20; i++) {
         int nin = ofdm_get_nin(f_on->ofdm);
         TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_off->ofdm));
-        TEST_ASSERT_TRUE(nin <= (int)(sizeof(chunk) / sizeof(chunk[0])));
-        fill_noise_and_burst(chunk, nin, f_on->ofdm, i);
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_ref_pre->ofdm));
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_ref_post->ofdm));
+        TEST_ASSERT_TRUE(nin <= cap);
+        fill_noise_and_sequence(chunk, nin, f_on->ofdm->tx_preamble,
+                                f_on->ofdm->samplesperframe, gain_pre, i);
+        unsigned long prev_used = f_on->ofdm->acq_fold_used;
         ofdm_sync_search_shorts(f_on->ofdm, chunk, 1.0f);
         ofdm_sync_search_shorts(f_off->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_ref_pre->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_ref_post->ofdm, chunk, 1.0f);
         assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+        assert_coarse_bitwise_equal(f_on->ofdm, f_ref_pre->ofdm, 0);
+        TEST_ASSERT_EQUAL_UINT(1, (unsigned)(f_on->ofdm->acq_fold_used - prev_used));
+        if (f_ref_pre->ofdm->acq_fold_coarse_mx[0] > max_mx0)
+            max_mx0 = f_ref_pre->ofdm->acq_fold_coarse_mx[0];
+    }
+    unsigned long used_p2 = f_on->ofdm->acq_fold_used;
+
+    /* Repeat in-place replacement for the postamble across all instances, then
+     * switch fold on for f_ref_post so its fold caches have never seen the old
+     * sequences while its search history still matches f_on, f_off, and f_ref_pre. */
+    ofdm_generate_preamble(f_on->ofdm, f_on->ofdm->tx_postamble, 7);
+    ofdm_generate_preamble(f_off->ofdm, f_off->ofdm->tx_postamble, 7);
+    ofdm_generate_preamble(f_ref_pre->ofdm, f_ref_pre->ofdm->tx_postamble, 7);
+    ofdm_generate_preamble(f_ref_post->ofdm, f_ref_post->ofdm->tx_postamble, 7);
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_ref_post, 1));
+
+    double gain_post = seq_gain_for_rms(f_on->ofdm->tx_postamble,
+                                        f_on->ofdm->samplesperframe, 4000.0);
+    float max_mx1 = 0.0f;
+    for (int i = 0; i < 20; i++) {
+        int nin = ofdm_get_nin(f_on->ofdm);
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_off->ofdm));
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_ref_pre->ofdm));
+        TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(f_ref_post->ofdm));
+        TEST_ASSERT_TRUE(nin <= cap);
+        fill_noise_and_sequence(chunk, nin, f_on->ofdm->tx_postamble,
+                                f_on->ofdm->samplesperframe, gain_post, i);
+        unsigned long prev_used = f_on->ofdm->acq_fold_used;
+        ofdm_sync_search_shorts(f_on->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_off->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_ref_pre->ofdm, chunk, 1.0f);
+        ofdm_sync_search_shorts(f_ref_post->ofdm, chunk, 1.0f);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+        assert_coarse_bitwise_equal(f_on->ofdm, f_ref_post->ofdm, 0);
+        assert_coarse_bitwise_equal(f_on->ofdm, f_ref_post->ofdm, 1);
+        TEST_ASSERT_EQUAL_UINT(1, (unsigned)(f_on->ofdm->acq_fold_used - prev_used));
+        if (f_ref_post->ofdm->acq_fold_coarse_mx[1] > max_mx1)
+            max_mx1 = f_ref_post->ofdm->acq_fold_coarse_mx[1];
     }
 
-    printf("cache_invalidation: used_mid=%lu used_end=%lu last_ct=%d last_foff=%.3f last_mx=%.6f\n",
-           used_mid, f_on->ofdm->acq_fold_used, f_on->ofdm->ct_est,
-           (double)f_on->ofdm->foff_est_hz, (double)f_on->ofdm->timing_mx);
-    TEST_ASSERT_EQUAL_UINT(20, (unsigned)(f_on->ofdm->acq_fold_used - used_mid));
+    printf("cache_invalidation: used_p1=%lu used_p2=%lu used_p3=%lu ref_pre_used=%lu ref_post_used=%lu max_mx0=%.6f max_mx1=%.6f\n",
+           used_p1, used_p2, f_on->ofdm->acq_fold_used,
+           f_ref_pre->ofdm->acq_fold_used, f_ref_post->ofdm->acq_fold_used,
+           (double)max_mx0, (double)max_mx1);
+
+    TEST_ASSERT_TRUE_MESSAGE(max_mx0 > 0.3f,
+        "new preamble bursts must produce a strong coarse correlation peak above noise");
+    TEST_ASSERT_TRUE_MESSAGE(max_mx1 > 0.3f,
+        "new postamble bursts must produce a strong coarse correlation peak above noise");
 
     freedv_close(f_on);
     freedv_close(f_off);
+    freedv_close(f_ref_pre);
+    freedv_close(f_ref_post);
 }
 
 static void test_nfft_change(void)
@@ -379,13 +499,111 @@ static void test_nfft_change(void)
     int nfft_after = f_on->ofdm->acq_nfft;
     unsigned long used_delta = f_on->ofdm->acq_fold_used - used_before;
     unsigned long decl_delta = freedv_get_acq_fold_declined(f_on) - decl_before;
-    const char *which = (used_delta > 0) ? "acq_fold_used" : "acq_fold_declined";
-    printf("nfft_change: nfft %d->%d, grew=%s (used_delta=%lu, declined_delta=%lu)\n",
-           nfft_before, nfft_after, which, used_delta, decl_delta);
+    printf("nfft_change: nfft %d->%d (used_delta=%lu, declined_delta=%lu)\n",
+           nfft_before, nfft_after, used_delta, decl_delta);
 
+    /* A 4 Hz step divides the 8000 Hz sample rate into an exact 2000-point
+     * transform, which covers the 1760-sample window and is a multiple of the
+     * coarse timing step, so the fold rebuilds its buffers and runs on every search. */
     TEST_ASSERT_EQUAL_INT(2000, nfft_after);
-    TEST_ASSERT_TRUE((used_delta == 20 && decl_delta == 0) ||
-                     (used_delta == 0 && decl_delta == 20));
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)used_delta);
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)decl_delta);
+
+    freedv_close(f_on);
+    freedv_close(f_off);
+}
+
+static void test_search_decline_step(void)
+{
+    short chunk[32768];
+    const int cap = (int)(sizeof(chunk) / sizeof(chunk[0]));
+    struct freedv *f_on = freedv_open(FREEDV_MODE_DATAC16);
+    struct freedv *f_off = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f_on);
+    TEST_ASSERT_NOT_NULL(f_off);
+    freedv_set_frames_per_burst(f_on, 1);
+    freedv_set_frames_per_burst(f_off, 1);
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_on, 1));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_off, 0));
+
+    for (int i = 0; i < 20; i++) {
+        run_paired_search(f_on, f_off, chunk, cap, i);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+    unsigned long u1 = f_on->ofdm->acq_fold_used;
+    unsigned long d1 = freedv_get_acq_fold_declined(f_on);
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)u1);
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)d1);
+
+    /* A 7 Hz step does not divide fs into an integer transform length, so the
+     * fold grid precondition fails at search time and falls back to stock. */
+    ofdm_set_freq_search_step(f_on->ofdm, 7.0f);
+    ofdm_set_freq_search_step(f_off->ofdm, 7.0f);
+    for (int i = 20; i < 40; i++) {
+        run_paired_search(f_on, f_off, chunk, cap, i);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+    unsigned long u2 = f_on->ofdm->acq_fold_used;
+    unsigned long d2 = freedv_get_acq_fold_declined(f_on);
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)(u2 - u1));
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)(d2 - d1));
+
+    /* Restoring an exact-divisor step makes the folded search usable again. */
+    ofdm_set_freq_search_step(f_on->ofdm, 5.0f);
+    ofdm_set_freq_search_step(f_off->ofdm, 5.0f);
+    for (int i = 40; i < 60; i++) {
+        run_paired_search(f_on, f_off, chunk, cap, i);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+    unsigned long u3 = f_on->ofdm->acq_fold_used;
+    unsigned long d3 = freedv_get_acq_fold_declined(f_on);
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)(u3 - u2));
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)(d3 - d2));
+
+    printf("search_decline_step: p1=(%lu,%lu) p2=(%lu,%lu) p3=(%lu,%lu)\n",
+           u1, d1, u2 - u1, d2 - d1, u3 - u2, d3 - d2);
+
+    freedv_close(f_on);
+    freedv_close(f_off);
+}
+
+static void test_search_decline_fft_off(void)
+{
+    short chunk[32768];
+    const int cap = (int)(sizeof(chunk) / sizeof(chunk[0]));
+    struct freedv *f_on = freedv_open(FREEDV_MODE_DATAC16);
+    struct freedv *f_off = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f_on);
+    TEST_ASSERT_NOT_NULL(f_off);
+    freedv_set_frames_per_burst(f_on, 1);
+    freedv_set_frames_per_burst(f_off, 1);
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_on, 1));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_off, 0));
+
+    /* Disabling the FFT acquisition search forces the stock brute-force path,
+     * so the fold must decline and match the twin's brute-force results. */
+    ofdm_set_acq_fft_enable(f_on->ofdm, false);
+    ofdm_set_acq_fft_enable(f_off->ofdm, false);
+    for (int i = 0; i < 20; i++) {
+        run_paired_search(f_on, f_off, chunk, cap, i);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+    unsigned long u1 = f_on->ofdm->acq_fold_used;
+    unsigned long d1 = freedv_get_acq_fold_declined(f_on);
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)u1);
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)d1);
+
+    /* Re-enabling the FFT search restores the precondition for the fold. */
+    ofdm_set_acq_fft_enable(f_on->ofdm, true);
+    ofdm_set_acq_fft_enable(f_off->ofdm, true);
+    for (int i = 20; i < 40; i++) {
+        run_paired_search(f_on, f_off, chunk, cap, i);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+    unsigned long u2 = f_on->ofdm->acq_fold_used;
+    unsigned long d2 = freedv_get_acq_fold_declined(f_on);
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)(u2 - u1));
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)(d2 - d1));
 
     freedv_close(f_on);
     freedv_close(f_off);
@@ -479,6 +697,8 @@ int main(void)
     RUN_TEST(test_alloc_failure);
     RUN_TEST(test_cache_invalidation);
     RUN_TEST(test_nfft_change);
+    RUN_TEST(test_search_decline_step);
+    RUN_TEST(test_search_decline_fft_off);
     RUN_TEST(test_per_mode_table);
     return UNITY_END();
 }

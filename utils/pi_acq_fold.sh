@@ -80,7 +80,7 @@ sensors() {
   free -m
 }
 {
-  date -u; uname -a
+  date -u; uname -srm
   [ "$STATUS" -ne 0 ] || git -C "$DIR" rev-parse HEAD | sed 's/^/commit /'
   sensors
 } > "$RESULT"
@@ -130,12 +130,12 @@ wait_done() {
 
 # Failed reports are uploaded too; only a successful upload makes them collected.
 collect() {
-  local out host name status commit head
+  local out arch name status commit head
   out=$(mktemp "$W/result.XXXXXX")
   "${SCP[@]}" "$PI:mercury-acq-fold.txt" "$out" || return 1
-  host=$(sed -n '2p' "$out" | awk '{print $2}' | tr -cd 'a-zA-Z0-9_-'); host=${host:-unknown}
+  arch=$(sed -n '2p' "$out" | awk '{print $NF}' | tr -cd 'a-zA-Z0-9_'); arch=${arch:-unknown}
   status=$(sed -n 's/^ALL DONE exit=\([0-9][0-9]*\) .*/\1/p' "$out" | tail -n 1); RESULT_STATUS=${status:-1}
-  name=pi-acq-fold-$host-$(date -u +%Y%m%d-%H%M).txt
+  name=pi-acq-fold-$arch-$(date -u +%Y%m%d-%H%M).txt
   [ "$RESULT_STATUS" -eq 0 ] || name=${name%.txt}-FAILED.txt
   cp "$out" "$name" || return 1
   echo "Copied to $name"

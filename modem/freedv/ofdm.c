@@ -1822,6 +1822,12 @@ static bool acq_fold_grid_prepare(struct OFDM *ofdm, int *nfft_out) {
   int hyp_guard = 0;
   for (float afcoarse = fmin; afcoarse <= fmax; afcoarse += fstep) {
     if (++hyp_guard > 100000) return false;
+    /* Every hypothesis must land on an integer transform bin: otherwise
+     * rounding can map two hypotheses onto one bin where they tie exactly,
+     * and the winner then depends on the compiler's floating-point
+     * evaluation. */
+    double kx = (double)nfft * (double)afcoarse / (double)ofdm->fs;
+    if (!(fabs(kx - nearbyint(kx)) <= 1e-3)) return false;
     int64_t k0 = llrint((double)nfft * (double)afcoarse / (double)ofdm->fs);
     if (k0 <= -(int64_t)nfft || k0 >= (int64_t)nfft) return false;
   }

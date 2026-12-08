@@ -107,7 +107,9 @@ void ofdm_set_acq_fft_enable(struct OFDM *, bool);
  * Shares the receive-window forward FFT across preamble and postamble, caches
  * the template spectra, and folds the product spectrum by the coarse timing
  * step before a decimated inverse FFT.  When val is true, checks all grid
- * preconditions and allocates only the fold's own inverse transform and buffer
+ * preconditions (including that every frequency hypothesis lies on a transform
+ * bin: a step of 4 Hz over -50..50 Hz does not, 5 Hz and 10 Hz do) and
+ * allocates only the fold's own inverse transform and buffer
  * immediately (the stock transforms stay lazy: the first search allocates
  * them, as without the fold, and if they cannot be allocated then, that
  * search is declined and the stock code runs), returning true only when the

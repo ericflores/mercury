@@ -217,9 +217,10 @@ static int ldpc_fast_setting(void)
  * DATAC17W, QAM16C2W, DATAN1, QAM16N1, QAM16N2), the standalone start-up
  * instance when its mode is not in the pool, and the monitor workers.  It
  * applies only to the burst-mode search and, per instance, only when its
- * preconditions hold: a mode whose search grid is too small, or whose
- * transform length is not a multiple of the coarse timing step of 4, stays on
- * the old path and is counted as declined.  It does not apply to the MFSK and
+ * preconditions hold: a mode whose search grid is too small, whose transform
+ * length is not a multiple of the coarse timing step of 4, or whose frequency
+ * hypotheses do not all fall on bins of the transform, stays on the old path
+ * and is counted as declined.  It does not apply to the MFSK and
  * PSK modes (no OFDM acquisition), to the FSK_LDPC instance, nor to instances
  * other code opens with freedv_open directly (such as the mode listing in
  * common/mercury_cli.c).  The per-mode test table is in

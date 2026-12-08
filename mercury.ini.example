@@ -274,8 +274,9 @@ rx_ldpc_fast = false
 ; the FreeDV backend (the pooled OFDM modes including DATAC16 via the control
 ; backend, any standalone non-pooled OFDM startup mode, and the monitor
 ; workers), only for burst-mode search and only when the instance's search
-; grid is large enough and its transform length is a multiple of 4 (otherwise
-; the instance stays on the stock path and is logged as declined).  It does
+; grid is large enough, its transform length is a multiple of 4 and every
+; frequency hypothesis falls on a bin of the transform (otherwise the
+; instance stays on the stock path and is logged as declined).  It does
 ; not apply to MFSK, PSK, FSK_LDPC, or instances opened outside the backend
 ; such as the CLI mode listing.  The search takes the same decisions up to
 ; floating-point rounding, is receiver-only, and is not covered by

@@ -483,8 +483,8 @@ static void test_nfft_change(void)
     unsigned long used_before = f_on->ofdm->acq_fold_used;
     unsigned long decl_before = freedv_get_acq_fold_declined(f_on);
 
-    ofdm_set_freq_search_step(f_on->ofdm, 4.0f);
-    ofdm_set_freq_search_step(f_off->ofdm, 4.0f);
+    ofdm_set_freq_search_step(f_on->ofdm, 10.0f);
+    ofdm_set_freq_search_step(f_off->ofdm, 10.0f);
 
     for (int i = 20; i < 40; i++) {
         int nin = ofdm_get_nin(f_on->ofdm);
@@ -502,12 +502,95 @@ static void test_nfft_change(void)
     printf("nfft_change: nfft %d->%d (used_delta=%lu, declined_delta=%lu)\n",
            nfft_before, nfft_after, used_delta, decl_delta);
 
-    /* A 4 Hz step divides the 8000 Hz sample rate into an exact 2000-point
-     * transform, which covers the 1760-sample window and is a multiple of the
-     * coarse timing step, so the fold rebuilds its buffers and runs on every search. */
-    TEST_ASSERT_EQUAL_INT(2000, nfft_after);
+    /* A 10 Hz step makes an exact 2400-point transform, covering the
+     * 1760-sample window, a multiple of the coarse timing step, with every
+     * hypothesis on a bin, so the fold rebuilds its buffers at the new size
+     * and runs on every search. */
+    TEST_ASSERT_EQUAL_INT(2400, nfft_after);
     TEST_ASSERT_EQUAL_UINT(20, (unsigned)used_delta);
     TEST_ASSERT_EQUAL_UINT(0, (unsigned)decl_delta);
+
+    freedv_close(f_on);
+    freedv_close(f_off);
+}
+
+static void test_unaligned_grid(void)
+{
+    /* On a grid whose hypotheses are not on transform bins, two hypotheses
+     * share a bin and tie exactly, so which label wins depends on the
+     * compiler's floating-point evaluation; the fold must decline such a grid. */
+    short chunk[32768];
+    const int cap = (int)(sizeof(chunk) / sizeof(chunk[0]));
+
+    struct freedv *f_on = freedv_open(FREEDV_MODE_DATAC16);
+    struct freedv *f_off = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f_on);
+    TEST_ASSERT_NOT_NULL(f_off);
+    freedv_set_frames_per_burst(f_on, 1);
+    freedv_set_frames_per_burst(f_off, 1);
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_on, 1));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_off, 0));
+
+    for (int i = 0; i < 20; i++) {
+        run_paired_search(f_on, f_off, chunk, cap, i);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+    unsigned long u1 = f_on->ofdm->acq_fold_used;
+    unsigned long d1 = freedv_get_acq_fold_declined(f_on);
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)u1);
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)d1);
+
+    ofdm_set_freq_search_step(f_on->ofdm, 4.0f);
+    ofdm_set_freq_search_step(f_off->ofdm, 4.0f);
+    for (int i = 20; i < 40; i++) {
+        run_paired_search(f_on, f_off, chunk, cap, i);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+    unsigned long u2 = f_on->ofdm->acq_fold_used - u1;
+    unsigned long d2 = freedv_get_acq_fold_declined(f_on) - d1;
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)u2);
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)d2);
+    freedv_close(f_on);
+    freedv_close(f_off);
+
+    struct freedv *f_pre = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f_pre);
+    freedv_set_frames_per_burst(f_pre, 1);
+    ofdm_set_freq_search_step(f_pre->ofdm, 4.0f);
+    int ret_pre = freedv_set_acq_fold_enable(f_pre, 1);
+    int en_pre = freedv_get_acq_fold_enable(f_pre);
+    size_t bytes_pre = freedv_get_acq_fold_bytes(f_pre);
+    TEST_ASSERT_EQUAL_INT(0, ret_pre);
+    TEST_ASSERT_EQUAL_INT(0, en_pre);
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)bytes_pre);
+    freedv_close(f_pre);
+
+    f_on = freedv_open(FREEDV_MODE_DATAC16);
+    f_off = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f_on);
+    TEST_ASSERT_NOT_NULL(f_off);
+    freedv_set_frames_per_burst(f_on, 1);
+    freedv_set_frames_per_burst(f_off, 1);
+    ofdm_set_freq_search_step(f_on->ofdm, 4.0f);
+    ofdm_set_freq_search_step(f_off->ofdm, 4.0f);
+    f_on->ofdm->fmin = -48.0f;
+    f_on->ofdm->fmax = 48.0f;
+    f_off->ofdm->fmin = -48.0f;
+    f_off->ofdm->fmax = 48.0f;
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_on, 1));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_off, 0));
+
+    for (int i = 0; i < 20; i++) {
+        run_paired_search(f_on, f_off, chunk, cap, i);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+    }
+    unsigned long u3 = f_on->ofdm->acq_fold_used;
+    unsigned long d3 = freedv_get_acq_fold_declined(f_on);
+    TEST_ASSERT_EQUAL_UINT(20, (unsigned)u3);
+    TEST_ASSERT_EQUAL_UINT(0, (unsigned)d3);
+
+    printf("unaligned_grid: unaligned=(%lu,%lu) pre_setter=%d aligned=(%lu,%lu)\n",
+           u2, d2, ret_pre, u3, d3);
 
     freedv_close(f_on);
     freedv_close(f_off);
@@ -697,6 +780,7 @@ int main(void)
     RUN_TEST(test_alloc_failure);
     RUN_TEST(test_cache_invalidation);
     RUN_TEST(test_nfft_change);
+    RUN_TEST(test_unaligned_grid);
     RUN_TEST(test_search_decline_step);
     RUN_TEST(test_search_decline_fft_off);
     RUN_TEST(test_per_mode_table);

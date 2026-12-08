@@ -17,6 +17,7 @@
 #   bash utils/acq_fold_measure.sh [REPORT_FILE]
 # The default report is acq-fold-report.txt.  Everything is echoed to the
 # terminal and written to the report; build output goes to REPORT.build.log.
+# In the report, the home directory is shown as ~.
 #
 # ACQ_FOLD_AUDIO_S sets the audio seconds per probe run (default 600).
 # ACQ_FOLD_SETTLE_S sets the idle startup delay (default 20), and
@@ -43,7 +44,13 @@ if ! : > "$REPORT"; then
 fi
 
 say() {
-  printf '%s\n' "$*" | tee -a "$REPORT"
+  local text="$*"
+  local tilde='~'
+
+  if [[ -n ${HOME:-} && ${HOME:-} != / ]]; then
+    text=${text//"$HOME"/$tilde}
+  fi
+  printf '%s\n' "$text" | tee -a "$REPORT"
 }
 
 # Program output can contain terminal escapes and other control bytes.

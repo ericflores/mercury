@@ -101,6 +101,19 @@ if [ "$STATUS" -ne 0 ]; then
     fi
   } >> "$RESULT"
 fi
+FILTERED=$RESULT.filtered
+tilde='~'
+while IFS= read -r line || [ -n "$line" ]; do
+  if [[ -n ${HOME:-} && ${HOME:-} != / ]]; then
+    line=${line//"$HOME"/$tilde}
+  fi
+  printf '%s\n' "$line"
+done < "$RESULT" | sed 's|/home/[^/[:space:]]*|~|g' > "$FILTERED"
+FILTER_STATUSES=("${PIPESTATUS[@]}")
+# Keep the original result if filtering or renaming fails.
+if [ "${FILTER_STATUSES[0]}" -eq 0 ] && [ "${FILTER_STATUSES[1]}" -eq 0 ]; then
+  mv -f "$FILTERED" "$RESULT" || :
+fi
 printf 'ALL DONE exit=%s %s\n' "$STATUS" "$(date -u)" >> "$RESULT"
 exit "$STATUS"
 RUNNER

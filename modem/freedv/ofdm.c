@@ -63,6 +63,7 @@ static int est_timing(struct OFDM *, complex float *, int, int, float *, int *,
                       int);
 static float est_freq_offset_pilot_corr(struct OFDM *, complex float *, int,
                                         int);
+static bool acq_fold_grid_prepare(struct OFDM *, int *);
 static bool acq_fold_usable(struct OFDM *, int *);
 static int ofdm_sync_search_core(struct OFDM *);
 static void ofdm_demod_core(struct OFDM *, int *);
@@ -1266,7 +1267,7 @@ bool ofdm_set_acq_fold_enable(struct OFDM *ofdm, bool val) {
     ofdm->acq_fold_en = false;
     return false;
   }
-  if (!acq_fold_usable(ofdm, NULL)) {
+  if (!acq_fold_grid_prepare(ofdm, NULL)) {
     ofdm->acq_fold_en = false;
     return false;
   }
@@ -1791,7 +1792,7 @@ static bool acq_fold_prepare(struct OFDM *ofdm, int nfft, int tstep) {
   return true;
 }
 
-static bool acq_fold_usable(struct OFDM *ofdm, int *nfft_out) {
+static bool acq_fold_grid_prepare(struct OFDM *ofdm, int *nfft_out) {
   if (ofdm == NULL) return false;
   /* Do not test data_mode == "burst" here: the setter is called right after
    * the instance is opened, before freedv_set_frames_per_burst() sets
@@ -1825,13 +1826,22 @@ static bool acq_fold_usable(struct OFDM *ofdm, int *nfft_out) {
     if (k0 <= -(int64_t)nfft || k0 >= (int64_t)nfft) return false;
   }
 
+  if (!acq_fold_prepare(ofdm, nfft, tstep)) return false;
+
+  if (nfft_out != NULL) *nfft_out = nfft;
+  return true;
+}
+
+static bool acq_fold_usable(struct OFDM *ofdm, int *nfft_out) {
+  int nfft = 0;
+  if (!acq_fold_grid_prepare(ofdm, &nfft)) return false;
+
   int prev_acq_nfft = ofdm->acq_nfft;
   if (!acq_fft_prepare_inner(ofdm, nfft, true)) return false;
   if (prev_acq_nfft != nfft) {
     ofdm->acq_cache_pre.valid = false;
     ofdm->acq_cache_post.valid = false;
   }
-  if (!acq_fold_prepare(ofdm, nfft, tstep)) return false;
 
   if (nfft_out != NULL) *nfft_out = nfft;
   return true;

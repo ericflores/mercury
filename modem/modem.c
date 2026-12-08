@@ -1431,11 +1431,11 @@ try_shm_connect2:
         int fold_total = fold_active + fold_declined;
         if (fold_declined > 0)
             HLOGW("modem",
-                  "acquisition fold on: %d of %d OFDM receiver instances in the pool use it, %d declined, %zu bytes of extra memory",
+                  "acquisition fold on: enabled on %d of %d OFDM receiver instances in the pool, %d declined, %zu bytes of heap for it",
                   fold_active, fold_total, fold_declined, fold_bytes);
         else
             HLOGI("modem",
-                  "acquisition fold on: %d of %d OFDM receiver instances in the pool use it, %d declined, %zu bytes of extra memory",
+                  "acquisition fold on: enabled on %d of %d OFDM receiver instances in the pool, %d declined, %zu bytes of heap for it",
                   fold_active, fold_total, fold_declined, fold_bytes);
     }
 

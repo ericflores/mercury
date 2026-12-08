@@ -153,9 +153,62 @@ static void test_enabled_runs_fold_on_noise(void)
     modem_freedv_set_acq_fold(0);
 }
 
+static void run_paired_search(struct freedv *a, struct freedv *b,
+                              short *chunk, int cap, int step)
+{
+    int nin = ofdm_get_nin(a->ofdm);
+    TEST_ASSERT_EQUAL_INT(nin, ofdm_get_nin(b->ofdm));
+    TEST_ASSERT_TRUE(nin <= cap);
+    fill_noise_and_burst(chunk, nin, a->ofdm, step);
+    ofdm_sync_search_shorts(a->ofdm, chunk, 1.0f);
+    ofdm_sync_search_shorts(b->ofdm, chunk, 1.0f);
+}
+
+static void test_lazy_stock_transforms(void)
+{
+    short chunk[32768];
+    struct freedv *f = freedv_open(FREEDV_MODE_DATAC16);
+    struct freedv *f2 = freedv_open(FREEDV_MODE_DATAC16);
+    TEST_ASSERT_NOT_NULL(f);
+    TEST_ASSERT_NOT_NULL(f2);
+    freedv_set_frames_per_burst(f, 1);
+    freedv_set_frames_per_burst(f2, 1);
+    TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f, 1));
+    TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f2, 0));
+
+    /* Enabling fold must not eagerly allocate stock search transforms before
+     * RX actually runs, so TX-only or idle instances avoid paying for them. */
+    TEST_ASSERT_NULL(f->ofdm->acq_buf);
+    TEST_ASSERT_NULL(f->ofdm->acq_fwd);
+    TEST_ASSERT_NULL(f->ofdm->acq_inv);
+    TEST_ASSERT_NOT_NULL(f->ofdm->acq_fold_buf);
+    TEST_ASSERT_NOT_NULL(f->ofdm->acq_fold_inv);
+    TEST_ASSERT_TRUE(freedv_get_acq_fold_bytes(f) > 0);
+
+    run_paired_search(f, f2, chunk, (int)(sizeof(chunk) / sizeof(chunk[0])), 2);
+
+    TEST_ASSERT_NOT_NULL(f->ofdm->acq_buf);
+    TEST_ASSERT_NOT_NULL(f->ofdm->acq_fwd);
+    TEST_ASSERT_NOT_NULL(f->ofdm->acq_inv);
+    TEST_ASSERT_NOT_NULL(f->ofdm->acq_fold_buf);
+    TEST_ASSERT_NOT_NULL(f->ofdm->acq_fold_inv);
+    TEST_ASSERT_EQUAL_UINT(1, (unsigned)f->ofdm->acq_fold_used);
+
+    TEST_ASSERT_NOT_NULL(f2->ofdm->acq_buf);
+    TEST_ASSERT_NOT_NULL(f2->ofdm->acq_fwd);
+    TEST_ASSERT_NOT_NULL(f2->ofdm->acq_inv);
+    TEST_ASSERT_NULL(f2->ofdm->acq_fold_buf);
+    TEST_ASSERT_NULL(f2->ofdm->acq_fold_inv);
+
+    freedv_close(f);
+    freedv_close(f2);
+}
+
 static void test_alloc_failure(void)
 {
-    for (int fail_at = 1; fail_at <= 3; fail_at++) {
+    /* The setter allocates only the two fold-owned buffers; if either fails,
+     * it must roll back cleanly and leave the instance on the stock path. */
+    for (int fail_at = 1; fail_at <= 2; fail_at++) {
         struct freedv *f = freedv_open(FREEDV_MODE_DATAC16);
         TEST_ASSERT_NOT_NULL(f);
         freedv_set_frames_per_burst(f, 1);
@@ -163,15 +216,55 @@ static void test_alloc_failure(void)
         int ret = freedv_set_acq_fold_enable(f, 1);
         int en = freedv_get_acq_fold_enable(f);
         size_t bytes = freedv_get_acq_fold_bytes(f);
-        feed_noise_frames(f, 40);
-        unsigned long used = f->ofdm->acq_fold_used;
-        printf("alloc_fail(%d): ret=%d en=%d bytes=%zu fold_used=%lu\n",
-               fail_at, ret, en, bytes, used);
         TEST_ASSERT_EQUAL_INT(0, ret);
         TEST_ASSERT_EQUAL_INT(0, en);
         TEST_ASSERT_EQUAL_UINT(0, (unsigned)bytes);
+        feed_noise_frames(f, 40);
+        unsigned long used = f->ofdm->acq_fold_used;
+        printf("alloc_fail(setter %d): ret=%d en=%d bytes=%zu fold_used=%lu\n",
+               fail_at, ret, en, bytes, used);
         TEST_ASSERT_EQUAL_UINT(0, (unsigned)used);
+        TEST_ASSERT_NULL(f->ofdm->acq_fold_buf);
+        TEST_ASSERT_NULL(f->ofdm->acq_fold_inv);
         freedv_close(f);
+    }
+
+    /* Stock transforms are allocated lazily on the first search; a failure at
+     * any of those three allocations must decline that search to the stock
+     * fallback with identical results, then recover once the seam is spent. */
+    short chunk[32768];
+    for (int fail_at = 1; fail_at <= 3; fail_at++) {
+        struct freedv *f_on = freedv_open(FREEDV_MODE_DATAC16);
+        struct freedv *f_off = freedv_open(FREEDV_MODE_DATAC16);
+        TEST_ASSERT_NOT_NULL(f_on);
+        TEST_ASSERT_NOT_NULL(f_off);
+        freedv_set_frames_per_burst(f_on, 1);
+        freedv_set_frames_per_burst(f_off, 1);
+        TEST_ASSERT_EQUAL_INT(1, freedv_set_acq_fold_enable(f_on, 1));
+        TEST_ASSERT_EQUAL_INT(0, freedv_set_acq_fold_enable(f_off, 0));
+
+        ofdm_acq_fold_test_fail_alloc(f_on->ofdm, fail_at);
+        run_paired_search(f_on, f_off, chunk,
+                          (int)(sizeof(chunk) / sizeof(chunk[0])), 2);
+        TEST_ASSERT_EQUAL_UINT(1, (unsigned)freedv_get_acq_fold_declined(f_on));
+        TEST_ASSERT_EQUAL_UINT(0, (unsigned)f_on->ofdm->acq_fold_used);
+        assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+
+        for (int i = 0; i < 20; i++) {
+            run_paired_search(f_on, f_off, chunk,
+                              (int)(sizeof(chunk) / sizeof(chunk[0])), i);
+            assert_search_bitwise_equal(f_on->ofdm, f_off->ofdm);
+        }
+
+        unsigned long used = f_on->ofdm->acq_fold_used;
+        unsigned long decl = freedv_get_acq_fold_declined(f_on);
+        printf("alloc_fail(search %d): declined=%lu fold_used=%lu\n",
+               fail_at, decl, used);
+        TEST_ASSERT_EQUAL_UINT(20, (unsigned)used);
+        TEST_ASSERT_EQUAL_UINT(1, (unsigned)decl);
+
+        freedv_close(f_on);
+        freedv_close(f_off);
     }
 
     struct freedv *f = freedv_open(FREEDV_MODE_DATAC16);
@@ -382,6 +475,7 @@ int main(void)
     RUN_TEST(test_default_off_and_never_used);
     RUN_TEST(test_switch_reaches_backend_instances);
     RUN_TEST(test_enabled_runs_fold_on_noise);
+    RUN_TEST(test_lazy_stock_transforms);
     RUN_TEST(test_alloc_failure);
     RUN_TEST(test_cache_invalidation);
     RUN_TEST(test_nfft_change);

@@ -107,10 +107,13 @@ void ofdm_set_acq_fft_enable(struct OFDM *, bool);
  * Shares the receive-window forward FFT across preamble and postamble, caches
  * the template spectra, and folds the product spectrum by the coarse timing
  * step before a decimated inverse FFT.  When val is true, checks all grid
- * preconditions and allocates the required FFT and fold scratch immediately,
- * returning true only when the folded path is usable and enabled (otherwise
- * acq_fold_en stays false and false is returned).  When val is false, disables
- * the folded path and returns false. */
+ * preconditions and allocates only the fold's own inverse transform and buffer
+ * immediately (the stock transforms stay lazy: the first search allocates
+ * them, as without the fold, and if they cannot be allocated then, that
+ * search is declined and the stock code runs), returning true only when the
+ * folded path is usable and enabled (otherwise acq_fold_en stays false and
+ * false is returned).  When val is false, disables the folded path and returns
+ * false. */
 bool ofdm_set_acq_fold_enable(struct OFDM *, bool);
 /* Acquisition tuning: the preamble-correlation acceptance threshold and the
  * unique-word error budget.  Per-mode defaults live in ofdm_mode.c; these

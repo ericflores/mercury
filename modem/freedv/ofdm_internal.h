@@ -370,23 +370,26 @@ struct OFDM {
   float EsNodB; /* EsNo est used for LDPC decoder */
   char *state_machine;
 
-  /* --- FFT-accelerated burst acquisition search ---
+  /* --- FFT-accelerated burst acquisition search (Mercury) ---
    * The coarse timing/frequency search is a cross-correlation of the receive
-   * window against the frequency-shifted preamble, done by FFT instead of
-   * direct dot products.  Allocated lazily on first search (or eagerly when
-   * ofdm_set_acq_fold_enable enables the folded coarse pass below, which
-   * shares acq_fwd and the leading buffers of acq_buf) and sized to acq_nfft.
-   * NULL/0 means the brute-force path is in use, which is always a valid
-   * fallback. */
+   * window against the frequency-shifted preamble, and doing it by brute force
+   * dominated idle RX CPU (measured 90 % of it).  Done by FFT instead; these
+   * are allocated lazily on first use and sized to acq_nfft.  NULL/0 means the
+   * brute-force path is in use, which is always a valid fallback.  The folded
+   * coarse pass (ofdm_set_acq_fold_enable) shares acq_fwd and the slots a and
+   * A of acq_buf; it does not allocate them itself, the first search does,
+   * exactly when the stock path would. */
   void *acq_fwd;              /* kiss_fft_cfg, forward (shared by fold)   */
   void *acq_inv;              /* kiss_fft_cfg, inverse                    */
   int   acq_nfft;             /* transform length, 0 = not initialised    */
-  void *acq_buf;              /* 6 * nfft: a, A, b, B, C, c (a,A,b shared)*/
+  void *acq_buf;              /* one block: a, A, b, B, C, c (6 * nfft); fold uses a, A */
   bool  acq_fft_en;           /* false forces brute force (and no fold)   */
 
-  /* Folded-spectrum burst acquisition search (off by default).  Owned solely
-   * by this instance and prepared eagerly by ofdm_set_acq_fold_enable (and
-   * resized on search if grid parameters later change). */
+  /* Folded-spectrum burst acquisition search (off by default), owned solely by
+   * this instance.  ofdm_set_acq_fold_enable allocates only the fold's own
+   * inverse transform (acq_fold_inv) and buffer (acq_fold_buf); the stock
+   * transforms are allocated by the first search, and the fold is resized on
+   * search if grid parameters later change. */
   bool  acq_fold_en;
   unsigned long acq_fold_used;
   unsigned long acq_fold_declined;
@@ -497,9 +500,16 @@ struct ofdm_chan_est {
 int ofdm_chan_acc_result(const struct ofdm_chan_acc *a, int nc, float row_dt,
                          float df, struct ofdm_chan_est *out);
 
-/* Extra heap bytes held by this instance for the folded acquisition path. */
+/* Heap bytes held by this instance for the folded path that stock code would
+ * not allocate: the fold's inverse transform and fold buffer, allocated by
+ * ofdm_set_acq_fold_enable; it does not include acq_fwd/acq_inv/acq_buf, which
+ * stock allocates lazily on the first search and which the folded search then
+ * shares; so this is exactly what turning the switch on adds. */
 size_t ofdm_acq_fold_bytes(const struct OFDM *ofdm);
-/* Test seam: 0 = never fail; n > 0 = fail the n-th allocation in fold setup. */
+/* Test seam: 0 = never fail; n > 0 = fail the n-th allocation in fold setup.
+ * n counts the allocations of the folded path in the order made: 1-2 in the
+ * setter (fold transform, fold buffer), then 1-3 in the first search after a
+ * successful setter (acq_fwd, acq_inv, acq_buf). */
 void ofdm_acq_fold_test_fail_alloc(struct OFDM *ofdm, int n);
 
 #ifdef __cplusplus

@@ -1,0 +1,54 @@
+pr765 NEON identity report, 2026-12-09T20:11:13Z
+commit: cb2e2835a794ff0c8fe05c27e39e3b77ac07958b
+machine: aarch64, kernel 6.18.60+rpt-rpi-v8
+cpu:  Raspberry Pi 3 Model B Plus Rev 1.3
+cpu features: fp asimd evtstrm crc32 cpuid
+compiler: gcc (Debian 14.2.0-19) 14.2.0
+SENSORS start: temp=58.5'C throttled=0xd0000 frequency(48)=1400000000
+checked out: cb2e2835 freedv: the flat LDPC decoder is the only one; the switch goes (#735 review)
+library built; kernel objects: ldpc_simd_avx2.o ldpc_simd_avx512.o ldpc_simd_layout.o ldpc_simd_neon.o ldpc_simd_sse2.o 
+SENSORS after build: temp=64.5'C throttled=0xd0008 frequency(48)=1200000000
+TEST test_ldpc_flat exit=0 seconds=335
+  # kernels here: scalar neon; auto takes neon
+  # phi0 neon: 3002368 inputs, 0 differ
+  # HRA_112_112        cliff at Eb/N0  1.59 dB: 36 decodes, 6 failed, the rest converged in 3 to 50 of 100 iterations
+  # HRA_56_56          cliff at Eb/N0  1.78 dB: 36 decodes, 6 failed, the rest converged in 1 to 31 of 100 iterations
+  # H_2064_516_sparse  cliff at Eb/N0  2.91 dB: 36 decodes, 21 failed, the rest converged in 4 to 10 of 10 iterations
+  # HRAb_396_504       cliff at Eb/N0  2.91 dB: 36 decodes, 6 failed, the rest converged in 2 to 36 of 100 iterations
+  # H_212_158          cliff at Eb/N0  2.16 dB: 36 decodes, 20 failed, the rest converged in 2 to 8 of 100 iterations
+  # H_256_768_22       cliff at Eb/N0  1.03 dB: 36 decodes, 9 failed, the rest converged in 8 to 71 of 100 iterations
+  # H_256_512_4        cliff at Eb/N0  1.22 dB: 36 decodes, 20 failed, the rest converged in 5 to 67 of 100 iterations
+  # HRAa_1536_512      cliff at Eb/N0  2.34 dB: 36 decodes, 13 failed, the rest converged in 5 to 31 of 100 iterations
+  # H_128_256_5        cliff at Eb/N0  1.41 dB: 36 decodes, 10 failed, the rest converged in 4 to 26 of 100 iterations
+  # H_4096_8192_3d     cliff at Eb/N0  1.03 dB: 12 decodes, 6 failed, the rest converged in 22 to 40 of 100 iterations
+  # H_16200_9720       cliff at Eb/N0  1.22 dB: 12 decodes, 5 failed, the rest converged in 18 to 32 of 100 iterations
+  # H_IRA_3072_2304    cliff at Eb/N0  2.34 dB: 36 decodes, 17 failed, the rest converged in 7 to 30 of 100 iterations
+  # H_IRA_3072_2048    cliff at Eb/N0  1.97 dB: 36 decodes, 13 failed, the rest converged in 9 to 52 of 100 iterations
+  # H_IRA_3072_1536    cliff at Eb/N0  1.22 dB: 36 decodes, 15 failed, the rest converged in 10 to 89 of 100 iterations
+  # H_IRA_648_128      cliff at Eb/N0  0.66 dB: 36 decodes, 15 failed, the rest converged in 9 to 73 of 100 iterations
+  # H_IRA_2172_1080    cliff at Eb/N0  1.22 dB: 36 decodes, 22 failed, the rest converged in 10 to 55 of 100 iterations
+  # H_IRA_4164_2072    cliff at Eb/N0  1.22 dB: 36 decodes, 20 failed, the rest converged in 10 to 57 of 100 iterations
+  # H_IRA_5520_2752    cliff at Eb/N0  1.22 dB: 36 decodes, 18 failed, the rest converged in 11 to 54 of 100 iterations
+  # H_IRA_2048_1024    cliff at Eb/N0  1.41 dB: 36 decodes, 12 failed, the rest converged in 7 to 52 of 100 iterations
+  # H_16200_6480       cliff at Eb/N0  0.09 dB: 12 decodes, 6 failed, the rest converged in 34 to 100 of 100 iterations
+  # H_16200_7200       cliff at Eb/N0  0.66 dB: 12 decodes, 7 failed, the rest converged in 24 to 51 of 100 iterations
+  # H_16200_10800      cliff at Eb/N0  1.59 dB: 12 decodes, 7 failed, the rest converged in 17 to 46 of 100 iterations
+  # H_16200_11880      cliff at Eb/N0  2.16 dB: 12 decodes, 5 failed, the rest converged in 14 to 66 of 100 iterations
+  # H_16200_12600      cliff at Eb/N0  2.53 dB: 12 decodes, 6 failed, the rest converged in 10 to 35 of 100 iterations
+  # H_1024_2048_4f     cliff at Eb/N0  1.22 dB: 36 decodes, 6 failed, the rest converged in 9 to 64 of 100 iterations
+  # 25 of 25 codes of the table built by the flat decoder
+  5 Tests 0 Failures 0 Ignored 
+SENSORS after test_ldpc_flat: temp=65.5'C throttled=0xd0008 frequency(48)=1200000000
+TEST test_ldpc_one_decoder exit=0 seconds=30
+  # mode 10: frames 9, delivered 6, decodes 9
+  # mode 23: frames 18, delivered 16, decodes 18
+  4 Tests 0 Failures 0 Ignored 
+SENSORS after test_ldpc_one_decoder: temp=66.1'C throttled=0xd0008 frequency(48)=1200000000
+TEST test_ldpc_early_stop exit=0 seconds=6
+  6 Tests 0 Failures 0 Ignored 
+SENSORS after test_ldpc_early_stop: temp=65.5'C throttled=0xd0008 frequency(48)=1200000000
+TEST test_freedv_harq exit=0 seconds=0
+  3 Tests 0 Failures 0 Ignored 
+SENSORS after test_freedv_harq: temp=66.1'C throttled=0xd0008 frequency(48)=1200000000
+ALL DONE status=PASS
+ALL DONE exit=0 Wed Dec  9 20:19:11 UTC 2026

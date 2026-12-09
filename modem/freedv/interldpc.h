@@ -46,8 +46,15 @@ void ldpc_mode_specific_setup(struct OFDM *ofdm, struct LDPC *ldpc);
 void ldpc_encode_frame(struct LDPC *ldpc, int codeword[],
                        unsigned char tx_bits_char[]);
 void psk_modulate_frame(int bps, COMP tx_symbols[], int codeword[], int n);
+int ldpc_decode_frame_post(struct LDPC *ldpc, int *parityCheckCount, int *iter,
+                           uint8_t out_char[], float llr[], float post[]);
 void ldpc_decode_frame(struct LDPC *ldpc, int *parityCheckCount, int *iter,
                        uint8_t out_char[], float llr[]);
+/* Whether a decoder's hard decisions in the full codeword's order (what
+ * ldpc_decode_frame writes for LDPC_PROT_EQUAL and LDPC_PROT_2020: the code's
+ * data bits, unused ones included, then its parity bits) are a codeword:
+ * every parity check satisfied and every unused data bit at its known 1. */
+int ldpc_codeword_ok(struct LDPC *ldpc, const uint8_t out_char[]);
 int count_uncoded_errors(struct LDPC *ldpc, struct OFDM_CONFIG *config,
                          COMP codeword_symbols_de[], float codeword_amps_de[],
                          int crc16);

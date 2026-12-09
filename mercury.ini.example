@@ -71,7 +71,8 @@ capture_channel = left
 sound_system = auto
 
 ; ARQ TCP base port (control = base_port, data = base_port + 1)
-; (default: 8300)
+; (default: 8300).  This and broadcast_tcp_port can also be set in the GUI,
+; under Settings > TCP Ports; either way, they are used from the next start.
 arq_tcp_base_port = 8300
 
 ; Broadcast TCP port (default: 8100)
@@ -107,9 +108,19 @@ log_max_mb = 20
 ; FreeDV modem verbosity level, 0 to 3 (default: 0)
 freedv_verbosity = 0
 
+; Channel telemetry (issue #10): one "chanstats:" line in the log file (-L)
+; for every OFDM frame the receiver finishes, decoded or not: mode, CRC ok,
+; which decode attempt delivered it, SNR estimate, frequency offset, parity
+; checks satisfied, decoder iterations, and the noisiest carrier (how far
+; over the median carrier, and its audio frequency: a carrier or a narrow
+; signal sitting on the frequency shows there).  It changes nothing in what
+; is decoded.  true or false (default false).  MERCURY_CHANSTATS=1 overrides
+; it.
+chanstats = false
+
 [ptt]
 
-; PTT backend: none, hamlib, serial, cm108, or hermes_shm (default: none).
+; PTT backend: none, hamlib, serial, cm108, hermes_shm, or gpio (default: none).
 ; "serial" keys a modem-control line on a serial port -- DigiRig, the
 ; All-In-One Cable (AIOC) and most home-brew interfaces.  "cm108" keys a GPIO
 ; pin on a CM108/CM119-class USB sound chip; the AIOC does this
@@ -135,6 +146,14 @@ device =
 
 ; CM108 GPIO pin, 1..4.  GPIO3 is the de-facto standard.
 ;cm108_gpio = 3
+
+; Raspberry Pi GPIO via libgpiod 2.x (Linux only).
+; BCM GPIO offset, not physical header pin. BCM GPIO17 is physical pin 11.
+; Raspberry Pi 5 on a kernel older than 6.6.45: the header is /dev/gpiochip4.
+; The user running Mercury needs access to the chip (the "gpio" group).
+;gpio_chip = /dev/gpiochip0
+;gpio_line = 17
+;gpio_invert = false
 
 ; The settings below are used only by method=hamlib.
 ; Run mercury -K to list supported model IDs.
@@ -164,6 +183,178 @@ hamlib_log_level = 0
 ; Range: -20.0 .. +20.0 (values outside are clamped).
 tx_gain_db = 0.0
 
+; A second decode attempt for OFDM frames whose first decode failed, from a
+; channel estimate averaged over more pilots (issue #9).  Receiver only: it
+; works with any peer.  off (default), auto (chosen per mode), or t4, t4f3,
+; t4f5.  On the bench it is worth about 1 dB at each mode's threshold on a
+; noise-limited channel and nothing on disturbed NVIS
+; (docs/CHANNEL-ESTIMATION-FINDINGS.md).  Not yet tried on the air.
+rx_chanest = off
+
+; One more decode attempt for OFDM frames that every other attempt failed,
+; from the signal with the cyclic prefix put to use: each prefix sample is
+; averaged with its copy one symbol length away, which lowers the noise in
+; every carrier (issue #19).  Receiver only: it works with any peer.  The
+; value is the guard in samples (8000 per second) at the start of the prefix
+; that is left out because it may hold echoes of the previous symbol: 0 off
+; (default), 4 for a clean channel, 20 for a spread one; at most 48.  On the
+; bench it is worth about half a dB beyond rx_chanest on a noise-limited
+; channel (docs/CP-RECYCLING-FINDINGS.md).  Bench-measured only; not yet tried
+; on the air.  MERCURY_CP_RECYCLE=<samples> overrides it.
+rx_cp_recycle = 0
+
+; One more decode attempt for OFDM frames that every other attempt failed, for
+; channels whose delay spread is near or beyond the cyclic prefix (disturbed
+; NVIS: two paths 7 ms apart against a 6 ms prefix; issue #26).  The burst is
+; demodulated a second time from the samples the receiver still holds, with
+; the FFT window and the frame grid following the paths found in the pilot
+; rows instead of the stock timing tracker, which loses the burst when its
+; path fades.  Receiver only: it works with any peer.  Modes with fewer than
+; 9 carriers ignore it.  true or false (default false).  Bench-measured only
+; (docs/PROFILE-TRACKING-FINDINGS.md); not yet tried on the air.  Costs one
+; more LDPC decode on a frame that failed.  MERCURY_PROFILE_TRACK=1 overrides
+; it.
+rx_profile_track = false
+
+; One more decode attempt for OFDM frames hit by narrowband interference: a CW
+; carrier, an FSK signal, another station on part of the passband (issue #7).
+; The receiver keeps a per-carrier noise profile from the pilots of every
+; burst; when a frame fails and the profile shows carriers with at least twice
+; the noise of the median carrier, the frame is decoded once more with those
+; carriers' soft bits scaled down.  Receiver only: it works with any peer.
+; With a flat profile it does nothing and costs nothing.  true or false
+; (default false).  Bench-measured only (docs/NOISE-WEIGHT-FINDINGS.md); not
+; yet tried on the air.  Costs one more LDPC decode on a frame that failed
+; while a carrier stood out.  MERCURY_NOISE_WEIGHT=1 overrides it.
+rx_noise_weight = false
+
+; Impulse blanker on the received audio, before every decoder (issue #8): for
+; short, strong noise bursts (ignition, switching supplies, electric fences,
+; static clicks), which spread over every carrier of the symbols they land in.
+; A sample more than this many times the tracked level of the audio is zeroed,
+; with what follows it, unless the rise lasts (a burst arriving, a long
+; crash).  0 = off (default); 8 is the recommended value; 6 costs the top
+; rung a few frames under fading and 4 cuts every mode's own peaks.  Receiver only.  The audio reaches the
+; decoders 8 ms later when it is on.  Bench-measured only
+; (docs/BLANKER-FINDINGS.md); not yet tried on the air: real static arrives
+; shaped by the radio's filter and AGC.  Use fast or no AGC on the radio for
+; data.  MERCURY_BLANKER=<k> overrides it.
+rx_blanker = 0
+
+; Band-stop for a narrow keyed signal that is not ours inside the passband of
+; a WIDE mode (issue #30, phase 1): RTTY, FT8, a beacon, another station's
+; data, anywhere in the 1.7 kHz of DATAC1, DATAC17 or QAM16C2.  The stock
+; receiver stops at such a signal even when it is weaker than Mercury (it
+; captures acquisition), and the notch above cannot see it: it is keyed, so
+; no line stays put.  This looks at the spectrum of the received audio in
+; 62.5 Hz bands over about 10 s, finds a stretch of 1 to 8 bands that stays
+; 10 dB over the rest for 3 s, and cuts it out (a 401-tap linear-phase
+; band-stop, plus one band each side, at most two stretches and a third of
+; the passband) of the audio only that payload decoder gets, and only
+; between bursts.  Control frames, the MFSK floor and the narrower modes are
+; not touched.  It releases 10 s after the signal is gone.  Receiver only:
+; it works with any peer.  true or false (default false).  Bench-measured
+; only (docs/BANDSTOP-FINDINGS.md); not yet tried on the air.  The cut costs
+; link margin while it is engaged (a stretch plus its margins is 190 Hz or
+; more of the 1.7 kHz) and nothing when it is not.  MERCURY_BANDSTOP=1
+; overrides it.
+rx_bandstop = false
+
+; Decode LDPC with a flat-array version of the same sum-product decoder.  It
+; gives the same decoded bits, iteration counts and soft outputs bit for bit
+; (tested against the stock decoder on every code), so nothing a frame
+; decodes to changes; only the CPU does: 1.3-1.8x less on a desktop, 2.6-2.8x
+; less on a Raspberry Pi 3 B+ for the long codes (DATAC1, DATAC17, QAM16C2).
+; Costs a few hundred kB per receiver instance, built on the first decode.
+; true or false (default false).  MERCURY_LDPC_FAST=1 overrides it.
+rx_ldpc_fast = false
+
+; One more decode attempt for OFDM frames that every other attempt failed
+; (issue #20).  The receiver's channel estimate rests on 2 pilot symbols per
+; carrier and frame; here the decoder's own belief about the 4 data symbols
+; between them, weighted by how sure it is of each, is added to the pilots,
+; the channel is estimated again and the frame decoded again, up to twice.
+; Receiver only: it works with any peer.  true or false (default false).
+; Bench-measured only (docs/DECISION-DIRECTED-FINDINGS.md); not yet tried on
+; the air.  Costs up to two more LDPC decodes on a frame that failed.
+; MERCURY_DD=1 overrides it.
+rx_decision_directed = false
+
+; Decode a control frame (DATAC16) that failed again, with the bits this
+; station already knows of it pinned (issue #38, first stage).  From its own
+; state the ARQ knows most of the frame it expects: of an ACCEPT, as the
+; caller, 81 of 112 bits (its session id and callsign, the CRC of the station
+; it called, the zero bytes), of a STATUS 92, of a DISCONNECT 56, of a CALL
+; for its own callsign 23.  On the MFSK floor, where control goes below
+; DATAC16's reach, the same frames are padded with zeros to 98 bytes, and
+; 695 to 776 of their 784 bits are known: there the floor's receiver tries
+; them on every read that fails.  At most two such guesses per failed frame
+; or read, and a frame is taken only if the decode converged, every known
+; bit came out as known and its CRC passes; a wrong guess fails.  Receiver
+; only: it works with any peer.  true or false (default false).
+; Bench-measured (docs/KNOWN-BITS-FINDINGS.md, docs/KNOWN-BITS-FLOOR-
+; FINDINGS.md); not yet tried on the air.  Costs one or two more LDPC
+; decodes on a control frame that failed (about 5-9 ms each on DATAC16,
+; 0.4-2.6 ms on the floor).  Not part of rx_improvements.
+; MERCURY_KNOWN_BITS=1 overrides it.
+rx_known_bits = false
+
+; Decode a control frame (DATAC16) that failed again through a decode chain
+; (issue #38): the bits known of it pinned (when rx_known_bits is on), the
+; sum-product capped at 25 iterations, then ordered-statistics decoding of
+; order 2 on the posteriors summed over the iterations, up to four candidate
+; codewords; the CRC is the only judge and every pinned bit must hold.  It
+; also tries once with nothing known but the code's own unused bits, so it
+; helps a frame the ARQ cannot predict.  Receiver only: it works with any
+; peer.  Costs, on a failed control frame only (x86 VM; not measured on a
+; Pi): 3-4 ms of one core per known-bits hypothesis tried (less than the 5-7
+; ms of the plain re-decode it replaces) and 6 ms for the attempt with
+; nothing known; every CRC check is a 2^-16 chance for a wrong frame, about 5
+; a failed frame and at most 20.
+; Bench-measured (docs/OSD-CHAIN-FINDINGS.md); not yet tried on the air.
+; Not part of rx_improvements.  true or false (default false).
+; MERCURY_OSD=1 overrides it.
+rx_osd = false
+
+; With rx_osd: no OSD on a failed control frame whose capped sum-product
+; left more than about half the parity checks unsatisfied (270 of DATAC16's
+; 512), a word it made nothing of.  Bench (docs/OSD-CHAIN-FINDINGS.md, "The
+; OSD gate"): about a tenth less CPU on a failed frame, 1 recovery in 1,300
+; to 1,500 lost.
+; true or false (default false).  MERCURY_OSD_GATE=1 overrides it.
+rx_osd_gate = false
+
+; A demodulator-decoder loop on the MFSK modes (issue #38).  When a payload
+; read fails its CRC, the same read goes round a loop: the bits of each
+; symbol are worked out again from all 32 tone energies (an exact log-MAP
+; rule for a fading tone), with the decoder's opinion of the other bits of
+; the symbol as a prior, and the frame decoded again (sum-product, 25
+; iterations), up to 3 rounds, the CRC after each.  Receiver only: it works
+; with any peer.  true or false (default false).  Bench-measured only
+; (docs/MFSK-ITERATIVE-FINDINGS.md); not yet tried on the air.  Costs about
+; 10 ms of a desktop core per failed read (several times that on a
+; Raspberry Pi), and each round is one more CRC check of a failed read.
+; MERCURY_MFSK_ITERATIVE=1 overrides it.
+rx_mfsk_iterative = false
+
+; With rx_mfsk_iterative and rx_known_bits both on: a floor read that every
+; other decode failed goes round that loop once more under each known-bits
+; hypothesis, its bits pinned in the loop's demapper as well as in the
+; decoder (which removes the tones that disagree with them).  The same rule
+; takes the frame: converged, every pinned bit held, the CRC.  Receiver
+; only.  true or false (default false).  MERCURY_MFSK_KB_LOOP=1 overrides it.
+rx_mfsk_kb_loop = false
+
+; For a trial: every receiver-only improvement above on at once, at its
+; recommended setting (rx_chanest auto, rx_cp_recycle 4, rx_profile_track,
+; rx_noise_weight, rx_decision_directed, rx_notch, rx_bandstop, rx_blanker 8,
+; rx_early_stop, rx_ldpc_fast, rx_mfsk_iterative).  All of them are receiver-side: the
+; station works with any peer, and nothing it transmits changes.  Each key
+; above can still switch its feature on without this one, and a feature's
+; environment variable set to 0 switches that feature off even with this
+; on.  true or false (default false).  MERCURY_RX_ALL=1 overrides it.
+rx_improvements = false
+
 ; TX keying delay in milliseconds (default: 10), waited after PTT ON before
 ; audio is written to the playback device on TX. The default covers the
 ; local radio relay's switch time. Increase this if your host app drives
@@ -182,6 +373,23 @@ tx_delay_ms = 10
 ; CPU while idle, in Mercury and in the PulseAudio server, and keeps the
 ; card from suspending.  ALSA and the other sound systems ignore it.
 pulse_keepalive = false
+
+; Automatic notch for steady carriers in the received audio, before every
+; decoder (default: false).  A carrier inside the passband (a broadcast
+; heterodyne, a birdie, someone tuning up on the frequency) takes OFDM frames
+; with it well below the signal's level, and above about that level no frame
+; is acquired at all.  With this on, any line that stays on one frequency for
+; a second (150-2900 Hz) is measured to a fraction of a hertz and cancelled
+; with a 6 Hz-wide canceller that follows a drifting carrier without a
+; transient, up to four at a time, each released two seconds after it is gone.
+; With no carrier the audio passes unchanged.  Receiver only, for every mode.
+; It also removes a peer's ATU tuning carrier (TUNE), which nothing decodes.
+; Measured with the stock modem tools (freedv_data_raw_tx/ch/_rx), DATAC17 and
+; DATAC1 at 0.9 to 5.4 dB SNR, 40 frames a cell, carrier 0 and +10 dB re the
+; burst: without it 0 of 40 frames; with it 33 to 39 of 40, steady or drifting
+; up to 1 Hz/s.  One seed, not on the air: docs/RX-NOTCH-FINDINGS.md.
+; MERCURY_NOTCH in the environment overrides it (1 = on).
+rx_notch = false
 
 ; Abandon an LDPC decode that is going nowhere (default: false).  A frame
 ; that fails spends the decoder's whole iteration limit finding that out.

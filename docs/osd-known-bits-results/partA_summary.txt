@@ -1,0 +1,50 @@
+frames decoded, per type (as the receiver hypothesises it):
+type            n | certain bits (wrong)   | predicted bits       | predicted right mean min max | known = certain + predicted right: mean min max
+CALL           15 |  23.. 23 (wrong 0)    |  35.. 35             |   35.0  35  35             |   58.0  58  58
+ACCEPT         12 |  81.. 81 (wrong 0)    |   4..  4             |    4.0   4   4             |   85.0  85  85
+POLL-first     26 |   0.. 64 (wrong 0)    |  34..112             |   69.9  31 102             |   97.0  93 102
+POLL           62 |   0..  0 (wrong 0)    | 112..112             |  101.0  77 107             |  101.0  77 107
+all POLL       88 |   0.. 64 (wrong 0)    |  34..112             |   91.8  31 107             |   99.8  77 107
+STATUS         13 |  92.. 92 (wrong 0)    |  20.. 20             |   14.0  11  16             |  106.0 103 108
+REQ             2 |  81.. 81 (wrong 0)    |  31.. 31             |   19.5  19  20             |  100.5 100 101
+DISCONNECT     13 |  56.. 56 (wrong 0)    |  48.. 48             |   48.0  48  48             |  104.0 104 104
+
+bits right in every decoded frame of the type (certain + predicted with no miss):
+  CALL        n= 15   58 bits  mask ff81ffff000000000000ffffffff
+  ACCEPT      n= 12   85 bits  mask ffffffffffff0000f800ffffffff
+  POLL-first  n= 26   82 bits  mask ff1ecf17ffffffffffff011cff00
+  POLL        n= 62   37 bits  mask 010000006c000007bfff001cff34
+  all POLL    n= 88    0 bits  mask 0000000000000000000000000000
+  STATUS      n= 13  102 bits  mask dffeffffffffffffffffff1cfff4
+  REQ         n=  2   98 bits  mask f11efffffffffffffffffffef90f
+  DISCONNECT  n= 13  104 bits  mask ffffffffffff00ffffffffffffff
+
+looser fixed masks: bits right in at least a fraction q of the frames of the type, and how many frames get every bit of the mask right:
+  POLL        q=0.95   71 bits  all right in 50/62 frames  mask d1100801ffffffffffff001cfff4
+  POLL        q=0.90   85 bits  all right in 32/62 frames  mask ffd0c801ffffffffffff00fcffff
+  POLL-first  q=0.95   82 bits  all right in 26/26 frames  mask ff1ecf17ffffffffffff011cff00
+  POLL-first  q=0.90   82 bits  all right in 26/26 frames  mask ff1ecf17ffffffffffff011cff00
+  STATUS      q=0.95  102 bits  all right in 13/13 frames  mask dffeffffffffffffffffff1cfff4
+  STATUS      q=0.90  102 bits  all right in 13/13 frames  mask dffeffffffffffffffffff1cfff4
+  CALL        q=0.95   58 bits  all right in 15/15 frames  mask ff81ffff000000000000ffffffff
+  CALL        q=0.90   58 bits  all right in 15/15 frames  mask ff81ffff000000000000ffffffff
+  ACCEPT      q=0.95   85 bits  all right in 12/12 frames  mask ffffffffffff0000f800ffffffff
+  ACCEPT      q=0.90   85 bits  all right in 12/12 frames  mask ffffffffffff0000f800ffffffff
+  DISCONNECT  q=0.95  104 bits  all right in 13/13 frames  mask ffffffffffff00ffffffffffffff
+  DISCONNECT  q=0.90  104 bits  all right in 13/13 frames  mask ffffffffffff00ffffffffffffff
+
+per-byte accuracy of the predicted/certain bits (right/predicted), POLL:
+  b0   60/62   60/62   58/62   61/62   57/62   56/62   57/62   62/62 
+  b1   57/62   57/62   45/62   59/62   39/62   30/62   32/62   41/62 
+  b2   58/62   57/62   54/62   40/62   61/62   51/62   52/62   37/62 
+  b3   43/62   26/62   32/62   43/62   41/62   13/62   47/62   61/62 
+  b4   59/62   62/62   62/62   61/62   62/62   62/62   61/62   61/62 
+  b5   61/62   61/62   61/62   61/62   61/62   61/62   61/62   61/62 
+  b6   61/62   61/62   61/62   61/62   61/62   61/62   61/62   61/62 
+  b7   61/62   61/62   61/62   61/62   61/62   62/62   62/62   62/62 
+  b8   62/62   61/62   62/62   62/62   62/62   62/62   62/62   62/62 
+  b9   62/62   62/62   62/62   62/62   62/62   62/62   62/62   62/62 
+  b10  53/62   42/62   46/62   30/62   42/62   43/62   23/62   47/62 
+  b11  57/62   57/62   57/62   62/62   62/62   62/62   53/62   52/62 
+  b12  62/62   62/62   62/62   62/62   62/62   62/62   62/62   62/62 
+  b13  60/62   60/62   62/62   62/62   58/62   62/62   58/62   58/62 

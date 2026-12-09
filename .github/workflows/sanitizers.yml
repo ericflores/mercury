@@ -31,7 +31,15 @@ jobs:
       # Privileged so the step below can lower vm.mmap_rnd_bits (a host-wide
       # sysctl, not namespaced).
       options: --privileged
-    timeout-minutes: 30
+    # 60, not 30: the single-threaded DSP tests are 9 to 17 times slower under
+    # TSan (measured on four of them) and the runners differ by half as much
+    # again.  Measured on this
+    # job: test_ofdm_acq alone 10 min on a slow runner; the receiver tests of
+    # the improvement programme (test_ofdm_chanest, _cprecycle, _profile,
+    # test_noise_weight, test_chanstats, test_rx_*) another 17 min there.  The
+    # whole job took 17 to 20 min on three commits and was cancelled at 30 on
+    # three, with every test up to the cancellation passing.
+    timeout-minutes: 60
     continue-on-error: true
     steps:
       - name: Lower ASLR entropy for TSan

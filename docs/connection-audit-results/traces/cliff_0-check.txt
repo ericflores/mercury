@@ -1,0 +1,13 @@
+TRACE A 1.000-4.740 mode=23 len=14 frame
+TRACE B 5.590-9.330 mode=23 len=14 frame
+TRACE A 9.480-13.220 mode=23 len=14 keydown
+TRACE B 14.470-21.420 mode=104 len=98 keydown
+TRACE A 22.270-29.220 mode=104 len=98 keydown
+TRACE A 29.420-36.370 mode=104 len=98 keydown+
+TRACE B 37.620-41.360 mode=23 len=14 keydown
+TRACE A 42.210-45.950 mode=23 len=14 keydown
+TRACE B 47.200-51.500 mode=110 len=133 keydown
+TRACE A 52.350-56.090 mode=23 len=14 keydown
+TRACE A 60.150-63.890 mode=23 len=14 frame
+TRACE B 64.740-65.380 mode=101 len=1 keydown
+seed=1 chan=cliff:0 scen=check connect=8.5 banner=20.6 done=50.7 total=64.5 turns=2 coll=0

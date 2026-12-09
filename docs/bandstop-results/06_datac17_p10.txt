@@ -1,0 +1,3 @@
+DATAC17 1182 B, burst 6.93 s, chan AWGN, tone 0 Hz -99 dB, impulses 0.0/s +0 dB, FSK 1500 Hz +10 dB (45.45 baud, 170 Hz shift)
+SNR3k    meas            stock           nw           bs           bd bd+t4f3+cp4+nw   (acquired/delivered per 30)
+   +8.0    +8.00       0/0          0/0         30/30        30/30        30/30      any  30   bd engaged bd 30/30 (mean stretch 1375-1679 Hz) bd+t4f3+cp4+nw 30/30 (mean stretch 1375-1679 Hz)

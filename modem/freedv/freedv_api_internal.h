@@ -216,11 +216,79 @@ struct freedv {
    * the running LLR sum; harq_valid marks it occupied; the caller must call
    * freedv_harq_reset() whenever a *new* frame (not a retransmit) is expected
    * so stale soft information is not combined across different payloads. */
+  /* Second decode attempt from the alternative channel estimate
+   * (ofdm->chanest_alt): the packet's symbols and amplitudes as that
+   * estimate corrected them, kept beside rx_syms/rx_amps.  rx_decode_path
+   * says which attempt delivered the last frame: 0 stock, 1 HARQ combine,
+   * 2 alternative estimate, 3 alternative estimate on recycled
+   * prefix samples. */
+  COMP *rx_syms_alt;
+  float *rx_amps_alt;
+  /* Fourth attempt (docs/improvements/19): the same, from the rows whose
+   * cyclic-prefix samples were averaged with their twins (ofdm->cp_recycle).
+   * rx_decode_path 3 = delivered by it. */
+  COMP *rx_syms_cp;
+  float *rx_amps_cp;
+  /* Fifth attempt (docs/improvements/26): the packet demodulated a second
+   * time by the profile tracker's replay (allocated when the feature is
+   * switched on).  rx_decode_path 4 = delivered by it. */
+  COMP *rx_syms_pt;
+  float *rx_amps_pt;
+  int rx_decode_path;
+  /* Decision-directed attempt (docs/improvements/20): when every other
+   * attempt has failed, the best failed decode's posterior soft bits are
+   * turned into soft symbols and used, with the pilots, as channel
+   * references for one more estimate and decode.  The buffers are allocated
+   * when the feature is switched on: dd_post and dd_post_best hold the
+   * posterior of the attempt in hand and of the best failed one (payload
+   * bits), dd_syms/dd_amps the re-corrected packet.  rx_decode_path 6 =
+   * delivered by it. */
+  int dd_enable;
+  float *dd_post;
+  float *dd_post_best;
+  COMP *dd_syms;
+  float *dd_amps;
+  /* The last completed packet's decode, for telemetry
+   * (freedv_get_rx_frame_stats): parity checks satisfied, their number, and
+   * the iterations of the decode that was kept. */
+  int rx_last_pcc;
+  int rx_last_npc;
+  int rx_last_iter;
+  int rx_last_ok;
+  /* Noise-weighted attempt (docs/improvements/07): the number of carriers the
+   * last failed packet's noise profile singled out (0 = flat, attempt not
+   * run).  rx_decode_path 5 = delivered by it. */
+  int rx_noise_flagged;
   float *harq_llr;
   int harq_llr_nbits;
   int harq_enable;
   int harq_valid;
   int harq_ncopies; /* number of copies summed into harq_llr (for LLR averaging) */
+
+  /* Known bits (docs/improvements/05 and 38): with kb_enable on, the
+   * de-interleaved channel soft bits of a packet that failed every decode
+   * attempt are kept in kb_llr (kb_nbits of them), and kb_valid says that
+   * the last call to the receive function completed such a packet, so that a
+   * caller who knows some of its payload bits can decode it again with them
+   * pinned (freedv_redecode_known).  Off (the default): nothing is allocated,
+   * kept or changed. */
+  int kb_enable;
+  int kb_valid;
+  int kb_nbits;
+  float *kb_llr;
+
+  /* The decode chain (docs/OSD-CHAIN-FINDINGS.md): with osd_enable on, a
+   * packet that failed every attempt is also kept as for known bits, and
+   * freedv_redecode_known() / freedv_redecode_osd() decode it again with a
+   * capped sum-product and OSD (decode_chain.h) behind the CRC.  The chain
+   * is built when the switch is set, never in the decode path.  Off (the
+   * default): none of it exists. */
+  int osd_enable;
+  struct decode_chain *osd_chain;
+  /* the chain's OSD gate (freedv_set_osd_gate): 0 off (default) */
+  int osd_gate;
+  /* the chain's margin rule (freedv_set_osd_margin): 0 off (default) */
+  float osd_margin;
 
   /* Data-frame CRC16 seed (Mercury): a sender XORs its CRC with the seed, so
    * frames of another session -- or of none -- fail the check.  0 = plain CRC.

@@ -1,0 +1,16 @@
+TRACE A 1.000-4.740 mode=23 len=14 frame
+TRACE B 5.590-9.330 mode=23 len=14 frame
+TRACE A 9.480-11.340 mode=111 len=14 keydown
+TRACE B 12.590-15.890 mode=25 len=1183 keydown
+TRACE A 16.740-20.040 mode=25 len=1183 keydown
+TRACE B 21.290-23.150 mode=111 len=14 keydown
+TRACE A 24.000-25.860 mode=111 len=14 keydown
+TRACE B 27.110-30.410 mode=25 len=1183 keydown
+TRACE A 31.260-34.560 mode=25 len=1183 keydown
+TRACE A 34.760-38.060 mode=25 len=1183 keydown+
+TRACE B 39.310-42.610 mode=25 len=1183 keydown
+TRACE A 43.460-46.760 mode=25 len=1183 keydown
+TRACE B 48.510-50.370 mode=111 len=14 keydown
+TRACE A 51.220-54.960 mode=23 len=14 frame
+TRACE B 55.810-56.450 mode=101 len=1 keydown
+seed=1 chan=cliff:20 scen=send:1024 connect=8.5 banner=15.1 done=46.0 total=55.6 turns=5 coll=0

@@ -1,0 +1,16 @@
+Unknown symbol: /
+Unknown symbol: /
+Unknown symbol: /
+K1A        code 3 bytes, free 7 bytes; zero tail ok; random tails right 20000 of 20000
+W1AW       code 4 bytes, free 6 bytes; zero tail ok; random tails right 20000 of 20000
+WP4AB      code 5 bytes, free 5 bytes; zero tail ok; random tails right 20000 of 20000
+W7ABC      code 4 bytes, free 6 bytes; zero tail ok; random tails right 20000 of 20000
+PY2ABC     code 5 bytes, free 5 bytes; zero tail ok; random tails right 20000 of 20000
+WP4AB-10   code 6 bytes, free 4 bytes; zero tail ok; random tails right 20000 of 20000
+EA8/W1ABC  code 0 bytes, free 10 bytes; zero tail WRONG; random tails right 0 of 20000
+VE3ABC-15  code 7 bytes, free 3 bytes; zero tail ok; random tails right 20000 of 20000
+W1ABC/MM   code 0 bytes, free 10 bytes; zero tail WRONG; random tails right 0 of 20000
+PU2UIT-7   code 6 bytes, free 4 bytes; zero tail ok; random tails right 20000 of 20000
+DL1ABC/P   code 0 bytes, free 10 bytes; zero tail WRONG; random tails right 0 of 20000
+9A1ABC     code 5 bytes, free 5 bytes; zero tail ok; random tails right 20000 of 20000
+ZS6ABC-3   code 6 bytes, free 4 bytes; zero tail ok; random tails right 20000 of 20000

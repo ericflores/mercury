@@ -1,0 +1,67 @@
+## fading
+# curve: P(detect ACK) and P(read as BREAK), 200 trials per point
+# snr3k   off0    off+25  confused
+   -18   0.005   0.005  0
+   -17   0.035   0.030  0
+   -16   0.075   0.045  0
+   -15   0.295   0.265  0
+   -14   0.690   0.525  0
+   -13   0.925   0.845  0
+   -12   1.000   0.990  0
+   -11   1.000   1.000  0
+   -10   1.000   1.000  0
+    -9   1.000   1.000  0
+    -8   1.000   1.000  0
+    -7   1.000   1.000  0
+    -6   1.000   1.000  0
+    -5   1.000   1.000  0
+    -4   1.000   1.000  0
+    -3   1.000   1.000  0
+    -2   1.000   1.000  0
+    -1   1.000   1.000  0
+     0   1.000   1.000  0
+# fading: P(miss) under flat Rayleigh (one fade level per pattern), offset +25 Hz
+# mean_snr3k  P_miss_header  P_miss_two_independent
+     -12       0.457         0.2085
+     -11       0.385         0.1486
+     -10       0.322         0.1036
+      -9       0.266         0.0708
+      -8       0.218         0.0477
+      -7       0.178         0.0317
+      -6       0.145         0.0209
+      -5       0.117         0.0136
+      -4       0.094         0.0088
+      -3       0.075         0.0057
+      -2       0.060         0.0037
+      -1       0.048         0.0023
+       0       0.039         0.0015
+## signals
+# signals: bursts that read as a pattern (clean, then +5 dB SNR noise)
+DATAC16  60 frames (204 s): 0 clean, 0 noisy
+DATAC15  60 frames (244 s): 0 clean, 0 noisy
+DATAC4   60 frames (329 s): 0 clean, 0 noisy
+DATAC3   60 frames (211 s): 0 clean, 0 noisy
+DATAC1   60 frames (270 s): 0 clean, 0 noisy
+DATAC17  60 frames (332 s): 0 clean, 0 noisy
+QAM16C2  60 frames (179 s): 0 clean, 0 noisy
+MFSK     40 frames (516 s): 0 clean
+## noise 24
+# noise: 3 false detections in 24.00 h of noise (0.125 per hour)
+## nav 4 200
+# nav: 0 false headers in 4.00 h of noise
+# nav: mode 23, 60 frames: 0 false headers
+# nav: mode 22, 60 frames: 0 false headers
+# nav: mode 18, 60 frames: 0 false headers
+# nav: mode 12, 60 frames: 0 false headers
+# nav: mode 10, 60 frames: 0 false headers
+# nav: mode 24, 60 frames: 0 false headers
+# nav: mode 25, 60 frames: 0 false headers
+# nav curve: P(class heard as itself), off0 and +25 Hz, 200 trials; wrong = another class
+ -17  c0:0.015  c0:0.005  c5:0.000  c5:0.015  c11:0.010  c11:0.000  wrong=0
+ -16  c0:0.045  c0:0.020  c5:0.040  c5:0.010  c11:0.040  c11:0.020  wrong=0
+ -15  c0:0.150  c0:0.080  c5:0.155  c5:0.080  c11:0.160  c11:0.090  wrong=0
+ -14  c0:0.435  c0:0.310  c5:0.465  c5:0.305  c11:0.425  c11:0.300  wrong=0
+ -13  c0:0.835  c0:0.655  c5:0.795  c5:0.685  c11:0.840  c11:0.710  wrong=0
+ -12  c0:0.990  c0:0.955  c5:0.980  c5:0.955  c11:0.970  c11:0.965  wrong=0
+ -11  c0:1.000  c0:1.000  c5:1.000  c5:1.000  c11:1.000  c11:1.000  wrong=0
+ -10  c0:1.000  c0:1.000  c5:1.000  c5:1.000  c11:1.000  c11:1.000  wrong=0

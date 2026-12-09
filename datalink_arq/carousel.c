@@ -378,7 +378,7 @@ static uint64_t level_air(const car_t *c, int lv) { return mode_air(lmode(c, lv)
  * peer still on DATAC15 missed the MFSK (sim, cliff:-5 bidir).  Nor on the
  * start rung: level 0 begins at -2 dB, where the control mode still works and
  * a 13.5 s MFSK control frame is pure cost. */
-#define CTL_FLOOR_MARK   0x07
+#define CTL_FLOOR_MARK   CAR_CTL_FLOOR_MARK
 /* Silence is evidence too.  When the channel falls below the control mode
  * nothing decodes, so no reading says so: both ends kept the SNR they had,
  * and the caller re-sent its DATAC16 handover every 11 s for 40 minutes
@@ -554,6 +554,52 @@ static void encode_ctl(const msg_t *m, uint8_t *b)
     b[13] = (uint8_t)((m->hi & 0x0F) << 4 | (m->unopened ? 1 : 0) << 3 | (m->short_rung ? 1 : 0) << 2 |
                       (m->backlog & 3));
 }
+
+/* Known bits (car_ctl_known): the frame a type fixes, encoded by encode_ctl
+ * itself from a message whose state-dependent fields are zero, and the
+ * fields that zero is certain for.  Keep the masks in step with the senders
+ * (send_status, send_req, fill_poll): tests/sim/test_carousel_sim.c checks
+ * every control frame of its sessions against them. */
+bool car_ctl_known(int kind, uint8_t value[CAR_POLL_BYTES], uint8_t mask[CAR_POLL_BYTES])
+{
+    msg_t m;
+    memset(&m, 0, sizeof(m));
+    memset(mask, 0, CAR_POLL_BYTES);
+    switch (kind) {
+    case CAR_KNOWN_STATUS:
+        m.type = M_STATUS;
+        mask[0] = 0xC0;                 /* the type */
+        mask[1] = 0xFE;                 /* rung and frames: zero */
+        mask[2] = 0xFF;                 /* loss and base: zero */
+        memset(mask + 3, 0xFF, 8);      /* the needs and the gap: zero */
+        mask[11] = 0x1C;                /* handover rung: zero */
+        mask[12] = 0xFF;                /* handover frames and id: zero */
+        break;
+    case CAR_KNOWN_REQ:
+        m.type = M_REQ;
+        mask[0] = 0xC0;
+        mask[2] = 0xFF;
+        memset(mask + 3, 0xFF, 8);
+        mask[11] = 0x1C;
+        mask[12] = 0xF0;                /* handover frames: zero (its id is M's round) */
+        break;
+    case CAR_KNOWN_POLL_UNSEEN:
+        m.type = M_POLL;
+        for (int o = 0; o < CAR_WIN; o++) m.need[o] = FB_UNSEEN;
+        m.gap = -1;
+        memset(mask + 3, 0xFF, 8);      /* 8 x 127 and 255 */
+        break;
+    default:
+        memset(value, 0, CAR_POLL_BYTES);
+        return false;
+    }
+    m.snr_db = snr_of_code(0);
+    encode_ctl(&m, value);
+    for (int i = 0; i < CAR_POLL_BYTES; i++) value[i] &= mask[i];
+    return true;
+}
+
+bool car_opened_block(const car_t *c) { return c && c->opened_any; }
 
 /* A control frame: on the control mode, or on MFSK behind CTL_FLOOR_MARK to a
  * control-deaf peer (see ctl_on_floor). */
@@ -862,6 +908,7 @@ static void open_block(car_t *c, int max_k)
     if (!len) return;
     car_sblock_t *s = &c->sb[c->nsb++];
     s->id = c->next_blk_id++;
+    c->opened_any = true;
     s->app_len = (int)len;
     s->len = (int)len + BLOCK_CHECK;
     s->K = (s->len + P - 1) / P;
@@ -1440,7 +1487,8 @@ static int fall_level(const car_t *c, int top)
     return lv < top ? lv : top;
 }
 
-static int choose_level(const car_t *c, uint64_t now)
+/* The measured rung that delivers most per second (-1: none measured). */
+static int best_level(const car_t *c, double *pgp)
 {
     int best = -1;
     double best_gp = -1.0;
@@ -1449,6 +1497,14 @@ static int choose_level(const car_t *c, uint64_t now)
         double gp = level_goodput(c, lv);
         if (gp > best_gp) { best_gp = gp; best = lv; }
     }
+    if (pgp) *pgp = best_gp;
+    return best;
+}
+
+static int choose_level(const car_t *c, uint64_t now)
+{
+    double best_gp;
+    int best = best_level(c, &best_gp);
     if (best < 0) {
         /* A start stays where the connect's SNR put it: a fade's reading
          * started fading +10 one rung low, and seed 58 took 17 % longer. */
@@ -2423,6 +2479,41 @@ static int deaf_rung(const car_t *c, int lv)
          ? lv : 0;
 }
 
+/* What S takes the peer's next message to be, for no_marginal_probe: what
+ * it said, or, with nothing said (BL_NONE), as long as its last one. */
+static size_t s_probe_want(const car_t *c)
+{
+    size_t want = s_peer_expect(c);
+    if (!want && c->peer_backlog == BL_NONE && c->peer_has_data && c->peer_last_msg)
+        want = peer_next_guess(c);
+    return want;
+}
+
+/* No probe of a rung within half the gate of its threshold for a short
+ * message: one frame carries it on the rung that delivers best, and the
+ * probe wins nothing for it -- it only risks the exchange.  On air (sBitx
+ * bench, 2026-11-25, UUCP at 9-17 dB) short replies were asked on
+ * QAM16C2 at 12 dB and a frame lost, 30-40 s each time, in 6 sessions
+ * of 16.  Short is what the peer's backlog says, or, with nothing said,
+ * as long as its last message -- a guess: after UUCP's short commands
+ * comes a file.  So a rung with more room is still probed (the whole
+ * gate cost 14 % at cliff:8, where DATAC17 carried the file), and so is
+ * anything for a peer whose backlog is not short: a large one said
+ * (BL_LARGE, 0 bytes in want) is not guessed short.  Every poll that names
+ * the rung of the peer's data goes through here: S's (rx_next) and M's
+ * (m_start_recv, offer_both; want from m_peer_expect).  From the floor
+ * (best 0) the probe stays: a probe up is the only way off it. */
+static int no_marginal_probe(const car_t *c, int lv, size_t want)
+{
+    int best = best_level(c, NULL);
+    if (best > 0 && lv > best && c->snr_valid && c->snr_ema < level_min_db(c, lv) + SNR_GATE_DB / 2 &&
+        want && want <= BL_SMALL_BYTES) {
+        car_trace(c, "rx: a short message -- lv=%d, no probe of lv=%d", best, lv);
+        return best;
+    }
+    return lv;
+}
+
 static int rx_next(car_t *c, uint64_t now, int *plv, int *pn)
 {
     if (peer_direction_done(c)) {
@@ -2431,7 +2522,7 @@ static int rx_next(car_t *c, uint64_t now, int *plv, int *pn)
         return KD_DONE;
     }
     bool floor = c->poll_level == 0 && c->io.pattern;
-    int lv = choose_level(c, now);
+    int lv = no_marginal_probe(c, choose_level(c, now), s_probe_want(c));
     /* Leave the floor only when a poll can reach the sender: asking for
      * another rung re-binds my decoder to it at once.  And a receiver that
      * hears the peer's control only on MFSK stays there (deaf_rung). */
@@ -2754,7 +2845,7 @@ static void m_start_recv(car_t *c, uint64_t now)
 {
     m_enter(c, PH_RECV, now);
     c->silent_polls &= ~SILENT_ASKED;
-    int lv = deaf_rung(c, choose_level(c, now));
+    int lv = deaf_rung(c, no_marginal_probe(c, choose_level(c, now), m_peer_expect(c)));
     int n = poll_size(c, lv, now);
     int sl = short_rung(c, lv, m_peer_expect(c), &n);
     if (sl != lv) car_trace(c, "rx: a small backlog -- lv=%d n=%d, not lv=%d", sl, n, lv);
@@ -2812,7 +2903,7 @@ static bool offer_both(car_t *c, uint64_t now)
      * (sim, nvis both ways 3743 -> 3853 s over 60 seeds). */
     if (!peer_direction_done(c)) return false;
     if (!c->peer_has_data && !(c->peer_data_ms && now - c->peer_data_ms < OFFER_RECENT_MS)) return false;
-    int lv = choose_level(c, now);
+    int lv = no_marginal_probe(c, choose_level(c, now), m_peer_expect(c));
     if (c->ctl_deaf && c->io.pattern) lv = 0;
     if (!both_ok(c, lv)) return false;
     m_enter(c, PH_RECV, now);

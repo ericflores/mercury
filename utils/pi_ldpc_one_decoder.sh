@@ -8,7 +8,9 @@
 # kernel compared bit for bit with the stock decoder, all 25 codes) has only
 # run under qemu-aarch64 and on Apple Silicon, never on a Cortex-A.
 #
-# Run it ON THE BOARD, no root needed:
+# Easiest: from the PC, which uploads the report to bench-results:
+#   bash pi_job.sh pi_ldpc_one_decoder   (see utils/pi_job.sh)
+# Or run it ON THE BOARD, no root needed:
 #   curl -sL https://raw.githubusercontent.com/ericflores/mercury/claude/mercury-adaptive-modem-o5hsi7/utils/pi_ldpc_one_decoder.sh -o pi_ldpc_one_decoder.sh && bash pi_ldpc_one_decoder.sh
 #
 # It clones the pull request's head into ~/mercury-pr765 (pinned commit
@@ -20,7 +22,7 @@ set -u
 COMMIT=cb2e2835a794ff0c8fe05c27e39e3b77ac07958b
 REPO=https://github.com/Rhizomatica/mercury.git
 DIR=$HOME/mercury-pr765
-OUT=$HOME/pr765-neon-report.txt
+OUT=${REPORT:-$HOME/pr765-neon-report.txt}
 JOBS=$(nproc 2>/dev/null || echo 2)
 
 say() { echo "$*" | tee -a "$OUT"; }

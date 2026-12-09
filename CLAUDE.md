@@ -78,6 +78,13 @@ make && make integration-test               # binary + Go integration tests
 
 ## Conventions
 
+- Measurements on the owner's machines (Pi, AMD PC): never ask him to copy
+  or paste reports. Write a job script in `utils/` that writes `$REPORT`,
+  and give him one command run from his PC: `bash pi_job.sh JOB`
+  (`utils/pi_job.sh`; it runs the job over ssh, waits, and uploads the
+  report to the `bench-results` branch). Read it with
+  `git fetch origin bench-results && git show FETCH_HEAD:results/NAME`.
+  Test the job and the wrapper here (fake ssh) before handing it over.
 - Code, comments, documentation, commit messages and issues are in English.
   The owner of this fork writes in Spanish: answer them in Spanish.
 - Commit subject: `area: what changed` (for example `utils: rx_bench, a

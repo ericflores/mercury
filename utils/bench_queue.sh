@@ -8,6 +8,9 @@
 #
 #   queue/20261210-1810-pi_ldpc_one_decoder.job
 #       job=pi_ldpc_one_decoder          script utils/<job>.sh, required
+#       host=mac                         which machine, a name from
+#                                        ~/.config/mercury-bench/hosts;
+#                                        default pi
 #       ref=<40 hex digits>              commit to take the script from;
 #                                        default: the development branch
 #       args=FULL=1 ACQ_FOLD_IDLE_S=120  environment for the job, optional
@@ -17,14 +20,17 @@
 #
 # What this script accepts, so the queue cannot say anything else:
 #   - job names that match the pattern in ~/.config/mercury-bench/job_pattern
-#     (default ^pi_[a-z0-9_]+$), file names of letters, digits and . _ -
+#     (default ^(pi|mac)_[a-z0-9_]+$), file names of letters, digits and . _ -
+#   - host: a name of letters, digits, _ and -, listed in the hosts file
 #   - ref: 40 lowercase hex digits
 #   - args: NAME=value words, NAME FULL, ACQ_FOLD_*, FFTW_* or MERCURY_*,
 #     values of letters, digits and _ . , : / + -
 # Anything else is skipped and reported, never run.
 #
-# The board is the one pi_job.sh remembers (~/.mercury-pi-host).  Nothing here
-# reads or sends the board's address.  A job that cannot start (the board is
+# The machines: ~/.config/mercury-bench/hosts has one line a machine, a name
+# and where ssh reaches it (`mac ana@192.0.2.7`).  `pi` needs no line: it is
+# the board pi_job.sh remembers (~/.mercury-pi-host).  Addresses stay in these
+# two files; nothing here sends them anywhere.  A job that cannot start (the board is
 # off, ssh fails) is tried on three passes; then a status report is uploaded
 # in its place, so the one who queued it sees what happened.
 #
@@ -50,16 +56,16 @@ flock -n 9 || exit 0                     # a pass is still running
 log() { echo "$(date -u +%FT%TZ) $*" >> "$STATE/queue.log"; }
 
 JOB_RE=$(head -n 1 "$CONF/job_pattern" 2>/dev/null)
-JOB_RE=${JOB_RE:-'^pi_[a-z0-9_]+$'}
+JOB_RE=${JOB_RE:-'^(pi|mac)_[a-z0-9_]+$'}
 
 # Home directory paths never leave this machine.
-scrub() { sed "s|$HOME|~|g; s|/home/[^/[:space:]]*|~|g"; }
+scrub() { sed "s|$HOME|~|g; s|/home/[^/[:space:]]*|~|g; s|/Users/[^/[:space:]]*|~|g"; }
 
 status_report() {   # id, job, why
   local f; f=$(mktemp)
   {
     echo "queue job $1: $3"
-    echo "job: $2   date: $(date -u +%FT%TZ)   tries: $(cat "$STATE/tries/$1" 2>/dev/null || echo 0)"
+    echo "job: $2   host: ${J_HOST:-?}   date: $(date -u +%FT%TZ)   tries: $(cat "$STATE/tries/$1" 2>/dev/null || echo 0)"
     echo "--- last 40 lines of the run"
     tail -n 40 "$STATE/logs/$1.log" 2>/dev/null
   } | scrub > "$f"
@@ -68,8 +74,8 @@ status_report() {   # id, job, why
   rm -f "$f"
 }
 
-parse_job() {       # file; sets J_JOB J_REF J_ARGS; 1 if anything is off
-  J_JOB=; J_REF=; J_ARGS=
+parse_job() {       # file; sets J_JOB J_REF J_ARGS J_HOST; 1 if anything is off
+  J_JOB=; J_REF=; J_ARGS=; J_HOST=pi
   local line key val a name
   while IFS= read -r line || [ -n "$line" ]; do
     case $line in ''|'#'*) continue;; esac
@@ -78,11 +84,13 @@ parse_job() {       # file; sets J_JOB J_REF J_ARGS; 1 if anything is off
       job) J_JOB=$val;;
       ref) J_REF=$val;;
       args) J_ARGS=$val;;
+      host) J_HOST=$val;;
       *) return 1;;
     esac
   done < "$1"
   [[ $J_JOB =~ $JOB_RE ]] || return 1
   [ -z "$J_REF" ] || [[ $J_REF =~ ^[0-9a-f]{40}$ ]] || return 1
+  [[ $J_HOST =~ ^[a-z0-9_-]+$ ]] || return 1
   for a in $J_ARGS; do
     [[ $a =~ ^([A-Z][A-Z0-9_]*)=([A-Za-z0-9_.,:/+-]*)$ ]] || return 1
     name=${BASH_REMATCH[1]}
@@ -113,13 +121,23 @@ for f in $(ls "$work"/queue/*.job 2>/dev/null | sort); do
     touch "$STATE/done/$id"; continue
   fi
 
+  addr=$(awk -v h="$J_HOST" '$1==h && $1 !~ /^#/ {print $2; exit}' "$CONF/hosts" 2>/dev/null)
+  if [ -z "$addr" ] && [ "$J_HOST" != pi ]; then
+    log "$id: refused (host $J_HOST is not in the hosts file)"
+    echo "refused: host $J_HOST is not in ~/.config/mercury-bench/hosts" >> "$STATE/logs/$id.log"
+    status_report "$id" "$J_JOB" "refused, unknown host $J_HOST"
+    touch "$STATE/done/$id"; continue
+  fi
+
   tries=$(( $(cat "$STATE/tries/$id" 2>/dev/null || echo 0) + 1 ))
   echo "$tries" > "$STATE/tries/$id"
-  log "$id: running $J_JOB (try $tries)"
+  log "$id: running $J_JOB on $J_HOST (try $tries)"
+  hostarg=(); remember=()
+  if [ -n "$addr" ]; then hostarg=("$addr"); remember=(PI_JOB_NO_REMEMBER=1); fi
   env_raw=()
   [ -z "$J_REF" ] || env_raw=("PI_JOB_RAW=$(printf "$RAW_AT" "$J_REF")")
-  env "${env_raw[@]}" PI_JOB_UPLOAD="$BASE/bench_upload.sh" PI_JOB_ARGS="$J_ARGS" \
-      timeout "$JOB_TIMEOUT" bash "$BASE/pi_job.sh" "$J_JOB" > "$STATE/logs/$id.log" 2>&1
+  env "${env_raw[@]}" "${remember[@]}" PI_JOB_UPLOAD="$BASE/bench_upload.sh" PI_JOB_ARGS="$J_ARGS" \
+      timeout "$JOB_TIMEOUT" bash "$BASE/pi_job.sh" "$J_JOB" "${hostarg[@]}" > "$STATE/logs/$id.log" 2>&1
   rc=$?
   if grep -q '^Uploaded: results/' "$STATE/logs/$id.log"; then
     log "$id: finished, report uploaded (exit $rc)"

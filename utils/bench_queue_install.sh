@@ -33,9 +33,10 @@ for f in bench_queue.sh pi_job.sh bench_upload.sh; do
   chmod +x "$BASE/$f.new"; mv -f "$BASE/$f.new" "$BASE/$f"
   echo "installed $BASE/$f"
 done
-[ -f "$CONF/job_pattern" ] || echo '^pi_[a-z0-9_]+$' > "$CONF/job_pattern"
+[ -f "$CONF/job_pattern" ] || echo '^(pi|mac)_[a-z0-9_]+$' > "$CONF/job_pattern"
 [ -f "$HOME/.mercury-pi-host" ] || echo "note: ~/.mercury-pi-host does not exist yet; run pi_job.sh once by hand so it learns the board"
 
+[ -f "$CONF/hosts" ] || printf '# name user@address -- one line for each machine besides the board pi_job.sh knows\n# mac user@192.0.2.7\n' > "$CONF/hosts"
 if [ "${BENCH_QUEUE_NO_SYSTEMD:-0}" = 1 ]; then echo "files written, no timer (BENCH_QUEUE_NO_SYSTEMD=1)"; exit 0; fi
 mkdir -p "$UNITS"
 cat > "$UNITS/bench-queue.service" <<EOF
@@ -51,6 +52,7 @@ cat > "$UNITS/bench-queue.timer" <<EOF
 Description=Look for Mercury bench jobs every five minutes
 
 [Timer]
+OnActiveSec=30s
 OnBootSec=2min
 OnUnitActiveSec=5min
 Persistent=true

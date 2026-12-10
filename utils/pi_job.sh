@@ -16,6 +16,9 @@
 # uploaded as results/JOB-ARCH-YYYYMMDD-HHMM.txt (-FAILED if the job failed),
 # with home directory paths replaced by ~. The board's name is never sent.
 # PI_JOB_POLL: seconds between progress checks (default 60).
+# PI_JOB_NO_REMEMBER=1: do not store the address in ~/.mercury-pi-host (used by
+# bench_queue.sh when it names the board itself).  The board may be a Mac:
+# the runner only uses sh, curl, env, tail and sed.
 # PI_JOB_ARGS: environment assignments passed to the job, e.g. "FULL=1".
 set -u
 JOB=${1:-}; [ -n "$JOB" ] || { echo "usage: bash pi_job.sh JOB [USER@PI_ADDRESS]"; exit 2; }
@@ -28,7 +31,7 @@ POLL=${PI_JOB_POLL:-60}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
 SCP=(scp -q -o BatchMode=yes -o ConnectTimeout=15)
 "${SSH[@]}" "$PI" true || { echo "cannot ssh to $PI without a password"; exit 1; }
-echo "$PI" > "$HOSTFILE"
+[ -n "${PI_JOB_NO_REMEMBER:-}" ] || echo "$PI" > "$HOSTFILE"
 W=$(mktemp -d); trap 'rm -rf "${W:?}"' EXIT
 P=mercury-job-$JOB            # file prefix in the board's home directory
 
@@ -47,7 +50,7 @@ else
   echo "cannot download $JOB.sh" > $P.txt; STATUS=1
 fi
 if [ "\$STATUS" -ne 0 ]; then { echo "--- console (last 40 lines)"; tail -n 40 $P.console.log; } >> $P.txt; fi
-sed -i "s|\$HOME|~|g; s|/home/[^/[:space:]]*|~|g" $P.txt
+sed "s|\$HOME|~|g; s|/home/[^/[:space:]]*|~|g; s|/Users/[^/[:space:]]*|~|g" $P.txt > $P.txt.tmp && mv -f $P.txt.tmp $P.txt
 echo "ALL DONE exit=\$STATUS \$(date -u)" >> $P.txt
 RUNNER
   "${SCP[@]}" "$W/runner.sh" "$PI:$P.runner.sh" || return 1

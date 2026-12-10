@@ -79,12 +79,18 @@ make && make integration-test               # binary + Go integration tests
 ## Conventions
 
 - Measurements on the owner's machines (Pi, AMD PC): never ask him to copy
-  or paste reports. Write a job script in `utils/` that writes `$REPORT`,
-  and give him one command run from his PC: `bash pi_job.sh JOB`
-  (`utils/pi_job.sh`; it runs the job over ssh, waits, and uploads the
-  report to the `bench-results` branch). Read it with
+  or paste reports, and do not hand him a command per run.  Write a job
+  script `utils/pi_NAME.sh` that writes `$REPORT`, test it here with a fake
+  ssh (see `utils/pi_job.sh`), push it to the development branch, then queue
+  it: add `queue/<UTC date>-NAME.job` (`job=pi_NAME`, optional `ref=<sha of
+  the commit with the script>` and `args=FULL=1 ...`) to the fork's
+  `bench-queue` branch.  A timer on his PC (`utils/bench_queue.sh`, installed
+  once with `utils/bench_queue_install.sh`) picks it up within five minutes,
+  runs it on the board with `pi_job.sh` and uploads the report to
+  `bench-results`; read it with
   `git fetch origin bench-results && git show FETCH_HEAD:results/NAME`.
-  Test the job and the wrapper here (fake ssh) before handing it over.
+  A job that cannot run leaves `queue-<id>-status.txt` there.  Each job file
+  runs once; use a new file name to repeat it.
 - Code, comments, documentation, commit messages and issues are in English.
   The owner of this fork writes in Spanish: answer them in Spanish.
 - Commit subject: `area: what changed` (for example `utils: rx_bench, a

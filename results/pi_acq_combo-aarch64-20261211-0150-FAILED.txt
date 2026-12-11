@@ -1,0 +1,152 @@
+pi_acq_combo, 2026-12-11T01:10:29Z
+kernel: Linux 6.18.60+rpt-rpi-v8 aarch64
+model: Raspberry Pi 3 Model B Plus Rev 1.3
+cpu:   cores: 4
+compiler: gcc (Debian 14.2.0-19) 14.2.0
+commit asked: 355ac21d905ce882d703a103e2e63e7fe629a362
+SENSORS start: temp=58.0'C throttled=0xd0000 frequency(48)=1400000000
+libfftw3-dev is missing; trying to install it
+libfftw3-dev: NOT installed -- the FFTW half is skipped (run: sudo apt-get install libfftw3-dev)
+
+######## variant kiss
+source: 355ac21 Merge cross-target FFTW link fixes into the folded search  (355ac21d905ce882d703a103e2e63e7fe629a362)
+measurement exit status: 0
+--- report of variant kiss
+ENV section=machine
+ENV date_utc=2026-12-11T01:10:55Z
+ENV uname="Linux 6.18.60+rpt-rpi-v8 aarch64"
+ENV board_model="Raspberry Pi 3 Model B Plus Rev 1.3"
+ENV cpu_count=4
+ENV total_ram_kb=926640
+ENV compiler="cc (Debian 14.2.0-19) 14.2.0"
+ENV git_commit=355ac21d905ce882d703a103e2e63e7fe629a362 git_branch="HEAD" git_describe="355ac21"
+ENV cpu_governor="ondemand"
+ENV cpu_current_freq="1400000"
+ENV checkpoint=initial temperature="temp=60.1'C" throttle="throttled=0xd0000" load="1.40 0.35 0.11 2/138 17791"
+BUILD step=modem_library rc=0 seconds=36
+BUILD step=mercury rc=0 seconds=125
+BUILD step=idle_cpu_probe rc=0 seconds=0
+BUILD step=test_ofdm_acq rc=0 seconds=6
+BUILD step=test_acq_fold_switch rc=0 seconds=8
+BUILD step=test_ofdm_acq_fold rc=0 seconds=8
+ENV checkpoint=before_tests temperature="temp=62.8'C" throttle="throttled=0xd0008" load="2.12 1.35 0.56 1/138 19386"
+TEST name=test_ofdm_acq rc=0 seconds=309 summary="3 Tests 0 Failures 0 Ignored"
+TEST name=test_acq_fold_switch rc=0 seconds=26 summary="15 Tests 0 Failures 0 Ignored"
+TEST name=test_ofdm_acq_fold rc=0 seconds=599 summary="2 Tests 0 Failures 0 Ignored"
+ENV checkpoint=before_probe temperature="temp=60.1'C" throttle="throttled=0xd0008" load="1.00 1.01 0.87 1/133 19701"
+PROBE mode=DATAC16 variant=off pair=1 audio_s=300 threshold=0.40 fold=off rc=0 wall_s=59 cpu_s=59.1 cpu_pct=19.70 tool_cpu_pct=19.7 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC16 variant=on pair=1 audio_s=300 threshold=0.40 fold=on rc=0 wall_s=28 cpu_s=27.9 cpu_pct=9.30 tool_cpu_pct=9.3 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC16 variant=off pair=2 audio_s=300 threshold=0.40 fold=off rc=0 wall_s=59 cpu_s=59.0 cpu_pct=19.67 tool_cpu_pct=19.7 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC16 variant=on pair=2 audio_s=300 threshold=0.40 fold=on rc=0 wall_s=28 cpu_s=27.7 cpu_pct=9.23 tool_cpu_pct=9.2 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC16 variant=off pair=3 audio_s=300 threshold=0.40 fold=off rc=0 wall_s=59 cpu_s=59.4 cpu_pct=19.80 tool_cpu_pct=19.8 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC16 variant=on pair=3 audio_s=300 threshold=0.40 fold=on rc=0 wall_s=28 cpu_s=27.5 cpu_pct=9.17 tool_cpu_pct=9.2 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mean mode=DATAC16 audio_s=300 pairs=3 off_cpu_pct=19.72 on_cpu_pct=9.23 ratio_on_off=0.4681 samples_off=3 samples_on=3 fold_on_state=on
+PROBE mode=DATAC15 variant=off pair=1 audio_s=300 threshold=0.40 fold=off rc=0 wall_s=58 cpu_s=58.6 cpu_pct=19.53 tool_cpu_pct=19.5 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC15 variant=on pair=1 audio_s=300 threshold=0.40 fold=on rc=0 wall_s=28 cpu_s=27.8 cpu_pct=9.27 tool_cpu_pct=9.3 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mean mode=DATAC15 audio_s=300 pairs=1 off_cpu_pct=19.53 on_cpu_pct=9.27 ratio_on_off=0.4747 samples_off=1 samples_on=1 fold_on_state=on
+PROBE mode=DATAC1 variant=off pair=1 audio_s=300 threshold=0.10 fold=off rc=0 wall_s=55 cpu_s=54.6 cpu_pct=18.20 tool_cpu_pct=18.2 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC1 variant=on pair=1 audio_s=300 threshold=0.10 fold=on rc=0 wall_s=25 cpu_s=24.4 cpu_pct=8.13 tool_cpu_pct=8.1 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mean mode=DATAC1 audio_s=300 pairs=1 off_cpu_pct=18.20 on_cpu_pct=8.13 ratio_on_off=0.4467 samples_off=1 samples_on=1 fold_on_state=on
+PROBE mode=DATAC17 variant=off pair=1 audio_s=300 threshold=0.10 fold=off rc=0 wall_s=40 cpu_s=40.0 cpu_pct=13.33 tool_cpu_pct=13.3 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC17 variant=on pair=1 audio_s=300 threshold=0.10 fold=on rc=0 wall_s=18 cpu_s=18.3 cpu_pct=6.10 tool_cpu_pct=6.1 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mean mode=DATAC17 audio_s=300 pairs=1 off_cpu_pct=13.33 on_cpu_pct=6.10 ratio_on_off=0.4576 samples_off=1 samples_on=1 fold_on_state=on
+PROBE mode=DATAC4 variant=off pair=1 audio_s=300 threshold=0.50 fold=off rc=0 wall_s=60 cpu_s=59.7 cpu_pct=19.90 tool_cpu_pct=19.9 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mode=DATAC4 variant=on pair=1 audio_s=300 threshold=0.50 fold=on rc=0 wall_s=28 cpu_s=27.9 cpu_pct=9.30 tool_cpu_pct=9.3 false_syncs=0 syncs_per_h=0 frames=0 frames_per_h=0
+PROBE mean mode=DATAC4 audio_s=300 pairs=1 off_cpu_pct=19.90 on_cpu_pct=9.30 ratio_on_off=0.4673 samples_off=1 samples_on=1 fold_on_state=on
+ENV checkpoint=before_idle temperature="temp=59.6'C" throttle="throttled=0xd0008" load="1.10 1.03 0.96 1/133 20027"
+IDLE variant=off pair=1 ini_fold=false port=18300 bport=18100 settle_s=20 idle_s=90 window_s=90.940 cpu_ticks=5190 clk_tck=100 cpu_pct=57.07 rss_kb=39416 vmdata_kb=324532 hwm_kb=39416 threads=16 fold_log=no exit_status=0 pid_gone=yes
+IDLE thread variant=off pair=1 tid=20040 name="mercury" window_s=90.940 cpu_ticks=2753 cpu_pct=30.27
+IDLE thread variant=off pair=1 tid=20041 name="mercury" window_s=90.940 cpu_ticks=2227 cpu_pct=24.49
+IDLE thread variant=off pair=1 tid=20048 name="mercury" window_s=90.940 cpu_ticks=78 cpu_pct=0.86
+IDLE thread variant=off pair=1 tid=20046 name="mercury" window_s=90.940 cpu_ticks=77 cpu_pct=0.85
+IDLE thread variant=off pair=1 tid=20039 name="mercury" window_s=90.940 cpu_ticks=18 cpu_pct=0.20
+IDLE variant=on pair=1 ini_fold=true port=18300 bport=18100 settle_s=20 idle_s=90 window_s=91.030 cpu_ticks=3100 clk_tck=100 cpu_pct=34.05 rss_kb=40052 vmdata_kb=325548 hwm_kb=40052 threads=16 fold_log=yes fold_log_text="2026-12-11 01:41:00.384 [+0.482s] [INF] [modem] acquisition fold on: enabled on 15 of 15 OFDM receiver instances in the pool, 0 declined, 1059960 bytes of heap for it" exit_status=0 pid_gone=yes
+IDLE thread variant=on pair=1 tid=20328 name="mercury" window_s=91.030 cpu_ticks=1717 cpu_pct=18.86
+IDLE thread variant=on pair=1 tid=20330 name="mercury" window_s=91.030 cpu_ticks=1157 cpu_pct=12.71
+IDLE thread variant=on pair=1 tid=20334 name="mercury" window_s=91.030 cpu_ticks=85 cpu_pct=0.93
+IDLE thread variant=on pair=1 tid=20336 name="mercury" window_s=91.030 cpu_ticks=84 cpu_pct=0.92
+IDLE thread variant=on pair=1 tid=20327 name="mercury" window_s=91.030 cpu_ticks=17 cpu_pct=0.19
+IDLE variant=off pair=2 ini_fold=false port=18300 bport=18100 settle_s=20 idle_s=90 window_s=90.950 cpu_ticks=5240 clk_tck=100 cpu_pct=57.61 rss_kb=39432 vmdata_kb=324532 hwm_kb=39432 threads=16 fold_log=no exit_status=0 pid_gone=yes
+IDLE thread variant=off pair=2 tid=20617 name="mercury" window_s=90.950 cpu_ticks=2777 cpu_pct=30.53
+IDLE thread variant=off pair=2 tid=20619 name="mercury" window_s=90.950 cpu_ticks=2246 cpu_pct=24.69
+IDLE thread variant=off pair=2 tid=20623 name="mercury" window_s=90.950 cpu_ticks=81 cpu_pct=0.89
+IDLE thread variant=off pair=2 tid=20625 name="mercury" window_s=90.950 cpu_ticks=80 cpu_pct=0.88
+IDLE thread variant=off pair=2 tid=20616 name="mercury" window_s=90.950 cpu_ticks=17 cpu_pct=0.19
+IDLE variant=on pair=2 ini_fold=true port=18300 bport=18100 settle_s=20 idle_s=90 window_s=91.070 cpu_ticks=3182 clk_tck=100 cpu_pct=34.94 rss_kb=40044 vmdata_kb=325548 hwm_kb=40044 threads=16 fold_log=yes fold_log_text="2026-12-11 01:44:45.329 [+0.517s] [INF] [modem] acquisition fold on: enabled on 15 of 15 OFDM receiver instances in the pool, 0 declined, 1059960 bytes of heap for it" exit_status=0 pid_gone=yes
+IDLE thread variant=on pair=2 tid=20905 name="mercury" window_s=91.070 cpu_ticks=1764 cpu_pct=19.37
+IDLE thread variant=on pair=2 tid=20907 name="mercury" window_s=91.070 cpu_ticks=1186 cpu_pct=13.02
+IDLE thread variant=on pair=2 tid=20913 name="mercury" window_s=91.070 cpu_ticks=88 cpu_pct=0.97
+IDLE thread variant=on pair=2 tid=20911 name="mercury" window_s=91.070 cpu_ticks=87 cpu_pct=0.96
+IDLE thread variant=on pair=2 tid=20904 name="mercury" window_s=91.070 cpu_ticks=17 cpu_pct=0.19
+IDLE variant=off pair=3 ini_fold=false port=18300 bport=18100 settle_s=20 idle_s=90 window_s=90.990 cpu_ticks=5274 clk_tck=100 cpu_pct=57.96 rss_kb=39440 vmdata_kb=324532 hwm_kb=39440 threads=16 fold_log=no exit_status=0 pid_gone=yes
+IDLE thread variant=off pair=3 tid=21176 name="mercury" window_s=90.990 cpu_ticks=2777 cpu_pct=30.52
+IDLE thread variant=off pair=3 tid=21178 name="mercury" window_s=90.990 cpu_ticks=2282 cpu_pct=25.08
+IDLE thread variant=off pair=3 tid=21184 name="mercury" window_s=90.990 cpu_ticks=81 cpu_pct=0.89
+IDLE thread variant=off pair=3 tid=21182 name="mercury" window_s=90.990 cpu_ticks=79 cpu_pct=0.87
+IDLE thread variant=off pair=3 tid=21175 name="mercury" window_s=90.990 cpu_ticks=18 cpu_pct=0.20
+IDLE variant=on pair=3 ini_fold=true port=18300 bport=18100 settle_s=20 idle_s=90 window_s=91.060 cpu_ticks=3171 clk_tck=100 cpu_pct=34.82 rss_kb=40048 vmdata_kb=325548 hwm_kb=40048 threads=16 fold_log=yes fold_log_text="2026-12-11 01:48:30.279 [+0.482s] [INF] [modem] acquisition fold on: enabled on 15 of 15 OFDM receiver instances in the pool, 0 declined, 1059960 bytes of heap for it" exit_status=0 pid_gone=yes
+IDLE thread variant=on pair=3 tid=21464 name="mercury" window_s=91.060 cpu_ticks=1753 cpu_pct=19.25
+IDLE thread variant=on pair=3 tid=21466 name="mercury" window_s=91.060 cpu_ticks=1185 cpu_pct=13.01
+IDLE thread variant=on pair=3 tid=21470 name="mercury" window_s=91.060 cpu_ticks=88 cpu_pct=0.97
+IDLE thread variant=on pair=3 tid=21472 name="mercury" window_s=91.060 cpu_ticks=88 cpu_pct=0.97
+IDLE thread variant=on pair=3 tid=21463 name="mercury" window_s=91.060 cpu_ticks=17 cpu_pct=0.19
+IDLE mean runs_off=3 runs_on=3 off_cpu_pct=57.55 on_cpu_pct=34.60 delta_cpu_pct=-22.94 off_rss_kb=39429.3 on_rss_kb=40048.0 off_vmdata_kb=324532.0 on_vmdata_kb=325548.0 vmdata_delta_kb=1016.0 off_hwm_kb=39429.3 on_hwm_kb=40048.0
+ENV checkpoint=end temperature="temp=53.7'C" throttle="throttled=0xd0000" load="0.43 0.55 0.71 2/132 21753"
+SUMMARY build_failures=0 tests_result=pass tests_passed=3 tests_failed=0 tests_not_built=0
+SUMMARY probe_mode=DATAC16 off_cpu_pct=19.72 on_cpu_pct=9.23 ratio_on_off=0.4681 samples_off=3 samples_on=3 fold_on_state=on
+SUMMARY probe_mode=DATAC15 off_cpu_pct=19.53 on_cpu_pct=9.27 ratio_on_off=0.4747 samples_off=1 samples_on=1 fold_on_state=on
+SUMMARY probe_mode=DATAC1 off_cpu_pct=18.20 on_cpu_pct=8.13 ratio_on_off=0.4467 samples_off=1 samples_on=1 fold_on_state=on
+SUMMARY probe_mode=DATAC17 off_cpu_pct=13.33 on_cpu_pct=6.10 ratio_on_off=0.4576 samples_off=1 samples_on=1 fold_on_state=on
+SUMMARY probe_mode=DATAC4 off_cpu_pct=19.90 on_cpu_pct=9.30 ratio_on_off=0.4673 samples_off=1 samples_on=1 fold_on_state=on
+SUMMARY idle_runs_off=3 idle_runs_on=3 idle_off_cpu_pct=57.55 idle_on_cpu_pct=34.60 idle_delta_cpu_pct=-22.94 idle_vmdata_delta_kb=1016.0
+SUMMARY idle_fold_log_on_runs=3 idle_off_runs_with_fold_log=0
+SUMMARY throttling=seen
+SUMMARY report="~/mercury-acq-combo/kiss/report.txt" build_log="~/mercury-acq-combo/kiss/report.txt.build.log"
+SUMMARY result=complete
+ALL DONE
+SENSORS after kiss: temp=53.7'C throttled=0xd0000 frequency(48)=1400000000
+
+######## the four combinations: SUMMARY lines of each variant
+[kiss] SUMMARY build_failures=0 tests_result=pass tests_passed=3 tests_failed=0 tests_not_built=0
+[kiss] SUMMARY probe_mode=DATAC16 off_cpu_pct=19.72 on_cpu_pct=9.23 ratio_on_off=0.4681 samples_off=3 samples_on=3 fold_on_state=on
+[kiss] SUMMARY probe_mode=DATAC15 off_cpu_pct=19.53 on_cpu_pct=9.27 ratio_on_off=0.4747 samples_off=1 samples_on=1 fold_on_state=on
+[kiss] SUMMARY probe_mode=DATAC1 off_cpu_pct=18.20 on_cpu_pct=8.13 ratio_on_off=0.4467 samples_off=1 samples_on=1 fold_on_state=on
+[kiss] SUMMARY probe_mode=DATAC17 off_cpu_pct=13.33 on_cpu_pct=6.10 ratio_on_off=0.4576 samples_off=1 samples_on=1 fold_on_state=on
+[kiss] SUMMARY probe_mode=DATAC4 off_cpu_pct=19.90 on_cpu_pct=9.30 ratio_on_off=0.4673 samples_off=1 samples_on=1 fold_on_state=on
+[kiss] SUMMARY idle_runs_off=3 idle_runs_on=3 idle_off_cpu_pct=57.55 idle_on_cpu_pct=34.60 idle_delta_cpu_pct=-22.94 idle_vmdata_delta_kb=1016.0
+[kiss] SUMMARY idle_fold_log_on_runs=3 idle_off_runs_with_fold_log=0
+[kiss] SUMMARY throttling=seen
+[kiss] SUMMARY report="~/mercury-acq-combo/kiss/report.txt" build_log="~/mercury-acq-combo/kiss/report.txt.build.log"
+[kiss] SUMMARY result=complete
+SENSORS end: temp=53.7'C throttled=0xd0000 frequency(48)=1400000000
+--- console (last 40 lines)
+pi_acq_combo, 2026-12-11T01:10:29Z
+kernel: Linux 6.18.60+rpt-rpi-v8 aarch64
+model: Raspberry Pi 3 Model B Plus Rev 1.3
+cpu:   cores: 4
+compiler: gcc (Debian 14.2.0-19) 14.2.0
+commit asked: 355ac21d905ce882d703a103e2e63e7fe629a362
+SENSORS start: temp=58.0'C throttled=0xd0000 frequency(48)=1400000000
+libfftw3-dev is missing; trying to install it
+libfftw3-dev: NOT installed -- the FFTW half is skipped (run: sudo apt-get install libfftw3-dev)
+
+######## variant kiss
+source: 355ac21 Merge cross-target FFTW link fixes into the folded search  (355ac21d905ce882d703a103e2e63e7fe629a362)
+measurement exit status: 0
+--- report of variant kiss
+SENSORS after kiss: temp=53.7'C throttled=0xd0000 frequency(48)=1400000000
+
+######## the four combinations: SUMMARY lines of each variant
+[kiss] SUMMARY build_failures=0 tests_result=pass tests_passed=3 tests_failed=0 tests_not_built=0
+[kiss] SUMMARY probe_mode=DATAC16 off_cpu_pct=19.72 on_cpu_pct=9.23 ratio_on_off=0.4681 samples_off=3 samples_on=3 fold_on_state=on
+[kiss] SUMMARY probe_mode=DATAC15 off_cpu_pct=19.53 on_cpu_pct=9.27 ratio_on_off=0.4747 samples_off=1 samples_on=1 fold_on_state=on
+[kiss] SUMMARY probe_mode=DATAC1 off_cpu_pct=18.20 on_cpu_pct=8.13 ratio_on_off=0.4467 samples_off=1 samples_on=1 fold_on_state=on
+[kiss] SUMMARY probe_mode=DATAC17 off_cpu_pct=13.33 on_cpu_pct=6.10 ratio_on_off=0.4576 samples_off=1 samples_on=1 fold_on_state=on
+[kiss] SUMMARY probe_mode=DATAC4 off_cpu_pct=19.90 on_cpu_pct=9.30 ratio_on_off=0.4673 samples_off=1 samples_on=1 fold_on_state=on
+[kiss] SUMMARY idle_runs_off=3 idle_runs_on=3 idle_off_cpu_pct=57.55 idle_on_cpu_pct=34.60 idle_delta_cpu_pct=-22.94 idle_vmdata_delta_kb=1016.0
+[kiss] SUMMARY idle_fold_log_on_runs=3 idle_off_runs_with_fold_log=0
+[kiss] SUMMARY throttling=seen
+[kiss] SUMMARY report="~/mercury-acq-combo/kiss/report.txt" build_log="~/mercury-acq-combo/kiss/report.txt.build.log"
+[kiss] SUMMARY result=complete
+SENSORS end: temp=53.7'C throttled=0xd0000 frequency(48)=1400000000
+ALL DONE exit=1 Fri Dec 11 01:50:22 UTC 2026

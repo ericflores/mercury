@@ -210,6 +210,7 @@ int mercury_engine_init(const mercury_config *cfg,
     modem_set_rx_bandstop(cfg->rx_bandstop);
     modem_freedv_set_early_stop(cfg->rx_early_stop ? 1 : 0);
     modem_freedv_set_ldpc_fast(cfg->rx_ldpc_fast ? 1 : 0);
+    modem_freedv_set_acq_fold(cfg->rx_acq_fold ? 1 : 0);
     modem_freedv_set_decision_directed(cfg->rx_decision_directed ? 1 : 0);
     modem_freedv_set_known_bits(cfg->rx_known_bits ? 1 : 0);
     modem_freedv_set_osd(cfg->rx_osd ? 1 : 0);

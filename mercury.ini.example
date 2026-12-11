@@ -269,6 +269,21 @@ rx_bandstop = false
 ; true or false (default false).  MERCURY_LDPC_FAST=1 overrides it.
 rx_ldpc_fast = false
 
+; Use a folded burst-acquisition search on the OFDM modes to reduce idle
+; listening CPU.  It applies to every OFDM receiver instance opened through
+; the FreeDV backend (the pooled OFDM modes including DATAC16 via the control
+; backend, any standalone non-pooled OFDM startup mode, and the monitor
+; workers), only for burst-mode search and only when the instance's search
+; grid is large enough, its transform length is a multiple of 4 and every
+; frequency hypothesis falls on a bin of the transform (otherwise the
+; instance stays on the stock path and is logged as declined).  It does
+; not apply to MFSK, PSK, FSK_LDPC, or instances opened outside the backend
+; such as the CLI mode listing.  The search takes the same decisions up to
+; floating-point rounding, is receiver-only, and is not covered by
+; rx_improvements.  true or false (default false).  MERCURY_ACQ_FOLD=1
+; overrides it.
+rx_acq_fold = false
+
 ; One more decode attempt for OFDM frames that every other attempt failed
 ; (issue #20).  The receiver's channel estimate rests on 2 pilot symbols per
 ; carrier and frame; here the decoder's own belief about the 4 data symbols
@@ -352,7 +367,8 @@ rx_mfsk_kb_loop = false
 ; station works with any peer, and nothing it transmits changes.  Each key
 ; above can still switch its feature on without this one, and a feature's
 ; environment variable set to 0 switches that feature off even with this
-; on.  true or false (default false).  MERCURY_RX_ALL=1 overrides it.
+; on.  rx_acq_fold is not covered by rx_improvements.  true or false (default
+; false).  MERCURY_RX_ALL=1 overrides it.
 rx_improvements = false
 
 ; TX keying delay in milliseconds (default: 10), waited after PTT ON before

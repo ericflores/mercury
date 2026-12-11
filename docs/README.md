@@ -40,6 +40,7 @@ having — they are not updated as the code moves on.
 | [ARQ.md](ARQ.md) | The connection FSM and the 1.9.x stop-and-wait data plane -- mostly history now; read CAROUSEL-ARQ.md for the current data link. |
 | [TNC.md](TNC.md) | Every TNC command and async status on the control socket. What you need to drive Mercury from your own software. |
 | [WEBSOCKET_API.md](WEBSOCKET_API.md) | The WebSocket UI API end to end: transport, every command, every event, reply and error, and the binary waterfall frame. |
+| [signal-vocabulary.html](signal-vocabulary.html) | An illustrated glossary for newcomers: what a session, turn, transmission, frame, symbol, carrier, piece and block are; where CRC, LDPC and Reed-Solomon sit; and how the MFSK, PSK, OFDM and 16-QAM families differ. Self-contained page with drawings; English, Spanish and Portuguese. |
 | [MODES.md](MODES.md) | All modulation modes by index, where each is used, and measured bandwidth, payload, FEC and delivery rates — including the Mercury-specific DATAC15/16/17, MFSK and QAM16C2. |
 | [GATEWAY-BEACON.md](GATEWAY-BEACON.md) | The opt-in gateway beacon: a 3 s DATAC16 frame with callsign, dial frequency, grid and bandwidth, sent every `[beacon] interval_s` while listening; its settings, schedule and wire layout. |
 | [BROADCAST-WIRE-FORMAT.md](BROADCAST-WIRE-FORMAT.md) | The broadcast plane on the wire: frame layout, RaptorQ symbol sizing, and mode agreement. |

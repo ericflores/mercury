@@ -203,6 +203,11 @@ come from the latest description, not from 36 as written. `41-link-contract.md`
 keeps the 14-byte CALL as an invariant, which the long CALL of this section
 would relax: to settle with that design.
 
+**Unmeasured.** Another session is measuring a **shorter Knock that includes
+an ID**. Whether such a Knock is detected at all is not known, so this note
+does not depend on it. §5.6 says what changes if it is not (no ID, then no
+ignored-ID list), and what is then left.
+
 Still not assumed: whether the Knock uses a packet type, and what it costs on
 air. Those belong to the Knock design and change §5.1.
 
@@ -266,6 +271,20 @@ solution is settled.** Options, for discussion:
 This is 36's own case: the caller repeats its Knock every 1.8 s for a scan
 cycle, so a scanner that has refused it hears it again at once. The
 ignored-ID list is the scanner's defence against that.
+
+**If the short Knock with an ID cannot be detected,** the Knock carries no ID
+(the 0.64 s pattern of 36) and the scanner cannot tell one caller from
+another. Then there is no ignored-ID list, and what is left is:
+
+- the reject that tells the caller to wait (option 1), which depends on the
+  caller reading it, and a caller that backs off by itself, which needs no
+  reply;
+- a limit on the scanner's side that does not depend on who is calling: after
+  a reject, it stops for the next Knock only once per *T*, whoever sends it.
+  That also turns away a legitimate caller during *T*, which is the price of
+  not knowing who it is.
+
+This is a fallback to design only if the measurement says so.
 
 A second effect of a shared ID: both callers take the Acknowledgement for
 theirs and send a CALL. The CALLs name their callers, so the gateway tells
@@ -352,5 +371,7 @@ major rare.
     same caller's next Knock? The Knock names a 5-bit ID, picked by listening,
     so a later caller can take a rejected one (§5.6). Unsolved; §5.6 has
     options, the first being a reject that tells the caller to wait.
-12. Who owns the calendar, and where is it announced (mailing list, release
+12. If a short Knock with an ID is not detected (§5.6), is the fallback there
+    acceptable, or does the ID need another place?
+13. Who owns the calendar, and where is it announced (mailing list, release
     notes, the app's update check)?

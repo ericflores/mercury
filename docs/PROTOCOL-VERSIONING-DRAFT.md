@@ -160,9 +160,11 @@ What follows for versioning:
    on the CALL's length any more. Today a CALL is about 3.7 s on air against a
    scan dwell of 4 to 17 s (`docs/WINLINK.md`), which is why it was kept
    compact and why the minor got two bits. This is what lifts that limit.
-2. **Frozen, across majors:** the Knock and the Acknowledgement, **if they can
-   be**. They carry nothing that needs to evolve, so freezing them costs
-   nothing, and it keeps two majors able to wake each other.
+2. **Open, to be decided later:** whether the Knock and the Acknowledgement
+   are frozen across majors. The case for it: they carry nothing that needs to
+   evolve, so freezing them costs little, and it keeps two majors able to wake
+   each other. The case against is not worked out. Until it is decided, §5.6
+   cannot count on two majors hearing each other's Knock.
 3. **Frozen, across majors:** the *envelope* of the long CALL, enough to read
    its major (§5.1). The rest of the CALL belongs to its major and may change
    with it.
@@ -306,9 +308,9 @@ major rare.
 8. What happens to stations of the 1.9.x generations at the freeze? They
    already do not connect to 1.9.28; the note assumes they stay that way.
 9. A capability bitmap next to the minor (§5.3), or only the minor?
-10. Can the Knock and the Acknowledgement be frozen across majors (§5.4)? If
-    not, two majors cannot wake each other, and a caller gets silence and no
-    reason.
+10. **Deferred (decided by the maintainers later).** Can the Knock and the
+    Acknowledgement be frozen across majors (§5.4)? If not, two majors cannot
+    wake each other, and a caller gets silence and no reason.
 11. After a reject or a mismatch, how does a scanner avoid stopping for the
     same caller's next Knock? The Knock names a 5-bit ID, picked by listening,
     so a later caller can take a rejected one (§5.6). Unsolved; §5.6 has

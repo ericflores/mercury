@@ -5,8 +5,9 @@
 > still has to be thought through. Statements about the current code were
 > checked against the tree (file names are given). Everything else is a
 > proposal, and §9 lists what is open. The Knock / Knock Acknowledgement
-> design is being discussed elsewhere and is **not described here**: §5.4
-> says only what this note assumes of it.
+> design is being discussed elsewhere and is **not written down here**: §5.4
+> gives only the part of it this note relies on, as it was described, and its
+> wire encoding is not assumed.
 
 A version scheme for the on-air protocol: a **major** and a **minor** number,
 a promise that every minor of a major interoperates, a slow and predictable
@@ -100,7 +101,7 @@ A change that breaks 1 to 6 is **not a minor**. It waits for the next major.
   (§9). The announcement says what breaks, why, and the date.
 - **A major is a hard break.** Majors do not talk to each other. Stations
   that have not moved by the cutoff stop connecting to those that have, and
-  say so (§5.6). Whether a newer major keeps speaking the older one for a
+  say so (§5.7). Whether a newer major keeps speaking the older one for a
   while is an open question (§9), but it contradicts the point of §3.7.
 
 ---
@@ -131,31 +132,45 @@ out of minors forces a major.
 
 Both stations learn the peer's major and minor before they use anything
 new, and run at `min(minor_a, minor_b)` (§3.2). The caller learns the callee's
-from the ACCEPT, and the callee learns the caller's from the CALL. So the
-CALL, which is full today (callsign in bytes 4 to 13), needs a way to carry
-them, or another frame does (§5.4). Reserved bytes exist in the ACCEPT (10 to
-13 are zero), not in the CALL.
+from the ACCEPT, and the callee learns the caller's from the CALL.
+
+Today the CALL is a 14-byte frame with no room (callsign in bytes 4 to 13),
+which is why the minor got two bits. With the Knock (§5.4) the CALL no longer
+has to be ultra short, so it can carry the major, a minor of eight bits and a
+capability field, and the ACCEPT can answer with the callee's.
 
 A capability **bitmap** next to the minor is optional. The minor says "the
 set of features up to *N*", which is enough while features are cumulative.
 Capabilities that are a choice and not a version stay as bits (TX-MFSK-only,
 encryption offer, rung 7).
 
-### 5.4 Where it goes: the Knock design
+### 5.4 The Knock
 
-Adding frames to the call path costs airtime, and the call path is what
-scanning gateways are sensitive to (a CALL is about 3.7 s on air;
-`docs/WINLINK.md`). This note **assumes** that the Knock / Knock
-Acknowledgement design carries no version at all, and that it wakes the other
-station before any longer frames follow. If so:
+As described: a **Knock** is extremely short and carries **no version**. A
+scanning station that detects one stops, answers with a **Knock
+Acknowledgement**, and only then does the caller send a **long CALL**, which
+carries the version. The Knock exists so that the CALL need not be ultra
+short.
 
-1. Knock and its acknowledgement are version-free.
-2. The frames after them carry major, minor and capabilities, and can grow
-   over the majors.
-3. Only the layout of that **first frame after the acknowledgement** is
-   frozen for ever (§5.1).
+What follows for versioning:
 
-This must be reconciled with the Knock document once it is written.
+1. **The CALL is free to be long.** Nothing that makes a scanner stop depends
+   on the CALL's length any more. Today a CALL is about 3.7 s on air against a
+   scan dwell of 4 to 17 s (`docs/WINLINK.md`), which is why it was kept
+   compact and why the minor got two bits. This is what lifts that limit.
+2. **Frozen, across majors:** the Knock and the Acknowledgement, **if they can
+   be**. They carry nothing that needs to evolve, so freezing them costs
+   nothing, and it keeps two majors able to wake each other.
+3. **Frozen, across majors:** the *envelope* of the long CALL, enough to read
+   its major (§5.1). The rest of the CALL belongs to its major and may change
+   with it.
+4. **A mismatch is found at the CALL, not at the Knock.** A scanner of another
+   major answers the Knock like any other, since the Knock has no version. It
+   then reads the CALL's envelope and sees the major differs. See §5.6.
+
+Not assumed: how the Knock is encoded (a frame, a tone pattern, something
+else), whether it uses a packet type, and what it costs on air. Those belong
+to the Knock design and change §5.1.
 
 ### 5.5 Development builds
 
@@ -165,7 +180,22 @@ peer with the same revision, or, by an operator setting, to a stable station
 at the minor it was built from. That also fixes today's gap: two development
 builds cannot tell whether they match.
 
-### 5.6 Telling the operator
+### 5.6 Mismatch: release the scanner, say why
+
+The Knock wakes a scanner before the versions are known, so an incompatible
+caller can hold one. This has happened: KG9NI (minor 3) calling K7EK (1.9.26,
+minor 2) on 2026-11-29 held K7EK's scanner 427, 304 and 246 s, with 18
+ACCEPTs decoded and ignored (`datalink_arq/arq_fsm.c`, `RX_ACCEPT_OLD`).
+So:
+
+- A station that reads a CALL it will not connect to **resumes scanning at
+  once**.
+- It **may** answer with a short reject, in a frozen layout, carrying its own
+  major and minor, so the caller says "incompatible protocol" at once and
+  stops calling, instead of retrying until `call_max_s`. A station that cannot
+  send it stays silent, as today.
+
+### 5.7 Telling the operator
 
 A mismatch of major, or of a development revision, is reported with both
 versions: "Incompatible Mercury protocol 3.1 from K7EK (this station: 2.4)."
@@ -175,7 +205,7 @@ It goes to the log and the WebSocket Session API (`session.ended`, reason
 `UX-DEVELOPMENT-PLAN.md`. The legacy TNC lines (`VERSION`, which VarAC and Pat
 parse) stay as they are: that draft's §12.2 freezes the legacy surface.
 
-### 5.7 Protocol number and release number
+### 5.8 Protocol number and release number
 
 Separate them. The protocol has its own `major.minor`, shown in `VERSION`, the
 GUI and the logs. The program keeps its own scheme (1.9.28 today). Release
@@ -222,8 +252,9 @@ major rare.
 
 ## 9. Open questions
 
-1. Where does the major live (§5.1)? Reclaim a legacy packet type, or a new
-   escape, or the Knock design's first frame?
+1. Where does the major live (§5.1)? The long CALL's envelope needs a frozen
+   place. Reclaim a legacy packet type, an escape, or what the Knock design
+   provides?
 2. Eight bits for the minor (§5.2): enough, too many?
 3. How long is the announcement: three months, six?
 4. Does a newer major speak the older one for a transition period, or is the
@@ -236,5 +267,10 @@ major rare.
 8. What happens to stations of the 1.9.x generations at the freeze? They
    already do not connect to 1.9.28; the note assumes they stay that way.
 9. A capability bitmap next to the minor (§5.3), or only the minor?
-10. Who owns the calendar, and where is it announced (mailing list, release
+10. Can the Knock and the Acknowledgement be frozen across majors (§5.4)? If
+    not, two majors cannot wake each other, and a caller gets silence and no
+    reason.
+11. After a reject or a mismatch, how does a scanner avoid stopping for the
+    same caller's next Knock, if the Knock names no one?
+12. Who owns the calendar, and where is it announced (mailing list, release
     notes, the app's update check)?

@@ -94,7 +94,7 @@ A change that breaks 1 to 6 is **not a minor**. It waits for the next major.
 
 ## 4. Calendar
 
-- **Development builds change anything**, with no promise (§5.5 says how they
+- **Development builds change anything**, with no promise (§5.6 says how they
   identify themselves).
 - **A stable minor is cut at most once a month**, and only from what has been
   tested between development builds. Nothing reaches stations in a stable
@@ -105,7 +105,7 @@ A change that breaks 1 to 6 is **not a minor**. It waits for the next major.
   (§9). The announcement says what breaks, why, and the date.
 - **A major is a hard break.** Majors do not talk to each other. Stations
   that have not moved by the cutoff stop connecting to those that have, and
-  say so (§5.7). Whether a newer major keeps speaking the older one for a
+  say so (§5.8). Whether a newer major keeps speaking the older one for a
   while is an open question (§9), but it contradicts the point of §3.7.
 
 ---
@@ -182,14 +182,14 @@ What follows for versioning:
 2. **Open, to be decided later:** whether the Knock and the Acknowledgement
    are frozen across majors. The case for it: they carry nothing that needs to
    evolve, so freezing them costs little, and it keeps two majors able to wake
-   each other. The case against is not worked out. Until it is decided, §5.6
+   each other. The case against is not worked out. Until it is decided, §5.7
    cannot count on two majors hearing each other's Knock.
 3. **Frozen, across majors:** the *envelope* of the long CALL, enough to read
    its major (§5.1). The rest of the CALL belongs to its major and may change
    with it.
 4. **A mismatch is found at the CALL, not at the Knock.** A scanner of another
    major answers the Knock like any other, since the Knock has no version. It
-   then reads the CALL's envelope and sees the major differs. See §5.6.
+   then reads the CALL's envelope and sees the major differs. See §5.7.
 
 What `36-scanning-gateways.md` says of the Knock (written by another session;
 not checked on the air): it is the existing 0.64 s tone pattern, detected 99 %
@@ -207,12 +207,57 @@ would relax: to settle with that design.
 an ID**. Whether such a Knock is detected is not known. **Decided
 (maintainer, 2026-12-12): the Knock keeps its ID.** If the short form is not
 detected, the Knock is made longer, until it is. A Knock with no ID would
-cause too many problems (§5.6).
+cause too many problems (§5.7). A different option, a Knock that only
+says "stay", is described in §5.5.
 
 Still not assumed: whether the Knock uses a packet type, and what it costs on
 air. Those belong to the Knock design and change §5.1.
 
-### 5.5 Development builds
+### 5.5 An alternative: a Knock that only says "stay"
+
+Raised by the maintainer (2026-12-12), as another option next to a Knock with
+an ID. The Knock means only: *a client has a message for you; do not leave;
+answer if you hear me.* A gateway that answers gets the **full CALL**, with
+the version. Many clients may send the CALL; the gateway answers the strongest
+first.
+
+Compared with the Knock with an ID (**A**) of §5.4, this one (**B**):
+
+| | A: Knock with an ID | B: Knock that says "stay" |
+|---|---|---|
+| Detection | Not known for a short Knock with an ID; may need a longer Knock | The plain pattern of 36 is already measured (99 % at −12 dB) |
+| Who the Acknowledgement is for | One client, by its ID | Every client that hears it |
+| Where contention is settled | At the Acknowledgement, cheaply | At the CALL, which is the long frame |
+| The same caller again after a reject | The scanner can refuse that ID | The scanner cannot tell who it is |
+| Many callers at once | The ID tells them apart | The gateway takes the strongest CALL |
+
+What B brings, so that it is decided knowing it:
+
+- **Contention moves to the long frame.** If every client that hears the
+  Acknowledgement sends its CALL at once, the CALLs collide, and a long frame
+  is a long collision. The strongest may still be decoded (capture), but that
+  depends on how much stronger it is, and is **not measured**. Slotting would
+  help: the Acknowledgement says how many slots, and each client picks one at
+  random before it sends (`36` already has "each draws a random delay inside
+  the slot and listens before it keys"). The slot count is a few bits and is
+  still version-free.
+- **The losers learn they lost.** The ACCEPT carries the CRC16 of the caller's
+  callsign (`arq_protocol.h`), so a client that hears an ACCEPT for another
+  caller knows it was not chosen, and waits.
+- **The loop of §5.7 comes back.** The scanner stops for any Knock, so a
+  caller that was rejected, for example for an incompatible major, can hold it
+  again with its next Knock. The CALL does name the caller, so the gateway
+  can remember the callsign for *T*, but only after it has stopped. The
+  caller's own wait (option 1 of §5.7) and a limit of stops per *T* are what
+  is left; the change of ID (option 3) does not exist here.
+- **Nothing in this changes the version.** It is read in the CALL, as in A.
+
+To choose, measure: the capture of the strongest of several simultaneous
+CALLs against their power difference; the rate of stops that end in no
+connection when incompatible callers repeat; and, for A, the detection of the
+short Knock with an ID.
+
+### 5.6 Development builds
 
 A development build is not a stable minor. Proposal: it sends a **development
 flag** and a **build revision** of the wire format, and connects only to a
@@ -220,7 +265,7 @@ peer with the same revision, or, by an operator setting, to a stable station
 at the minor it was built from. That also fixes today's gap: two development
 builds cannot tell whether they match.
 
-### 5.6 Mismatch: release the scanner, say why
+### 5.7 Mismatch: release the scanner, say why
 
 The Knock wakes a scanner before the versions are known, so an incompatible
 caller can hold one. This has happened: KG9NI (minor 3) calling K7EK (1.9.26,
@@ -290,7 +335,7 @@ A second effect of a shared ID: both callers take the Acknowledgement for
 theirs and send a CALL. The CALLs name their callers, so the gateway tells
 them apart, but they can collide on the air.
 
-### 5.7 Telling the operator
+### 5.8 Telling the operator
 
 A mismatch of major, or of a development revision, is reported with both
 versions: "Incompatible Mercury protocol 3.1 from K7EK (this station: 2.4)."
@@ -300,7 +345,7 @@ It goes to the log and the WebSocket Session API (`session.ended`, reason
 `UX-DEVELOPMENT-PLAN.md`. The legacy TNC lines (`VERSION`, which VarAC and Pat
 parse) stay as they are: that draft's §12.2 freezes the legacy surface.
 
-### 5.8 Protocol number and release number
+### 5.9 Protocol number and release number
 
 Separate them. The protocol has its own `major.minor`, shown in `VERSION`, the
 GUI and the logs. The program keeps its own scheme (1.9.28 today). Release
@@ -355,7 +400,7 @@ major rare.
 3. How long is the announcement: three months, six?
 4. Does a newer major speak the older one for a transition period, or is the
    cutoff a hard break?
-5. Development builds (§5.5): same-revision only, or a setting to reach
+5. Development builds (§5.6): same-revision only, or a setting to reach
    stable stations?
 6. Does a security fix that needs a wire change get an exception to the
    calendar? Under what rule?
@@ -369,10 +414,12 @@ major rare.
     wake each other, and a caller gets silence and no reason.
 11. After a reject or a mismatch, how does a scanner avoid stopping for the
     same caller's next Knock? The Knock names a 5-bit ID, picked by listening,
-    so a later caller can take a rejected one (§5.6). Unsolved; §5.6 has
+    so a later caller can take a rejected one (§5.7). Unsolved; §5.7 has
     options, the first being a reject that tells the caller to wait.
-12. **Decided:** the Knock keeps its ID; if the short form is not detected it
-    is made longer (§5.6). Open: how long it can be, which means which scan
+12. **Decided, but an alternative is open (§5.5):** the Knock keeps its ID; if the short form is not detected it
+    is made longer (§5.7). Open: how long it can be, which means which scan
     dwells are supported (4 s, 1.5 s).
-13. Who owns the calendar, and where is it announced (mailing list, release
+13. A Knock with an ID (A), or one that only says "stay" and leaves the choice
+    to the CALL (B)? §5.5 lists what to measure to choose.
+14. Who owns the calendar, and where is it announced (mailing list, release
     notes, the app's update check)?

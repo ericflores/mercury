@@ -146,11 +146,13 @@ encryption offer, rung 7).
 
 ### 5.4 The Knock
 
-As described: a **Knock** is extremely short and carries **no version**. A
-scanning station that detects one stops, answers with a **Knock
-Acknowledgement**, and only then does the caller send a **long CALL**, which
-carries the version. The Knock exists so that the CALL need not be ultra
-short.
+As described: a **Knock** is extremely short and carries **no version**. The
+only thing it names is a **5-bit caller ID** that the caller picks, after
+listening to the frequency so as not to take one in use (as I understand it,
+in the Knock itself). A scanning station that detects one stops, answers with
+a **Knock Acknowledgement**, and only then does the caller send a **long
+CALL**, which carries the version. The Knock exists so that the CALL need not
+be ultra short.
 
 What follows for versioning:
 
@@ -194,6 +196,43 @@ So:
   major and minor, so the caller says "incompatible protocol" at once and
   stops calling, instead of retrying until `call_max_s`. A station that cannot
   send it stays silent, as today.
+
+**Not stopping for the same caller twice.** After a reject the scanner must not
+stop again for that caller's next Knock. The Knock names only the 5-bit ID, so
+that is what it can remember. The ID is picked by listening, which cannot be
+perfect: a station that the caller does not hear may hold the same ID, and a
+later caller that picks it can be turned away for another's reject. **No
+solution is settled.** Options, for discussion:
+
+1. **Make the reject do the work, and the memory a fallback.** The reject
+   carries "do not call again before *T*" and the caller obeys. Every
+   Knock-capable caller reads the reject (its layout is frozen, above), so the
+   scanner needs no memory for them. The ignored-ID list is only for a caller
+   that never heard the reject.
+2. **Short expiry.** An ignored ID lapses after *T* (minutes, not hours), so a
+   collision costs a few minutes.
+3. **A caller that is not answered picks again.** After *N* unanswered Knocks
+   the caller listens again and takes another ID. "Ignored by mistake" then
+   looks like "not heard", and the caller's reaction is the same. It heals
+   itself, at the cost of delay. A caller that was rejected for a real reason
+   obeys the reject instead and does not change ID to get round it.
+4. **Size.** Two callers that cannot hear each other, each picking uniformly
+   among 32 IDs, share one with probability 1/32, about 3 %. It matters only
+   if the first was rejected within *T* and the second calls within the same
+   window, so the harm is a small fraction of that. (Arithmetic only; real
+   picks are not uniform, and the figure depends on how many callers share a
+   frequency.)
+5. **Not the ID alone.** The scanner learns the caller's callsign only from
+   the CALL, after it has stopped. Anything keyed on the callsign (the ACCEPT
+   already names the caller by CRC) can tell two callers of one ID apart, but
+   only after a stop. It cannot decide *whether to stop*.
+6. **The gateway could say which IDs are taken.** For example in its beacon
+   (`docs/GATEWAY-BEACON.md`). A scanner is on a frequency for seconds, so
+   this may cost more than it is worth.
+
+A second effect of a shared ID: both callers take the Acknowledgement for
+theirs and send a CALL. The CALLs name their callers, so the gateway tells
+them apart, but they can collide on the air.
 
 ### 5.7 Telling the operator
 
@@ -271,6 +310,8 @@ major rare.
     not, two majors cannot wake each other, and a caller gets silence and no
     reason.
 11. After a reject or a mismatch, how does a scanner avoid stopping for the
-    same caller's next Knock, if the Knock names no one?
+    same caller's next Knock? The Knock names a 5-bit ID, picked by listening,
+    so a later caller can take a rejected one (§5.6). Unsolved; §5.6 has
+    options, the first being a reject that tells the caller to wait.
 12. Who owns the calendar, and where is it announced (mailing list, release
     notes, the app's update check)?

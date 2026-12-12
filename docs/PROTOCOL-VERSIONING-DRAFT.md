@@ -7,7 +7,11 @@
 > proposal, and §9 lists what is open. The Knock / Knock Acknowledgement
 > design is being discussed elsewhere and is **not written down here**: §5.4
 > gives only the part of it this note relies on, as it was described, and its
-> wire encoding is not assumed.
+> wire encoding is not assumed. Related designs exist on the branch
+> `claude/mercury-adaptive-modem-o5hsi7` (open PR #18), summarised in §5.3 and
+> §5.4: `docs/improvements/36-scanning-gateways.md` (the Knock; the focus of
+> this note) and `41-link-contract.md` (capabilities in the CALL).
+> `40-coordinated-access.md` is a later phase and is **not considered here**.
 
 A version scheme for the on-air protocol: a **major** and a **minor** number,
 a promise that every minor of a major interoperates, a slow and predictable
@@ -139,10 +143,25 @@ which is why the minor got two bits. With the Knock (§5.4) the CALL no longer
 has to be ultra short, so it can carry the major, a minor of eight bits and a
 capability field, and the ACCEPT can answer with the callee's.
 
-A capability **bitmap** next to the minor is optional. The minor says "the
-set of features up to *N*", which is enough while features are cumulative.
-Capabilities that are a choice and not a version stay as bits (TX-MFSK-only,
-encryption offer, rung 7).
+**Minor or capability bits?** Two ways to say what a station can do:
+
+- *A minor,* with the link at `min(minor_a, minor_b)`. Simple, but it couples
+  features: one cannot be had without the ones before it.
+- *Capability bits,* with the link using the intersection. Independent, and
+  it fits features that are a choice and not a version (TX-MFSK-only,
+  encryption offer, rung 7, which is off by default).
+
+The branch above proposes the second in `41-link-contract.md`: 16 bits in the
+unused tail of the 14-byte CALL (read from the end), an "I read an extended
+ACCEPT" bit, the intersection in the ACCEPT's bytes 10 to 13, a written list
+of invariants, test builds that set a random unassigned bit ("greasing") to
+find stations that mishandle unknown bits, a report to the operator for a
+frame it will not answer, and a release matrix in CI. Its stated aim is the
+same as this note's: two stations of any two releases either connect or say
+why not. What it does not have is a **major**: a number for the breaks that
+bits cannot carry. A scheme with both is possible: bits for features, a minor
+as the label of the registry release that defined them (for the log and the
+calendar), and the major for what breaks. Not decided (§9).
 
 ### 5.4 The Knock
 
@@ -172,9 +191,20 @@ What follows for versioning:
    major answers the Knock like any other, since the Knock has no version. It
    then reads the CALL's envelope and sees the major differs. See §5.6.
 
-Not assumed: how the Knock is encoded (a frame, a tone pattern, something
-else), whether it uses a packet type, and what it costs on air. Those belong
-to the Knock design and change §5.1.
+What `36-scanning-gateways.md` says of the Knock (written by another session;
+not checked on the air): it is the existing 0.64 s tone pattern, detected 99 %
+of the time at −12 dB, with 3 false detections in 24 h of white noise. The
+caller repeats it every 1.8 s for one scan cycle, listening between, and then
+sends the CALL. A listener that hears it holds the frequency for the CALL,
+reports `PENDING` to the host, and may answer with a pattern. That document
+has **no ID and no version** in the Knock, and puts "decoding callsigns from
+the knock" out of scope. The 5-bit ID and the Acknowledgement of this note
+come from the latest description, not from 36 as written. `41-link-contract.md`
+keeps the 14-byte CALL as an invariant, which the long CALL of this section
+would relax: to settle with that design.
+
+Still not assumed: whether the Knock uses a packet type, and what it costs on
+air. Those belong to the Knock design and change §5.1.
 
 ### 5.5 Development builds
 
@@ -213,7 +243,8 @@ solution is settled.** Options, for discussion:
    that never heard the reject.
 2. **Short expiry.** An ignored ID lapses after *T* (minutes, not hours), so a
    collision costs a few minutes.
-3. **A caller that is not answered picks again.** After *N* unanswered Knocks
+3. **A caller that is not answered picks again.** (*Liked by the maintainer,
+   2026-12-12; the rest are still open.*) After *N* unanswered Knocks
    the caller listens again and takes another ID. "Ignored by mistake" then
    looks like "not heard", and the caller's reaction is the same. It heals
    itself, at the cost of delay. A caller that was rejected for a real reason
@@ -231,6 +262,10 @@ solution is settled.** Options, for discussion:
 6. **The gateway could say which IDs are taken.** For example in its beacon
    (`docs/GATEWAY-BEACON.md`). A scanner is on a frequency for seconds, so
    this may cost more than it is worth.
+
+This is 36's own case: the caller repeats its Knock every 1.8 s for a scan
+cycle, so a scanner that has refused it hears it again at once. The
+ignored-ID list is the scanner's defence against that.
 
 A second effect of a shared ID: both callers take the Acknowledgement for
 theirs and send a CALL. The CALLs name their callers, so the gateway tells
@@ -269,7 +304,8 @@ notes then say "protocol 2.4" and not a table of who talks to whom.
 
 A promise nobody tests is not one.
 
-- **A compatibility matrix in CI.** Build every stable tag of the current
+- **A compatibility matrix in CI** (`41-link-contract.md` proposes the same
+  for releases). Build every stable tag of the current
   major, and run a transfer between each pair and between each and the
   current build. The two-daemon harness already takes two binaries
   (`MERCURY_TEST_BIN_A` and `_B`, `docs/CAROUSEL-ARQ.md`; `tests/integration`).
@@ -307,7 +343,8 @@ major rare.
 7. What makes a build "stable": which tests, whose sign-off?
 8. What happens to stations of the 1.9.x generations at the freeze? They
    already do not connect to 1.9.28; the note assumes they stay that way.
-9. A capability bitmap next to the minor (§5.3), or only the minor?
+9. Capability bits, a minor, or both (§5.3)? How do they fit `41-link-contract.md`?
+    And should the CALL stay at 14 bytes, as `41` has it, or grow (§5.4)?
 10. **Deferred (decided by the maintainers later).** Can the Knock and the
     Acknowledgement be frozen across majors (§5.4)? If not, two majors cannot
     wake each other, and a caller gets silence and no reason.

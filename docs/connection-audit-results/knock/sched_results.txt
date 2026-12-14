@@ -81,3 +81,16 @@ mfsk guards    N=6 D=2   gap=1.7+U(0,0.3) n=6  pause=(0.8, 1.4) hold=0.5 m=0.3 |
 mfsk guards    N=2 D=1.5 gap=1.7+U(0,0.3) n=3  pause=(0.8, 1.4) hold=0.5 m=0.3 | series1  20.3%  2  30.6%  3  36.9% | mean  10.6s p95  25.0s
 mfsk guards    N=4 D=1.5 gap=1.7+U(0,0.3) n=4  pause=(0.8, 1.4) hold=0.5 m=0.3 | series1  13.2%  2  24.0%  3  33.1% | mean  16.8s p95  33.6s
 mfsk guards    N=6 D=1.5 gap=1.7+U(0,0.3) n=5  pause=(0.8, 1.4) hold=0.5 m=0.3 | series1  11.3%  2  20.2%  3  28.8% | mean  21.2s p95  41.6s
+# H: the fast knock, turnaround bit set (K=0.352, gap 1.1+U(0,0.3), guard 0.35 s), hold at the end, margin 0.3
+fast turn      N=2 D=4   gap=1.1+U(0,0.3) n=6  pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   3.4s p95   6.3s
+fast turn      N=4 D=4   gap=1.1+U(0,0.3) n=11 pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   7.3s p95  14.2s
+fast turn      N=6 D=4   gap=1.1+U(0,0.3) n=16 pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean  11.3s p95  22.0s
+fast turn      N=2 D=3   gap=1.1+U(0,0.3) n=5  pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   3.3s p95   6.1s
+fast turn      N=4 D=3   gap=1.1+U(0,0.3) n=9  pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   6.2s p95  11.2s
+fast turn      N=6 D=3   gap=1.1+U(0,0.3) n=13 pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   9.1s p95  17.2s
+fast turn      N=2 D=2   gap=1.1+U(0,0.3) n=4  pause=(0.8, 1.4) hold=end m=0.3 | series1  78.8%  2  93.0%  3  98.6% | mean   5.6s p95  19.2s
+fast turn      N=4 D=2   gap=1.1+U(0,0.3) n=6  pause=(0.8, 1.4) hold=end m=0.3 | series1  54.5%  2  83.5%  3  96.1% | mean  10.5s p95  26.5s
+fast turn      N=6 D=2   gap=1.1+U(0,0.3) n=9  pause=(0.8, 1.4) hold=end m=0.3 | series1  60.6%  2  82.0%  3  92.5% | mean  14.3s p95  38.9s
+fast turn      N=2 D=1.5 gap=1.1+U(0,0.3) n=3  pause=(0.8, 1.4) hold=end m=0.3 | series1  30.2%  2  43.2%  3  52.8% | mean   6.1s p95  14.7s
+fast turn      N=4 D=1.5 gap=1.1+U(0,0.3) n=5  pause=(0.8, 1.4) hold=end m=0.3 | series1  28.5%  2  44.6%  3  55.8% | mean  10.9s p95  24.9s
+fast turn      N=6 D=1.5 gap=1.1+U(0,0.3) n=7  pause=(0.8, 1.4) hold=end m=0.3 | series1  27.0%  2  44.4%  3  59.0% | mean  16.1s p95  34.8s

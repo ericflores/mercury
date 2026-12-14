@@ -33,6 +33,10 @@ keys again once the reply's start would have been detected (the control
 mode's preamble and one frame, 0.3 s; the pattern's first 12 symbols, 0.5 s)
 and a round trip of 0.13 s has passed: 1.5 s after a fast knock, 1.7 s after
 an MFSK one.  There a series has int(cycle / mean period) + 2 knocks.
+Section H is the fast knock of a caller that says its radio is back in
+receive fast (the knock's turnaround bit): the gateway keys 350 ms after it
+decodes, not 700 ms, and the gap is 1.1 s.  The 350 ms is a placeholder, to
+be set by measurement on radios.
 
 Fixed seeds: the output is reproducible.  20,000 trials a line.
 """
@@ -46,6 +50,7 @@ DEAF = 0.5          # deaf start of each stay (the scanning host retunes)
 REPLY_DELAY = 0.3   # gateway decision + PTT + audio latency (assumed; sections A to E)
 REPLY = 0.80        # reply length
 REPLY_DELAY_GUARDS = 0.85   # decode 0.05, ARQ_CHANNEL_GUARD_MS 0.7, head silence 0.1 (F, G)
+REPLY_DELAY_FAST = 0.50     # decode 0.05, a guard of 0.35 (placeholder), head silence 0.1 (H)
 
 
 def run(N, D, gap, jit, nk, pause, hold, m, nseries=3, trials=20000, seed=1, K=K,
@@ -132,6 +137,12 @@ def main():
             nk = cycle_series(N, D, K, 1.7, 0.3)
             line("mfsk guards", N, D, 1.7, 0.3, nk, pause_new, 0.5, 0.3,
                  reply_delay=REPLY_DELAY_GUARDS)
+    print("# H: the fast knock, turnaround bit set (K=0.352, gap 1.1+U(0,0.3), guard 0.35 s), hold at the end, margin 0.3")
+    for D in (4, 3, 2, 1.5):
+        for N in (2, 4, 6):
+            nk = cycle_series(N, D, K_FAST, 1.1, 0.3)
+            line("fast turn", N, D, 1.1, 0.3, nk, pause_new, 'end', 0.3, K=K_FAST,
+                 reply_delay=REPLY_DELAY_FAST, reply=K_FAST)
 
 
 if __name__ == '__main__':

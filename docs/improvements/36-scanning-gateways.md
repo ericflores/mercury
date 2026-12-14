@@ -426,7 +426,10 @@ Check: over the type, the payload, the gateway's hash and the caller's ID,
 so that a reply to another caller, or from another gateway, does not
 check; the ID costs the reply no bit. After a CQ knock the reply has a
 third frame (0.462 s) and carries the gateway's hash in the clear, read
-blind by the caller.
+blind by the caller. A gateway is reached on any of its callsigns (BPQ32
+dials from its BBS callsign: upstream PR 484): the reply's check uses the
+hash the knock named. The SNR is the modem's reading, the scale on which
+the gates that will use it are defined.
 
 What the SNR is for: the caller knows how it is heard before its CALL. At
 3 dB or more the CALL and the ACCEPT can go on the short control frame
@@ -504,6 +507,16 @@ its own rung:
 - Silence after one knock mostly means that the gateway is on another
   channel, not that the link is weak: the caller repeats, it does not
   step down.
+- What holds the caller's next knock back is the start of a reply (a
+  preamble lock, the pattern's first symbols), never a bare carrier, and
+  for a bounded time: upstream's session code let a carrier that was not
+  the peer's steer it and had to be bounded (upstream PR 653).
+- At the gateway the hold must stand from the knock to CONNECTED, with no
+  CANCELPENDING between the knock's hold and the CALL's. A scanning host
+  can leave even after the CALL: on air a BPQ32 sent LISTEN OFF 1.9 s
+  into a gateway's ACCEPT (upstream PR 669). A PENDING that comes at the
+  knock, seconds before the ACCEPT, should make that rarer: to measure
+  with the scan bench's host model.
 - A caller that last reached this gateway on the floor could start there
   (proposal 42, item 2; needs the per-peer memory).
 - The guards are fixed today (the `[arq]` keys that set them are ignored
@@ -604,7 +617,10 @@ one burst of 0.47 s:
    threshold set on traffic, not on noise.
 3. That a listening station takes a CALL on the short control frame.
 4. `call_knock` and `knock_pending` behind switches, off by default, with a
-   test that the off path is unchanged.
+   test that the off path is unchanged. The knock's states go into the
+   connect handshake's model (`specs/connect`), checked against traces of
+   the real state machines as upstream's trace validation does (upstream
+   PR 651).
 5. `scan_bench.sh`: four channels of 4 s, of 3 s and of 2 s; both binaries
    with the switches on; and a gateway of today's release against a caller
    that knocks (does the fast series hold its host, does the CALL

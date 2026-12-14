@@ -1,0 +1,76 @@
+# foreign DATAC16 frames (preamble + 3 modem frames of a real burst, random payload + CRC): seed 2, SNR +10.0 dB, clip 0.000%
+# locked on the preamble with two frames read: 99998/100000 100.0% [100.0-100.0]
+# foreign DATAC16: 100002 lock events with two frames x 64 receiver hashes = 6400128 decisions
+  rule 0 c:0.630:0.520:-1.000     accepts   4479  per decision 7.00e-04 (95% upper 7.17e-04)  worst receiver 336/100002  events with any accept 2868
+  rule 1 c:0.630:0.520:-1.000:uw4 accepts      0  per decision 0.00e+00 (95% upper 4.64e-07)  worst receiver 0/100002  events with any accept 0
+  rule 2 c:0.630:0.520:-1.000:uw5 accepts      0  per decision 0.00e+00 (95% upper 4.64e-07)  worst receiver 0/100002  events with any accept 0
+  rule 3 c:0.680:0.560:-1.000     accepts    419  per decision 6.55e-05 (95% upper 7.10e-05)  worst receiver 51/100002  events with any accept 356
+  rule 4 c:0.680:0.560:-1.000:uw5 accepts      0  per decision 0.00e+00 (95% upper 4.64e-07)  worst receiver 0/100002  events with any accept 0
+  rule 5 c:0.640:-1.000:-1.000    accepts   3340  per decision 5.22e-04 (95% upper 5.37e-04)  worst receiver 266/100002  events with any accept 2300
+  rule 6 n:0.790:0.760:-1.000     accepts   4505  per decision 7.04e-04 (95% upper 7.21e-04)  worst receiver 223/100002  events with any accept 2521
+  rule 7 n:0.790:0.760:-1.000:uw5 accepts      0  per decision 0.00e+00 (95% upper 4.64e-07)  worst receiver 0/100002  events with any accept 0
+# per receiver hash: hash, min errors of a candidate against the unique word's 22 bits, accepts per rule (of 100002 events)
+#   8550  d22min  4     80     0     0     4     0    54    65     0
+#   1009  d22min  5     31     0     0     1     0    20    36     0
+#  21705  d22min  5     64     0     0     8     0    54    45     0
+#  18877  d22min  5     55     0     0     1     0    37    65     0
+#  22680  d22min  5     44     0     0     1     0    27    59     0
+#  24235  d22min  5     28     0     0     1     0    19    31     0
+#   8238  d22min  5     30     0     0     1     0    19    41     0
+#   8049  d22min  5     35     0     0     1     0    23    39     0
+#  30635  d22min  4     91     0     0     9     0    69    88     0
+#  26429  d22min  5     40     0     0     4     0    27    39     0
+#  22890  d22min  4     92     0     0    14     0    92   119     0
+#   6399  d22min  4    104     0     0    14     0    66    89     0
+#  24154  d22min  4     47     0     0     3     0    32    40     0
+#   3069  d22min  5     41     0     0     4     0    29    42     0
+#   4346  d22min  4     48     0     0     2     0    59    38     0
+#   5482  d22min  5     48     0     0     3     0    29    54     0
+#   1169  d22min  4     89     0     0    11     0    70    68     0
+#   6775  d22min  5     29     0     0     1     0    18    40     0
+#  20423  d22min  4     40     0     0     2     0    27    44     0
+#  29535  d22min  5     36     0     0     1     0    36    42     0
+#   1226  d22min  4    125     0     0    12     0    93   169     0
+#  29611  d22min  5     56     0     0     2     0    35    69     0
+#  28801  d22min  4     55     0     0     2     0    41    56     0
+#  28706  d22min  5     61     0     0     7     0    46    68     0
+#  26340  d22min  5     52     0     0     4     0    36    63     0
+#  14225  d22min  5     25     0     0     1     0    16    34     0
+#   8897  d22min  3    336     0     0    48     0   266   223     0
+#  24422  d22min  5     32     0     0     1     0    20    37     0
+#  11359  d22min  5     31     0     0     2     0    24    44     0
+#   4187  d22min  4     62     0     0     5     0    56   114     0
+#  14259  d22min  5     52     0     0     3     0    38    66     0
+#   3188  d22min  4    140     0     0    19     0   100   144     0
+#   7075  d22min  4     79     0     0     8     0    60    67     0
+#  19778  d22min  5     51     0     0     2     0    30    49     0
+#  16789  d22min  5     39     0     0     1     0    28    67     0
+#  13142  d22min  5     36     0     0     2     0    23    40     0
+#  32198  d22min  3    126     0     0    14     0    96   158     0
+#   9600  d22min  4    105     0     0    13     0    84    81     0
+#  19341  d22min  5     53     0     0     2     0    36    66     0
+#  25734  d22min  4     55     0     0     3     0    37    61     0
+#   4610  d22min  4    100     0     0     6     0    74   121     0
+#  12838  d22min  5     78     0     0     4     0    56    72     0
+#  10709  d22min  4     79     0     0     2     0    55    69     0
+#  10431  d22min  4     66     0     0     8     0    49    63     0
+#   5987  d22min  5     31     0     0     2     0    21    32     0
+#  12550  d22min  5     49     0     0     2     0    33    62     0
+#  18260  d22min  5     25     0     0     1     0    17    34     0
+#   8235  d22min  5     44     0     0     3     0    32    51     0
+#  29727  d22min  5     45     0     0     2     0    28    51     0
+#   8711  d22min  4    124     0     0    12     0    87   125     0
+#   4910  d22min  5     34     0     0     1     0    21    42     0
+#  23543  d22min  3    230     0     0    36     0   204   120     0
+#  27076  d22min  4     82     0     0     7     0    55    50     0
+#  31825  d22min  3    273     0     0    51     0   218   176     0
+#  25626  d22min  5     36     0     0     2     0    25    45     0
+#  25348  d22min  5     71     0     0     4     0    57   126     0
+#  22933  d22min  5     51     0     0     3     0    35    46     0
+#  31766  d22min  5     31     0     0     2     0    21    33     0
+#   3557  d22min  3    194     0     0    20     0   150   187     0
+#   2686  d22min  4     63     0     0     6     0    42    59     0
+#  22666  d22min  5     31     0     0     1     0    20    53     0
+#  23857  d22min  5     34     0     0     1     0    22    42     0
+#  29419  d22min  5     32     0     0     2     0    23    42     0
+#   2824  d22min  5     33     0     0     4     0    23    44     0

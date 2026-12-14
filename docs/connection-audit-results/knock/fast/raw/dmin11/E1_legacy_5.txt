@@ -1,0 +1,21 @@
+# FKNOCK_DMIN=11: only knock words at least that far from the unique word's 22 bits
+# unmodified receiver, a knock in noise at +5.0 dB, seed 2, 5000 knocks (random payload, half CQ, random hash)
+# went to trial on the knock:  5000/5000  100.0% [99.9-100.0];  unique word passed (trial -> synced) among those:     0/5000    0.0% [ 0.0-  0.1]
+# sync reported until, after the knock's last sample: no pass: mean 248 ms, max 251 ms (5000);  pass: mean 0 ms, max 0 ms (0)
+# 22 of the 32 unique-word bits fall in the knock's two frames.  Errors there (d), knocks, and how many passed:
+#  d: 11:1272/1272/0 12:1337/1337/0 13:1128/1128/0 14:629/629/0 15:416/416/0 16:147/147/0 17:44/44/0 18:26/26/0 19:1/1/0   (d:knocks/locked/passed)
+# state against time (55 ms bins; t = bin start after the knock's last sample, ms; share of trials in trial / synced)
+    -440  trial   0.0%  synced   0.0%
+    -385  trial   0.0%  synced   0.0%
+    -330  trial   0.0%  synced   0.0%
+    -275  trial   0.0%  synced   0.0%
+    -220  trial   2.2%  synced   0.0%
+    -165  trial  53.5%  synced   0.0%
+    -110  trial 100.0%  synced   0.0%
+     -55  trial 100.0%  synced   0.0%
+      +0  trial 100.0%  synced   0.0%
+     +55  trial 100.0%  synced   0.0%
+    +110  trial 100.0%  synced   0.0%
+    +165  trial 100.0%  synced   0.0%
+    +220  trial  98.0%  synced   0.0%
+    +275  trial   0.0%  synced   0.0%

@@ -1173,10 +1173,12 @@ func main() {
 				case DeviceListEvent:
 					switch e.Kind {
 					case DeviceCapture:
+						e.Items = withMissingSelected(e.Items, e.Selected)
 						state.captureItems = e.Items
 						state.captureSelected = e.Selected
 						refreshSelect(bindings.captureSelect, e.Items, e.Selected, true)
 					case DevicePlayback:
+						e.Items = withMissingSelected(e.Items, e.Selected)
 						state.playbackItems = e.Items
 						state.playbackSelected = e.Selected
 						refreshSelect(bindings.playbackSelect, e.Items, e.Selected, true)

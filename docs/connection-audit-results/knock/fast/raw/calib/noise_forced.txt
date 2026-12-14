@@ -1,0 +1,12 @@
+# noise only: seed 1, 6.00 h of audio, timing_mx_thresh 0.00 (LOWERED: calibration, not the receiver's rate), sigma 3000
+# trial locks 73747 in 6.000 h = 12291.16 an hour (95% upper 12365.87); by the postamble detector 50465; unique word passed 1250
+# share of the time with sync reported (trial or synced): 88.1474%
+# calibration: 50465 locks of the postamble detector left out (they read a zeroed buffer)
+# noise: 23281 lock events with two frames x 64 receiver hashes = 1489984 decisions
+  rule 0 c:0.600:-1.000:-1.000    accepts   1675  per decision 1.12e-03 (95% upper 1.17e-03)  worst receiver 35/23281  events with any accept 1020  per receiver-hour 4.3620 (95% upper 4.5414)
+  rule 1 c:0.640:0.360:-1.000     accepts    143  per decision 9.60e-05 (95% upper 1.10e-04)  worst receiver 6/23281  events with any accept 142  per receiver-hour 0.3724 (95% upper 0.4278)
+  rule 2 c:0.660:0.400:-1.000     accepts     53  per decision 3.56e-05 (95% upper 4.47e-05)  worst receiver 3/23281  events with any accept 53  per receiver-hour 0.1380 (95% upper 0.1735)
+  rule 3 c:0.700:0.440:-1.000     accepts      4  per decision 2.68e-06 (95% upper 6.14e-06)  worst receiver 1/23281  events with any accept 4  per receiver-hour 0.0104 (95% upper 0.0238)
+  rule 4 n:0.800:-1.000:-1.000    accepts      0  per decision 0.00e+00 (95% upper 1.99e-06)  worst receiver 0/23281  events with any accept 0  per receiver-hour 0.0000 (95% upper 0.0077)
+  rule 5 n:0.840:0.600:-1.000     accepts      0  per decision 0.00e+00 (95% upper 1.99e-06)  worst receiver 0/23281  events with any accept 0  per receiver-hour 0.0000 (95% upper 0.0077)
+# blind 3-frame reply check on the same locks: 0 passed of 23281 (2^-16 = 1.5e-5 expected each)

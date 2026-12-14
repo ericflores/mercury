@@ -1,0 +1,69 @@
+# unmodified receiver, a knock in noise at +5.0 dB, seed 2, 5000 knocks (random payload, half CQ, random hash)
+# went to trial on the knock:  5000/5000  100.0% [99.9-100.0];  unique word passed (trial -> synced) among those:   319/5000    6.4% [ 5.7-  7.1]
+# sync reported until, after the knock's last sample: no pass: mean 248 ms, max 251 ms (4681);  pass: mean 2997 ms, max 3031 ms (319)
+# 22 of the 32 unique-word bits fall in the knock's two frames.  Errors there (d), knocks, and how many passed:
+#  d: 3:3/3/3 4:6/6/6 5:50/50/47 6:77/77/46 7:241/241/97 8:312/312/74 9:631/631/37 10:913/913/8 11:708/708/1 12:766/766/0 13:608/608/0 14:340/340/0 15:236/236/0 16:76/76/0 17:21/21/0 18:12/12/0   (d:knocks/locked/passed)
+# state against time (55 ms bins; t = bin start after the knock's last sample, ms; share of trials in trial / synced)
+    -440  trial   0.0%  synced   0.0%
+    -385  trial   0.0%  synced   0.0%
+    -330  trial   0.0%  synced   0.0%
+    -275  trial   0.0%  synced   0.0%
+    -220  trial   2.1%  synced   0.0%
+    -165  trial  53.2%  synced   0.0%
+    -110  trial 100.0%  synced   0.0%
+     -55  trial 100.0%  synced   0.0%
+      +0  trial 100.0%  synced   0.0%
+     +55  trial 100.0%  synced   0.0%
+    +110  trial 100.0%  synced   0.0%
+    +165  trial 100.0%  synced   0.0%
+    +220  trial  98.1%  synced   0.1%
+    +275  trial   0.0%  synced   6.4%
+    +330  trial   0.0%  synced   6.4%
+    +385  trial   0.0%  synced   6.4%
+    +440  trial   0.0%  synced   6.4%
+    +495  trial   0.0%  synced   6.4%
+    +550  trial   0.0%  synced   6.4%
+    +605  trial   0.0%  synced   6.4%
+    +660  trial   0.0%  synced   6.4%
+    +715  trial   0.0%  synced   6.4%
+    +770  trial   0.0%  synced   6.4%
+    +825  trial   0.0%  synced   6.4%
+    +880  trial   0.0%  synced   6.4%
+    +935  trial   0.0%  synced   6.4%
+    +990  trial   0.0%  synced   6.4%
+   +1045  trial   0.0%  synced   6.4%
+   +1100  trial   0.0%  synced   6.4%
+   +1155  trial   0.0%  synced   6.4%
+   +1210  trial   0.0%  synced   6.4%
+   +1265  trial   0.0%  synced   6.4%
+   +1320  trial   0.0%  synced   6.4%
+   +1375  trial   0.0%  synced   6.4%
+   +1430  trial   0.0%  synced   6.4%
+   +1485  trial   0.0%  synced   6.4%
+   +1540  trial   0.0%  synced   6.4%
+   +1595  trial   0.0%  synced   6.4%
+   +1650  trial   0.0%  synced   6.4%
+   +1705  trial   0.0%  synced   6.4%
+   +1760  trial   0.0%  synced   6.4%
+   +1815  trial   0.0%  synced   6.4%
+   +1870  trial   0.0%  synced   6.4%
+   +1925  trial   0.0%  synced   6.4%
+   +1980  trial   0.0%  synced   6.4%
+   +2035  trial   0.0%  synced   6.4%
+   +2090  trial   0.0%  synced   6.4%
+   +2145  trial   0.0%  synced   6.4%
+   +2200  trial   0.0%  synced   6.4%
+   +2255  trial   0.0%  synced   6.4%
+   +2310  trial   0.0%  synced   6.4%
+   +2365  trial   0.0%  synced   6.4%
+   +2420  trial   0.0%  synced   6.4%
+   +2475  trial   0.0%  synced   6.4%
+   +2530  trial   0.0%  synced   6.4%
+   +2585  trial   0.0%  synced   6.4%
+   +2640  trial   0.0%  synced   6.4%
+   +2695  trial   0.0%  synced   6.4%
+   +2750  trial   0.0%  synced   6.4%
+   +2805  trial   0.0%  synced   6.4%
+   +2860  trial   0.0%  synced   6.4%
+   +2915  trial   0.0%  synced   6.4%
+   +2970  trial   0.0%  synced   3.4%

@@ -1,0 +1,72 @@
+# foreign DATAC16 frames (preamble + 3 modem frames of a real burst, random payload + CRC): seed 2, SNR +10.0 dB, clip 0.000%
+# locked on the preamble with two frames read: 99998/100000 100.0% [100.0-100.0]
+# foreign DATAC16: 100002 lock events with two frames x 64 receiver hashes = 6400128 decisions
+  rule 0 c:0.630:0.520:-1.000     accepts   4479  per decision 7.00e-04 (95% upper 7.17e-04)  worst receiver 336/100002  events with any accept 2868
+  rule 1 c:0.680:0.560:-1.000     accepts    419  per decision 6.55e-05 (95% upper 7.10e-05)  worst receiver 51/100002  events with any accept 356
+  rule 2 c:0.640:-1.000:-1.000    accepts   3340  per decision 5.22e-04 (95% upper 5.37e-04)  worst receiver 266/100002  events with any accept 2300
+  rule 3 n:0.790:0.760:-1.000     accepts   4505  per decision 7.04e-04 (95% upper 7.21e-04)  worst receiver 223/100002  events with any accept 2521
+# per receiver hash: hash, min errors of a candidate against the unique word's 22 bits, accepts per rule (of 100002 events)
+#   8550  d22min  4     80     4    54    65
+#   1009  d22min  5     31     1    20    36
+#  21705  d22min  5     64     8    54    45
+#  18877  d22min  5     55     1    37    65
+#  22680  d22min  5     44     1    27    59
+#  24235  d22min  5     28     1    19    31
+#   8238  d22min  5     30     1    19    41
+#   8049  d22min  5     35     1    23    39
+#  30635  d22min  4     91     9    69    88
+#  26429  d22min  5     40     4    27    39
+#  22890  d22min  4     92    14    92   119
+#   6399  d22min  4    104    14    66    89
+#  24154  d22min  4     47     3    32    40
+#   3069  d22min  5     41     4    29    42
+#   4346  d22min  4     48     2    59    38
+#   5482  d22min  5     48     3    29    54
+#   1169  d22min  4     89    11    70    68
+#   6775  d22min  5     29     1    18    40
+#  20423  d22min  4     40     2    27    44
+#  29535  d22min  5     36     1    36    42
+#   1226  d22min  4    125    12    93   169
+#  29611  d22min  5     56     2    35    69
+#  28801  d22min  4     55     2    41    56
+#  28706  d22min  5     61     7    46    68
+#  26340  d22min  5     52     4    36    63
+#  14225  d22min  5     25     1    16    34
+#   8897  d22min  3    336    48   266   223
+#  24422  d22min  5     32     1    20    37
+#  11359  d22min  5     31     2    24    44
+#   4187  d22min  4     62     5    56   114
+#  14259  d22min  5     52     3    38    66
+#   3188  d22min  4    140    19   100   144
+#   7075  d22min  4     79     8    60    67
+#  19778  d22min  5     51     2    30    49
+#  16789  d22min  5     39     1    28    67
+#  13142  d22min  5     36     2    23    40
+#  32198  d22min  3    126    14    96   158
+#   9600  d22min  4    105    13    84    81
+#  19341  d22min  5     53     2    36    66
+#  25734  d22min  4     55     3    37    61
+#   4610  d22min  4    100     6    74   121
+#  12838  d22min  5     78     4    56    72
+#  10709  d22min  4     79     2    55    69
+#  10431  d22min  4     66     8    49    63
+#   5987  d22min  5     31     2    21    32
+#  12550  d22min  5     49     2    33    62
+#  18260  d22min  5     25     1    17    34
+#   8235  d22min  5     44     3    32    51
+#  29727  d22min  5     45     2    28    51
+#   8711  d22min  4    124    12    87   125
+#   4910  d22min  5     34     1    21    42
+#  23543  d22min  3    230    36   204   120
+#  27076  d22min  4     82     7    55    50
+#  31825  d22min  3    273    51   218   176
+#  25626  d22min  5     36     2    25    45
+#  25348  d22min  5     71     4    57   126
+#  22933  d22min  5     51     3    35    46
+#  31766  d22min  5     31     2    21    33
+#   3557  d22min  3    194    20   150   187
+#   2686  d22min  4     63     6    42    59
+#  22666  d22min  5     31     1    20    53
+#  23857  d22min  5     34     1    22    42
+#  29419  d22min  5     32     2    23    42
+#   2824  d22min  5     33     4    23    44

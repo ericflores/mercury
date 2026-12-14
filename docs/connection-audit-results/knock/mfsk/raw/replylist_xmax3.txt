@@ -1,0 +1,24 @@
+# reply list search: 8 distinct tones, expanded with hop 13; at most 3 of 16 symbols in common (any alignment, any shift
+# up to 4 bins, as mfsk_seq_xmatch counts) with ACK, BREAK, HAIL, preamble, postamble and the 12 NAV classes, and with itself off
+# zero shift.  Local search from random starts: 1044 starts, 9899 steps, 400 feasible lists; the best (smallest worst, then sum) kept
+list 27,17,30,11,5,24,31,4
+expanded 27,30,24,18,25,25,13,31,3,6,0,26,1,1,21,7
+self_off_zero_shift 3
+xmatch_vs ACK        3
+xmatch_vs BREAK      2
+xmatch_vs HAIL       3
+xmatch_vs PREAMBLE   2
+xmatch_vs POSTAMBLE  1
+xmatch_vs NAV0       2
+xmatch_vs NAV1       2
+xmatch_vs NAV2       3
+xmatch_vs NAV3       3
+xmatch_vs NAV4       2
+xmatch_vs NAV5       3
+xmatch_vs NAV6       2
+xmatch_vs NAV7       2
+xmatch_vs NAV8       2
+xmatch_vs NAV9       2
+xmatch_vs NAV10      2
+xmatch_vs NAV11      2
+worst_cross 3

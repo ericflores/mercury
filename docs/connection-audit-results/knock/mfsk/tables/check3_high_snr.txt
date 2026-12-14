@@ -1,0 +1,7 @@
+# check 3: +10 dB, 1000 trains a offset (first knock of each, and all knocks): held at the 0.25/h thresholds of all four variants, hash accepted at the
+# thresholds of that offset (sum and min, k=1; at +25 Hz none exists, the 0 Hz one is used), ID right (k=1).
+  +0 Hz: held 1000/1000; hash sum 1000/1000; hash min 1000/1000; ID 1000/1000; all knocks: held 3000/3000; ALL 1000/1000
+ +25 Hz: held 1000/1000; hash sum 1000/1000; hash min 1000/1000; ID 1000/1000; all knocks: held 3000/3000; ALL 1000/1000
+ +50 Hz: held 1000/1000; hash sum 1000/1000; hash min 1000/1000; ID 1000/1000; all knocks: held 3000/3000; ALL 1000/1000
+ -50 Hz: held 1000/1000; hash sum 1000/1000; hash min 1000/1000; ID 1000/1000; all knocks: held 3000/3000; ALL 1000/1000
+# check 3 PASSED

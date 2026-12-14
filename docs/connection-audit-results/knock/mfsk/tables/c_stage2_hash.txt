@@ -1,0 +1,483 @@
+# Stage 2 (is it for me), the hash.  Score of a hypothesis (three tones) on a knock = E_expected / E_loudest per symbol, read at the alignment and
+# shift found on the 16 pattern symbols (tie broken on the expected-tone energy).  k knocks of a train (same hash, 2.2-2.5 s apart).
+# rule sum: mean of the score over the 3 symbols and k knocks.  rule min: the worst symbol of the k-knock means.  Accept if score >= thr.
+# Wrong classes (relative to the transmitted hash): one symbol different, one tone off by +-1, three random tones, a CQ test against a directed
+# knock (000 expected), and, on CQ knocks, a directed test (random hash expected).  Each class: one draw per train.
+# Threshold: the smallest on a 0.005 grid at which EVERY wrong class stays at or under 1 % (point estimate) in EVERY SNR cell -16..-4 dB of the
+# calibration trains (role 1); the figures below are on other trains (role 2, other seeds, other hypothesis draws).
+#
+# trains per evaluation cell: dir 3000, cq 1000; per calibration cell: dir 1500, cq 500
+## offsets 0Hz  rule sum  k=1  thr 0.965 (binding calibration cell: ('dir', 0, -12, 'one_diff'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    6.3% [ 5.5,  7.3] (190/3000)   8.7% [ 7.1, 10.6] (87/1000) | one_diff 13/3000  pm1 16/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   13.9% [12.7, 15.1] (416/3000)  12.3% [10.4, 14.5] (123/1000) | one_diff 20/3000  pm1 26/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   22.9% [21.4, 24.4] (686/3000)  23.8% [21.3, 26.5] (238/1000) | one_diff 18/3000  pm1 24/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   36.8% [35.1, 38.5] (1103/3000)  37.8% [34.8, 40.8] (378/1000) | one_diff 33/3000  pm1 27/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   56.3% [54.6, 58.1] (1690/3000)  58.4% [55.3, 61.4] (584/1000) | one_diff 22/3000  pm1 24/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -11   74.8% [73.2, 76.3] (2244/3000)  77.8% [75.1, 80.3] (778/1000) | one_diff 18/3000  pm1 10/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   87.7% [86.5, 88.9] (2632/3000)  88.4% [86.3, 90.2] (884/1000) | one_diff 9/3000  pm1 9/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   95.9% [95.1, 96.6] (2877/3000)  96.2% [94.8, 97.2] (962/1000) | one_diff 4/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8   99.3% [99.0, 99.6] (2980/3000)  98.9% [98.0, 99.4] (989/1000) | one_diff 2/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7   99.9% [99.7,100.0] (2997/3000)  99.8% [99.3, 99.9] (998/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000)  99.9% [99.4,100.0] (999/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -9.7 dB.  Worst evaluation cell per class: one_diff 33/3000 at (0, -13); pm1 27/3000 at (0, -13); random 0/1 at None; cq_test 1/3000 at (0, -12); dir_test 0/1 at None.  Classes above 1 % in some cell: ['one_diff']
+
+## offsets 0Hz  rule sum  k=2  thr 0.845 (binding calibration cell: ('dir', 0, -12, 'one_diff'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    9.7% [ 8.7, 10.8] (292/3000)   9.9% [ 8.2, 11.9] (99/1000) | one_diff 9/3000  pm1 9/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   22.3% [20.8, 23.8] (668/3000)  22.3% [19.8, 25.0] (223/1000) | one_diff 19/3000  pm1 17/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   41.7% [40.0, 43.5] (1252/3000)  46.8% [43.7, 49.9] (468/1000) | one_diff 18/3000  pm1 17/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   66.9% [65.2, 68.6] (2008/3000)  68.8% [65.9, 71.6] (688/1000) | one_diff 24/3000  pm1 27/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   86.9% [85.7, 88.1] (2608/3000)  89.5% [87.4, 91.3] (895/1000) | one_diff 27/3000  pm1 29/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   96.5% [95.8, 97.1] (2896/3000)  97.4% [96.2, 98.2] (974/1000) | one_diff 20/3000  pm1 15/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.5% [99.2, 99.7] (2985/3000)  99.9% [99.4,100.0] (999/1000) | one_diff 9/3000  pm1 6/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   99.9% [99.8,100.0] (2998/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 3/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 1/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -11.7 dB.  Worst evaluation cell per class: one_diff 27/3000 at (0, -12); pm1 29/3000 at (0, -12); random 0/1 at None; cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets 0Hz  rule sum  k=3  thr 0.815 (binding calibration cell: ('dir', 0, -13, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    9.0% [ 8.0, 10.0] (269/3000)   8.9% [ 7.3, 10.8] (89/1000) | one_diff 5/3000  pm1 6/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   25.7% [24.1, 27.3] (770/3000)  26.1% [23.5, 28.9] (261/1000) | one_diff 3/3000  pm1 8/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   50.6% [48.8, 52.4] (1519/3000)  55.6% [52.5, 58.7] (556/1000) | one_diff 15/3000  pm1 9/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   79.8% [78.3, 81.2] (2393/3000)  81.1% [78.6, 83.4] (811/1000) | one_diff 22/3000  pm1 18/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   95.5% [94.7, 96.2] (2865/3000)  96.9% [95.6, 97.8] (969/1000) | one_diff 21/3000  pm1 21/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   99.5% [99.2, 99.7] (2986/3000)  99.8% [99.3, 99.9] (998/1000) | one_diff 23/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.9% [99.8,100.0] (2998/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 6/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9  100.0% [99.8,100.0] (2999/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 2/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -12.3 dB.  Worst evaluation cell per class: one_diff 23/3000 at (0, -11); pm1 21/3000 at (0, -12); random 0/1 at None; cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets 0Hz  rule min  k=1  thr 0.890 (binding calibration cell: ('dir', 0, -12, 'one_diff'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    6.6% [ 5.8,  7.5] (198/3000)   8.9% [ 7.3, 10.8] (89/1000) | one_diff 14/3000  pm1 17/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   14.5% [13.3, 15.8] (434/3000)  13.0% [11.1, 15.2] (130/1000) | one_diff 21/3000  pm1 30/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   23.5% [22.0, 25.1] (705/3000)  24.5% [21.9, 27.3] (245/1000) | one_diff 18/3000  pm1 25/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   37.6% [35.9, 39.4] (1129/3000)  38.2% [35.2, 41.3] (382/1000) | one_diff 33/3000  pm1 27/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   56.9% [55.1, 58.6] (1706/3000)  58.7% [55.6, 61.7] (587/1000) | one_diff 25/3000  pm1 25/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -11   75.1% [73.5, 76.6] (2253/3000)  78.3% [75.6, 80.7] (783/1000) | one_diff 18/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   88.0% [86.8, 89.1] (2640/3000)  88.6% [86.5, 90.4] (886/1000) | one_diff 10/3000  pm1 10/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   96.0% [95.2, 96.6] (2879/3000)  96.2% [94.8, 97.2] (962/1000) | one_diff 4/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8   99.4% [99.1, 99.6] (2982/3000)  98.9% [98.0, 99.4] (989/1000) | one_diff 2/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7   99.9% [99.7,100.0] (2997/3000)  99.8% [99.3, 99.9] (998/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000)  99.9% [99.4,100.0] (999/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -9.7 dB.  Worst evaluation cell per class: one_diff 33/3000 at (0, -13); pm1 30/3000 at (0, -15); random 0/1 at None; cq_test 1/3000 at (0, -12); dir_test 0/1 at None.  Classes above 1 % in some cell: ['one_diff']
+
+## offsets 0Hz  rule min  k=2  thr 0.640 (binding calibration cell: ('dir', 0, -14, 'one_diff'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16   17.0% [15.7, 18.4] (509/3000)  18.2% [15.9, 20.7] (182/1000) | one_diff 19/3000  pm1 24/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   32.1% [30.5, 33.8] (964/3000)  31.6% [28.8, 34.5] (316/1000) | one_diff 21/3000  pm1 22/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   50.5% [48.7, 52.3] (1516/3000)  55.4% [52.3, 58.5] (554/1000) | one_diff 18/3000  pm1 16/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   71.1% [69.5, 72.7] (2134/3000)  72.4% [69.5, 75.1] (724/1000) | one_diff 17/3000  pm1 21/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   88.3% [87.1, 89.4] (2649/3000)  89.2% [87.1, 91.0] (892/1000) | one_diff 15/3000  pm1 9/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   95.5% [94.7, 96.2] (2866/3000)  95.6% [94.1, 96.7] (956/1000) | one_diff 3/3000  pm1 5/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.3% [99.0, 99.6] (2980/3000)  99.3% [98.6, 99.7] (993/1000) | one_diff 2/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   99.8% [99.6, 99.9] (2995/3000)  99.9% [99.4,100.0] (999/1000) | one_diff 1/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -11.8 dB.  Worst evaluation cell per class: one_diff 21/3000 at (0, -15); pm1 24/3000 at (0, -16); random 0/1 at None; cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets 0Hz  rule min  k=3  thr 0.590 (binding calibration cell: ('dir', 0, -14, 'one_diff'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16   28.2% [26.6, 29.8] (845/3000)  30.1% [27.3, 33.0] (301/1000) | one_diff 15/3000  pm1 17/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   52.0% [50.2, 53.8] (1559/3000)  52.2% [49.1, 55.3] (522/1000) | one_diff 22/3000  pm1 22/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -14   72.4% [70.8, 74.0] (2173/3000)  77.7% [75.0, 80.2] (777/1000) | one_diff 14/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   89.1% [88.0, 90.2] (2674/3000)  91.4% [89.5, 93.0] (914/1000) | one_diff 15/3000  pm1 10/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   97.7% [97.1, 98.2] (2931/3000)  98.6% [97.7, 99.2] (986/1000) | one_diff 7/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   99.4% [99.1, 99.6] (2983/3000)  99.7% [99.1, 99.9] (997/1000) | one_diff 2/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.9% [99.7,100.0] (2997/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 2/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -12.9 dB.  Worst evaluation cell per class: one_diff 22/3000 at (0, -15); pm1 22/3000 at (0, -15); random 1/3000 at (0, -15); cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets +25Hz  rule sum  k=1: no threshold up to 1.0 keeps every wrong class at or under 1 % on calibration (binding cell ('dir', 25, -13, 'pm1'))
+## offsets +25Hz  rule sum  k=2  thr 0.875 (binding calibration cell: ('dir', 25, -11, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    3.0% [ 2.4,  3.7] (90/3000)    4.2% [ 3.1,  5.6] (42/1000) | one_diff 4/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15    7.5% [ 6.6,  8.5] (226/3000)   8.4% [ 6.8, 10.3] (84/1000) | one_diff 4/3000  pm1 8/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -14   16.9% [15.6, 18.2] (506/3000)  20.5% [18.1, 23.1] (205/1000) | one_diff 4/3000  pm1 12/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   35.9% [34.2, 37.6] (1076/3000)  37.9% [34.9, 40.9] (379/1000) | one_diff 5/3000  pm1 16/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   59.3% [57.5, 61.0] (1778/3000)  65.3% [62.3, 68.2] (653/1000) | one_diff 2/3000  pm1 23/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   81.3% [79.9, 82.7] (2439/3000)  82.4% [79.9, 84.6] (824/1000) | one_diff 12/3000  pm1 23/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   94.6% [93.7, 95.3] (2837/3000)  94.8% [93.2, 96.0] (948/1000) | one_diff 2/3000  pm1 20/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   98.6% [98.2, 99.0] (2959/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 6/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8   99.8% [99.5, 99.9] (2993/3000)  99.9% [99.4,100.0] (999/1000) | one_diff 1/3000  pm1 8/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -10.3 dB.  Worst evaluation cell per class: one_diff 12/3000 at (25, -11); pm1 23/3000 at (25, -12); random 0/1 at None; cq_test 1/3000 at (25, -15); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets +25Hz  rule sum  k=3  thr 0.835 (binding calibration cell: ('dir', 25, -11, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    2.1% [ 1.6,  2.6] (62/3000)    3.6% [ 2.6,  4.9] (36/1000) | one_diff 0/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15    7.7% [ 6.8,  8.7] (231/3000)  10.6% [ 8.8, 12.7] (106/1000) | one_diff 4/3000  pm1 6/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   22.3% [20.8, 23.8] (668/3000)  26.1% [23.5, 28.9] (261/1000) | one_diff 3/3000  pm1 6/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   47.8% [46.0, 49.6] (1434/3000)  53.5% [50.4, 56.6] (535/1000) | one_diff 5/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   76.9% [75.3, 78.3] (2306/3000)  81.6% [79.1, 83.9] (816/1000) | one_diff 9/3000  pm1 19/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   93.9% [93.0, 94.7] (2817/3000)  94.8% [93.2, 96.0] (948/1000) | one_diff 10/3000  pm1 35/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.1% [98.7, 99.4] (2972/3000)  99.2% [98.4, 99.6] (992/1000) | one_diff 5/3000  pm1 37/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   99.9% [99.8,100.0] (2998/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 3/3000  pm1 17/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 7/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 1/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -11.2 dB.  Worst evaluation cell per class: one_diff 10/3000 at (25, -11); pm1 37/3000 at (25, -10); random 0/1 at None; cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: ['pm1']
+
+## offsets +25Hz  rule min  k=1: no threshold up to 1.0 keeps every wrong class at or under 1 % on calibration (binding cell ('dir', 25, -13, 'pm1'))
+## offsets +25Hz  rule min  k=2  thr 0.680 (binding calibration cell: ('dir', 25, -14, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    6.5% [ 5.7,  7.4] (195/3000)   7.7% [ 6.2,  9.5] (77/1000) | one_diff 10/3000  pm1 7/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   13.4% [12.3, 14.7] (403/3000)  16.3% [14.1, 18.7] (163/1000) | one_diff 9/3000  pm1 22/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -14   26.4% [24.9, 28.0] (792/3000)  30.9% [28.1, 33.8] (309/1000) | one_diff 10/3000  pm1 28/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   46.2% [44.4, 48.0] (1385/3000)  48.6% [45.5, 51.7] (486/1000) | one_diff 10/3000  pm1 26/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   68.0% [66.3, 69.7] (2041/3000)  70.9% [68.0, 73.6] (709/1000) | one_diff 7/3000  pm1 33/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   84.3% [82.9, 85.5] (2528/3000)  86.3% [84.0, 88.3] (863/1000) | one_diff 9/3000  pm1 21/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   94.8% [93.9, 95.5] (2843/3000)  95.2% [93.7, 96.4] (952/1000) | one_diff 2/3000  pm1 12/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   98.2% [97.7, 98.6] (2946/3000)  99.2% [98.4, 99.6] (992/1000) | one_diff 1/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8   99.7% [99.4, 99.8] (2990/3000)  99.8% [99.3, 99.9] (998/1000) | one_diff 0/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000)  99.9% [99.4,100.0] (999/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -10.5 dB.  Worst evaluation cell per class: one_diff 10/3000 at (25, -16); pm1 33/3000 at (25, -12); random 0/1 at None; cq_test 1/3000 at (25, -15); dir_test 0/1 at None.  Classes above 1 % in some cell: ['pm1']
+
+## offsets +25Hz  rule min  k=3  thr 0.635 (binding calibration cell: ('dir', 25, -12, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16   10.3% [ 9.2, 11.4] (308/3000)  12.9% [11.0, 15.1] (129/1000) | one_diff 2/3000  pm1 8/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   23.6% [22.1, 25.2] (708/3000)  28.6% [25.9, 31.5] (286/1000) | one_diff 7/3000  pm1 19/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -14   43.2% [41.4, 45.0] (1296/3000)  50.5% [47.4, 53.6] (505/1000) | one_diff 6/3000  pm1 18/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   67.2% [65.5, 68.9] (2016/3000)  70.7% [67.8, 73.4] (707/1000) | one_diff 10/3000  pm1 20/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   86.9% [85.7, 88.1] (2608/3000)  88.5% [86.4, 90.3] (885/1000) | one_diff 5/3000  pm1 25/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   96.4% [95.7, 97.0] (2893/3000)  97.9% [96.8, 98.6] (979/1000) | one_diff 4/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.3% [98.9, 99.5] (2978/3000)  99.3% [98.6, 99.7] (993/1000) | one_diff 0/3000  pm1 9/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   99.9% [99.7,100.0] (2997/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.8,100.0] (2999/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -11.7 dB.  Worst evaluation cell per class: one_diff 10/3000 at (25, -13); pm1 25/3000 at (25, -12); random 0/1 at None; cq_test 1/3000 at (25, -15); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets +50Hz  rule sum  k=1  thr 0.985 (binding calibration cell: ('dir', 50, -12, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    4.3% [ 3.6,  5.1] (128/3000)   5.1% [ 3.9,  6.6] (51/1000) | one_diff 10/3000  pm1 6/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -15    8.6% [ 7.7,  9.7] (259/3000)   9.1% [ 7.5, 11.0] (91/1000) | one_diff 17/3000  pm1 12/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   16.3% [15.0, 17.6] (488/3000)  17.6% [15.4, 20.1] (176/1000) | one_diff 16/3000  pm1 20/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   29.0% [27.4, 30.6] (870/3000)  32.8% [30.0, 35.8] (328/1000) | one_diff 17/3000  pm1 13/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -12   49.0% [47.2, 50.8] (1471/3000)  47.4% [44.3, 50.5] (474/1000) | one_diff 11/3000  pm1 22/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   67.3% [65.6, 69.0] (2019/3000)  70.8% [67.9, 73.5] (708/1000) | one_diff 18/3000  pm1 20/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   84.7% [83.4, 86.0] (2542/3000)  85.8% [83.5, 87.8] (858/1000) | one_diff 6/3000  pm1 11/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   93.8% [92.9, 94.6] (2814/3000)  94.6% [93.0, 95.8] (946/1000) | one_diff 5/3000  pm1 7/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8   98.1% [97.5, 98.5] (2942/3000)  98.6% [97.7, 99.2] (986/1000) | one_diff 1/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7   99.7% [99.4, 99.8] (2991/3000)  99.6% [99.0, 99.8] (996/1000) | one_diff 1/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -9.4 dB.  Worst evaluation cell per class: one_diff 18/3000 at (50, -11); pm1 22/3000 at (50, -12); random 1/3000 at (50, -16); cq_test 1/3000 at (50, -13); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets +50Hz  rule sum  k=2  thr 0.855 (binding calibration cell: ('dir', 50, -12, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    5.9% [ 5.1,  6.8] (178/3000)   6.7% [ 5.3,  8.4] (67/1000) | one_diff 2/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   15.4% [14.2, 16.7] (462/3000)  17.5% [15.3, 20.0] (175/1000) | one_diff 7/3000  pm1 10/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   34.4% [32.7, 36.1] (1032/3000)  37.8% [34.8, 40.8] (378/1000) | one_diff 13/3000  pm1 18/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   58.5% [56.7, 60.2] (1754/3000)  61.3% [58.2, 64.3] (613/1000) | one_diff 20/3000  pm1 14/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -12   81.1% [79.7, 82.5] (2434/3000)  81.3% [78.8, 83.6] (813/1000) | one_diff 18/3000  pm1 29/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   94.7% [93.8, 95.4] (2841/3000)  95.2% [93.7, 96.4] (952/1000) | one_diff 17/3000  pm1 22/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.1% [98.7, 99.4] (2972/3000)  99.1% [98.3, 99.5] (991/1000) | one_diff 0/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   99.9% [99.8,100.0] (2998/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 4/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -11.3 dB.  Worst evaluation cell per class: one_diff 20/3000 at (50, -13); pm1 29/3000 at (50, -12); random 0/1 at None; cq_test 1/3000 at (50, -13); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets +50Hz  rule sum  k=3  thr 0.820 (binding calibration cell: ('dir', 50, -13, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    5.8% [ 5.0,  6.7] (173/3000)   7.9% [ 6.4,  9.7] (79/1000) | one_diff 1/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   19.6% [18.2, 21.0] (587/3000)  22.7% [20.2, 25.4] (227/1000) | one_diff 5/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   42.8% [41.0, 44.5] (1283/3000)  46.0% [42.9, 49.1] (460/1000) | one_diff 8/3000  pm1 15/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -13   72.1% [70.5, 73.7] (2164/3000)  76.8% [74.1, 79.3] (768/1000) | one_diff 12/3000  pm1 21/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -12   93.1% [92.1, 93.9] (2792/3000)  92.8% [91.0, 94.2] (928/1000) | one_diff 15/3000  pm1 21/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   98.8% [98.3, 99.1] (2963/3000)  99.8% [99.3, 99.9] (998/1000) | one_diff 20/3000  pm1 20/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 5/3000  pm1 8/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 2/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -12.1 dB.  Worst evaluation cell per class: one_diff 20/3000 at (50, -11); pm1 21/3000 at (50, -13); random 0/1 at None; cq_test 1/3000 at (50, -14); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets +50Hz  rule min  k=1  thr 0.950 (binding calibration cell: ('dir', 50, -12, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    4.4% [ 3.7,  5.2] (131/3000)   5.2% [ 4.0,  6.8] (52/1000) | one_diff 10/3000  pm1 7/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -15    8.8% [ 7.9,  9.9] (265/3000)   9.3% [ 7.7, 11.3] (93/1000) | one_diff 19/3000  pm1 12/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   16.6% [15.3, 17.9] (497/3000)  17.7% [15.5, 20.2] (177/1000) | one_diff 17/3000  pm1 20/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   29.6% [28.0, 31.3] (888/3000)  33.2% [30.4, 36.2] (332/1000) | one_diff 17/3000  pm1 14/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -12   49.4% [47.6, 51.2] (1483/3000)  47.7% [44.6, 50.8] (477/1000) | one_diff 11/3000  pm1 25/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   67.7% [66.0, 69.3] (2031/3000)  71.2% [68.3, 73.9] (712/1000) | one_diff 18/3000  pm1 21/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   85.0% [83.7, 86.2] (2550/3000)  86.1% [83.8, 88.1] (861/1000) | one_diff 6/3000  pm1 11/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   93.9% [93.0, 94.7] (2818/3000)  94.7% [93.1, 95.9] (947/1000) | one_diff 5/3000  pm1 7/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8   98.1% [97.6, 98.6] (2944/3000)  98.6% [97.7, 99.2] (986/1000) | one_diff 1/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7   99.7% [99.4, 99.8] (2991/3000)  99.7% [99.1, 99.9] (997/1000) | one_diff 1/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -9.4 dB.  Worst evaluation cell per class: one_diff 19/3000 at (50, -15); pm1 25/3000 at (50, -12); random 1/3000 at (50, -16); cq_test 1/3000 at (50, -13); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets +50Hz  rule min  k=2  thr 0.660 (binding calibration cell: ('dir', 50, -14, 'one_diff'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16   11.6% [10.5, 12.8] (348/3000)  12.3% [10.4, 14.5] (123/1000) | one_diff 13/3000  pm1 17/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -15   22.7% [21.2, 24.2] (680/3000)  27.3% [24.6, 30.1] (273/1000) | one_diff 19/3000  pm1 20/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   43.4% [41.6, 45.2] (1302/3000)  43.3% [40.3, 46.4] (433/1000) | one_diff 23/3000  pm1 27/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   63.8% [62.1, 65.5] (1914/3000)  67.9% [64.9, 70.7] (679/1000) | one_diff 18/3000  pm1 18/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   81.8% [80.4, 83.2] (2455/3000)  82.6% [80.1, 84.8] (826/1000) | one_diff 10/3000  pm1 19/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   93.7% [92.8, 94.5] (2811/3000)  94.8% [93.2, 96.0] (948/1000) | one_diff 8/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   98.4% [97.9, 98.8] (2953/3000)  98.5% [97.5, 99.1] (985/1000) | one_diff 0/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   99.7% [99.4, 99.8] (2990/3000)  99.8% [99.3, 99.9] (998/1000) | one_diff 1/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -11.3 dB.  Worst evaluation cell per class: one_diff 23/3000 at (50, -14); pm1 27/3000 at (50, -14); random 1/3000 at (50, -16); cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets +50Hz  rule min  k=3  thr 0.600 (binding calibration cell: ('dir', 50, -14, 'one_diff'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16   22.0% [20.5, 23.5] (659/3000)  24.2% [21.6, 27.0] (242/1000) | one_diff 13/3000  pm1 18/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   43.5% [41.8, 45.3] (1306/3000)  48.6% [45.5, 51.7] (486/1000) | one_diff 12/3000  pm1 20/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   67.4% [65.7, 69.1] (2023/3000)  71.4% [68.5, 74.1] (714/1000) | one_diff 21/3000  pm1 25/3000  random 0/3000  cq_test 1/3000  dir_test 0/1000
+ -13   84.4% [83.0, 85.6] (2531/3000)  89.3% [87.2, 91.1] (893/1000) | one_diff 11/3000  pm1 11/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   96.1% [95.4, 96.8] (2884/3000)  95.5% [94.0, 96.6] (955/1000) | one_diff 4/3000  pm1 10/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   99.3% [98.9, 99.5] (2978/3000)  99.6% [99.0, 99.8] (996/1000) | one_diff 2/3000  pm1 9/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.9% [99.8,100.0] (2998/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -12.5 dB.  Worst evaluation cell per class: one_diff 21/3000 at (50, -14); pm1 25/3000 at (50, -14); random 0/1 at None; cq_test 1/3000 at (50, -14); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets -50Hz  rule sum  k=1  thr 0.955 (binding calibration cell: ('dir', -50, -12, 'one_diff'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    6.0% [ 5.2,  6.9] (180/3000)   5.9% [ 4.6,  7.5] (59/1000) | one_diff 9/3000  pm1 24/3000  random 0/3000  cq_test 2/3000  dir_test 0/1000
+ -15   12.8% [11.7, 14.0] (384/3000)  12.6% [10.7, 14.8] (126/1000) | one_diff 23/3000  pm1 32/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   21.8% [20.4, 23.3] (654/3000)  24.2% [21.6, 27.0] (242/1000) | one_diff 18/3000  pm1 29/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   35.9% [34.2, 37.6] (1077/3000)  39.0% [36.0, 42.1] (390/1000) | one_diff 28/3000  pm1 33/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   56.5% [54.8, 58.3] (1696/3000)  54.9% [51.8, 58.0] (549/1000) | one_diff 26/3000  pm1 24/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -11   72.3% [70.7, 73.9] (2169/3000)  71.1% [68.2, 73.8] (711/1000) | one_diff 24/3000  pm1 22/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   87.4% [86.2, 88.6] (2623/3000)  87.6% [85.4, 89.5] (876/1000) | one_diff 14/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   95.5% [94.7, 96.2] (2864/3000)  96.1% [94.7, 97.1] (961/1000) | one_diff 5/3000  pm1 7/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8   99.0% [98.5, 99.3] (2969/3000)  99.0% [98.2, 99.5] (990/1000) | one_diff 0/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7   99.9% [99.7,100.0] (2997/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 1/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.8,100.0] (2999/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -9.7 dB.  Worst evaluation cell per class: one_diff 28/3000 at (-50, -13); pm1 33/3000 at (-50, -13); random 1/3000 at (-50, -12); cq_test 2/3000 at (-50, -16); dir_test 0/1 at None.  Classes above 1 % in some cell: ['pm1']
+
+## offsets -50Hz  rule sum  k=2  thr 0.850 (binding calibration cell: ('dir', -50, -12, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    7.0% [ 6.1,  8.0] (210/3000)   6.7% [ 5.3,  8.4] (67/1000) | one_diff 4/3000  pm1 3/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   17.3% [16.0, 18.7] (520/3000)  19.6% [17.3, 22.2] (196/1000) | one_diff 8/3000  pm1 9/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   36.1% [34.4, 37.9] (1084/3000)  37.8% [34.8, 40.8] (378/1000) | one_diff 9/3000  pm1 25/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   58.2% [56.4, 59.9] (1745/3000)  63.8% [60.8, 66.7] (638/1000) | one_diff 27/3000  pm1 12/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   83.1% [81.7, 84.4] (2492/3000)  84.2% [81.8, 86.3] (842/1000) | one_diff 27/3000  pm1 33/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   94.3% [93.4, 95.1] (2829/3000)  96.7% [95.4, 97.6] (967/1000) | one_diff 21/3000  pm1 16/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.0% [98.6, 99.3] (2971/3000)  99.6% [99.0, 99.8] (996/1000) | one_diff 14/3000  pm1 12/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   99.8% [99.5, 99.9] (2993/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 2/3000  pm1 9/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -11.4 dB.  Worst evaluation cell per class: one_diff 27/3000 at (-50, -13); pm1 33/3000 at (-50, -12); random 0/1 at None; cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: ['pm1']
+
+## offsets -50Hz  rule sum  k=3  thr 0.820 (binding calibration cell: ('dir', -50, -12, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    5.9% [ 5.1,  6.8] (177/3000)   6.6% [ 5.2,  8.3] (66/1000) | one_diff 1/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   18.1% [16.8, 19.6] (544/3000)  20.6% [18.2, 23.2] (206/1000) | one_diff 3/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   44.6% [42.8, 46.4] (1338/3000)  47.8% [44.7, 50.9] (478/1000) | one_diff 10/3000  pm1 12/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   71.9% [70.2, 73.4] (2156/3000)  74.8% [72.0, 77.4] (748/1000) | one_diff 18/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   93.2% [92.2, 94.0] (2795/3000)  92.8% [91.0, 94.2] (928/1000) | one_diff 18/3000  pm1 23/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   99.1% [98.7, 99.4] (2973/3000)  99.6% [99.0, 99.8] (996/1000) | one_diff 13/3000  pm1 11/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   99.9% [99.7,100.0] (2997/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 9/3000  pm1 7/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 1/3000  pm1 5/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -12.1 dB.  Worst evaluation cell per class: one_diff 18/3000 at (-50, -13); pm1 23/3000 at (-50, -12); random 0/1 at None; cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets -50Hz  rule min  k=1  thr 0.860 (binding calibration cell: ('dir', -50, -15, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    6.4% [ 5.5,  7.3] (191/3000)   6.3% [ 5.0,  8.0] (63/1000) | one_diff 10/3000  pm1 25/3000  random 0/3000  cq_test 2/3000  dir_test 0/1000
+ -15   13.4% [12.2, 14.7] (402/3000)  12.8% [10.9, 15.0] (128/1000) | one_diff 23/3000  pm1 34/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   22.7% [21.2, 24.2] (680/3000)  25.2% [22.6, 28.0] (252/1000) | one_diff 18/3000  pm1 33/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   36.7% [35.0, 38.4] (1100/3000)  39.3% [36.3, 42.4] (393/1000) | one_diff 29/3000  pm1 37/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -12   57.3% [55.5, 59.0] (1718/3000)  56.3% [53.2, 59.3] (563/1000) | one_diff 26/3000  pm1 29/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -11   72.9% [71.3, 74.5] (2188/3000)  71.4% [68.5, 74.1] (714/1000) | one_diff 24/3000  pm1 22/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   87.6% [86.3, 88.7] (2627/3000)  87.9% [85.7, 89.8] (879/1000) | one_diff 14/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   95.5% [94.7, 96.2] (2864/3000)  96.3% [94.9, 97.3] (963/1000) | one_diff 5/3000  pm1 8/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8   99.0% [98.6, 99.3] (2971/3000)  99.0% [98.2, 99.5] (990/1000) | one_diff 0/3000  pm1 4/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7   99.9% [99.7,100.0] (2997/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 1/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.8,100.0] (2999/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -9.7 dB.  Worst evaluation cell per class: one_diff 29/3000 at (-50, -13); pm1 37/3000 at (-50, -13); random 1/3000 at (-50, -12); cq_test 2/3000 at (-50, -16); dir_test 0/1 at None.  Classes above 1 % in some cell: ['pm1']
+
+## offsets -50Hz  rule min  k=2  thr 0.660 (binding calibration cell: ('dir', -50, -15, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16   11.3% [10.2, 12.5] (339/3000)  11.6% [ 9.8, 13.7] (116/1000) | one_diff 16/3000  pm1 8/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   23.9% [22.4, 25.5] (718/3000)  27.0% [24.3, 29.8] (270/1000) | one_diff 14/3000  pm1 24/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -14   42.7% [40.9, 44.4] (1280/3000)  45.2% [42.1, 48.3] (452/1000) | one_diff 12/3000  pm1 29/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   64.2% [62.5, 65.9] (1927/3000)  67.6% [64.6, 70.4] (676/1000) | one_diff 13/3000  pm1 11/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -12   83.1% [81.8, 84.4] (2494/3000)  83.0% [80.5, 85.2] (830/1000) | one_diff 11/3000  pm1 13/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   93.2% [92.2, 94.0] (2795/3000)  94.9% [93.4, 96.1] (949/1000) | one_diff 14/3000  pm1 6/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10   98.1% [97.6, 98.6] (2944/3000)  99.1% [98.3, 99.5] (991/1000) | one_diff 3/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9   99.5% [99.2, 99.7] (2985/3000)  99.8% [99.3, 99.9] (998/1000) | one_diff 0/3000  pm1 2/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -11.3 dB.  Worst evaluation cell per class: one_diff 16/3000 at (-50, -16); pm1 29/3000 at (-50, -14); random 1/3000 at (-50, -13); cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets -50Hz  rule min  k=3  thr 0.600 (binding calibration cell: ('dir', -50, -15, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16   22.3% [20.8, 23.8] (669/3000)  22.7% [20.2, 25.4] (227/1000) | one_diff 14/3000  pm1 11/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -15   42.9% [41.2, 44.7] (1288/3000)  45.3% [42.2, 48.4] (453/1000) | one_diff 13/3000  pm1 17/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -14   68.2% [66.5, 69.8] (2045/3000)  71.2% [68.3, 73.9] (712/1000) | one_diff 15/3000  pm1 25/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -13   85.1% [83.8, 86.3] (2553/3000)  88.1% [85.9, 90.0] (881/1000) | one_diff 16/3000  pm1 6/3000  random 1/3000  cq_test 0/3000  dir_test 0/1000
+ -12   95.9% [95.1, 96.5] (2876/3000)  97.0% [95.7, 97.9] (970/1000) | one_diff 11/3000  pm1 7/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -11   99.3% [98.9, 99.5] (2979/3000)  99.4% [98.7, 99.7] (994/1000) | one_diff 6/3000  pm1 1/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+ -10  100.0% [99.8,100.0] (2999/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 1/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -9  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -8  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -7  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -6  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -5  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+  -4  100.0% [99.9,100.0] (3000/3000) 100.0% [99.6,100.0] (1000/1000) | one_diff 0/3000  pm1 0/3000  random 0/3000  cq_test 0/3000  dir_test 0/1000
+   -> right hash accepted 90 % at -12.5 dB.  Worst evaluation cell per class: one_diff 16/3000 at (-50, -13); pm1 25/3000 at (-50, -14); random 1/3000 at (-50, -15); cq_test 0/1 at None; dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets pooled(0,+25,+50,-50)  rule sum  k=1: no threshold up to 1.0 keeps every wrong class at or under 1 % on calibration (binding cell ('dir', 25, -13, 'pm1'))
+## offsets pooled(0,+25,+50,-50)  rule sum  k=2  thr 0.875 (binding calibration cell: ('dir', 25, -11, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    4.5% [ 4.2,  4.9] (544/12000)   4.7% [ 4.1,  5.4] (188/4000) | one_diff 11/12000  pm1 9/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -15   11.7% [11.2, 12.3] (1409/12000)  12.7% [11.7, 13.8] (508/4000) | one_diff 13/12000  pm1 24/12000  random 0/12000  cq_test 1/12000  dir_test 0/4000
+ -14   26.0% [25.2, 26.8] (3116/12000)  28.7% [27.3, 30.1] (1147/4000) | one_diff 23/12000  pm1 41/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -13   47.8% [46.9, 48.7] (5734/12000)  50.4% [48.8, 51.9] (2015/4000) | one_diff 32/12000  pm1 42/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -12   72.1% [71.2, 72.9] (8647/12000)  74.2% [72.8, 75.5] (2967/4000) | one_diff 32/12000  pm1 56/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -11   89.1% [88.5, 89.6] (10687/12000)  90.6% [89.7, 91.5] (3625/4000) | one_diff 31/12000  pm1 45/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -10   97.4% [97.1, 97.7] (11692/12000)  97.8% [97.3, 98.2] (3911/4000) | one_diff 10/12000  pm1 28/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -9   99.5% [99.3, 99.6] (11934/12000) 100.0% [99.8,100.0] (3998/4000) | one_diff 2/12000  pm1 8/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -8   99.9% [99.9,100.0] (11993/12000) 100.0% [99.9,100.0] (3999/4000) | one_diff 1/12000  pm1 8/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -7  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 1/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -6  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 1/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -5  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -4  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+   -> right hash accepted 90 % at -10.9 dB.  Worst evaluation cell per class: one_diff 12/3000 at (0, -13); pm1 23/3000 at (25, -12); random 0/1 at None; cq_test 1/3000 at (25, -15); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+## offsets pooled(0,+25,+50,-50)  rule sum  k=3  thr 0.835 (binding calibration cell: ('dir', 25, -11, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    4.4% [ 4.0,  4.8] (526/12000)   5.0% [ 4.4,  5.7] (201/4000) | one_diff 5/12000  pm1 3/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -15   14.3% [13.7, 15.0] (1719/12000)  16.8% [15.7, 18.0] (672/4000) | one_diff 11/12000  pm1 15/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -14   35.0% [34.1, 35.8] (4196/12000)  38.0% [36.6, 39.6] (1522/4000) | one_diff 17/12000  pm1 29/12000  random 0/12000  cq_test 1/12000  dir_test 0/4000
+ -13   63.0% [62.2, 63.9] (7565/12000)  66.8% [65.3, 68.2] (2672/4000) | one_diff 22/12000  pm1 33/12000  random 0/12000  cq_test 1/12000  dir_test 0/4000
+ -12   87.4% [86.8, 88.0] (10490/12000)  89.0% [88.0, 89.9] (3560/4000) | one_diff 40/12000  pm1 51/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -11   97.4% [97.1, 97.6] (11685/12000)  98.3% [97.9, 98.7] (3932/4000) | one_diff 38/12000  pm1 55/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -10   99.7% [99.5, 99.8] (11960/12000)  99.8% [99.5, 99.9] (3990/4000) | one_diff 15/12000  pm1 46/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -9  100.0% [99.9,100.0] (11997/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 5/12000  pm1 19/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -8  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 9/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -7  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 1/12000  pm1 3/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -6  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 2/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -5  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -4  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+   -> right hash accepted 90 % at -11.7 dB.  Worst evaluation cell per class: one_diff 12/3000 at (-50, -12); pm1 37/3000 at (25, -10); random 0/1 at None; cq_test 1/3000 at (50, -14); dir_test 0/1 at None.  Classes above 1 % in some cell: ['pm1']
+
+## offsets pooled(0,+25,+50,-50)  rule min  k=1: no threshold up to 1.0 keeps every wrong class at or under 1 % on calibration (binding cell ('dir', 25, -13, 'pm1'))
+## offsets pooled(0,+25,+50,-50)  rule min  k=2  thr 0.680 (binding calibration cell: ('dir', 25, -14, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16    9.2% [ 8.7,  9.7] (1104/12000)  10.1% [ 9.2, 11.0] (402/4000) | one_diff 37/12000  pm1 37/12000  random 1/12000  cq_test 0/12000  dir_test 0/4000
+ -15   19.4% [18.7, 20.1] (2326/12000)  21.6% [20.4, 22.9] (864/4000) | one_diff 41/12000  pm1 63/12000  random 0/12000  cq_test 1/12000  dir_test 0/4000
+ -14   36.4% [35.6, 37.3] (4370/12000)  38.9% [37.4, 40.4] (1555/4000) | one_diff 52/12000  pm1 72/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -13   57.2% [56.4, 58.1] (6869/12000)  59.6% [58.0, 61.1] (2383/4000) | one_diff 41/12000  pm1 64/12000  random 1/12000  cq_test 0/12000  dir_test 0/4000
+ -12   77.3% [76.6, 78.1] (9282/12000)  78.6% [77.3, 79.9] (3145/4000) | one_diff 32/12000  pm1 66/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -11   90.0% [89.5, 90.6] (10805/12000)  91.6% [90.7, 92.4] (3663/4000) | one_diff 27/12000  pm1 33/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -10   97.3% [97.0, 97.5] (11672/12000)  97.7% [97.2, 98.1] (3907/4000) | one_diff 7/12000  pm1 16/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -9   99.2% [99.0, 99.3] (11902/12000)  99.7% [99.4, 99.8] (3986/4000) | one_diff 2/12000  pm1 5/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -8   99.9% [99.8, 99.9] (11989/12000) 100.0% [99.8,100.0] (3998/4000) | one_diff 0/12000  pm1 3/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -7  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (3999/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -6  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 1/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -5  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -4  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+   -> right hash accepted 90 % at -11.0 dB.  Worst evaluation cell per class: one_diff 20/3000 at (50, -14); pm1 33/3000 at (25, -12); random 1/3000 at (50, -16); cq_test 1/3000 at (25, -15); dir_test 0/1 at None.  Classes above 1 % in some cell: ['pm1']
+
+## offsets pooled(0,+25,+50,-50)  rule min  k=3  thr 0.635 (binding calibration cell: ('dir', 25, -12, 'pm1'))
+snr   right(dir)                   right(CQ)                    | wrong classes accepted on evaluation trains (accepted/n; offsets of the group summed)
+ -16   15.7% [15.0, 16.3] (1879/12000)  17.5% [16.4, 18.7] (700/4000) | one_diff 21/12000  pm1 31/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -15   33.7% [32.9, 34.6] (4048/12000)  37.0% [35.5, 38.5] (1479/4000) | one_diff 29/12000  pm1 51/12000  random 0/12000  cq_test 1/12000  dir_test 0/4000
+ -14   56.7% [55.8, 57.6] (6805/12000)  61.0% [59.5, 62.5] (2440/4000) | one_diff 35/12000  pm1 56/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -13   77.5% [76.8, 78.3] (9306/12000)  81.0% [79.8, 82.2] (3242/4000) | one_diff 28/12000  pm1 31/12000  random 1/12000  cq_test 0/12000  dir_test 0/4000
+ -12   92.6% [92.1, 93.0] (11111/12000)  93.4% [92.6, 94.2] (3737/4000) | one_diff 15/12000  pm1 38/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -11   98.2% [98.0, 98.4] (11786/12000)  99.0% [98.6, 99.2] (3958/4000) | one_diff 9/12000  pm1 20/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+ -10   99.7% [99.6, 99.8] (11965/12000)  99.8% [99.6, 99.9] (3992/4000) | one_diff 3/12000  pm1 12/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -9  100.0% [99.9,100.0] (11997/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 2/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -8  100.0% [100.0,100.0] (11999/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -7  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -6  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -5  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+  -4  100.0% [100.0,100.0] (12000/12000) 100.0% [99.9,100.0] (4000/4000) | one_diff 0/12000  pm1 0/12000  random 0/12000  cq_test 0/12000  dir_test 0/4000
+   -> right hash accepted 90 % at -12.2 dB.  Worst evaluation cell per class: one_diff 14/3000 at (50, -14); pm1 25/3000 at (25, -12); random 1/3000 at (-50, -13); cq_test 1/3000 at (25, -15); dir_test 0/1 at None.  Classes above 1 % in some cell: none
+
+# SUMMARY: SNR (dB) at which the right hash is accepted 90 % of the time (evaluation), thresholds from calibration
+# group                   rule  k=1 (thr)      k=2 (thr)      k=3 (thr)    [wrong class above 1 % in some evaluation cell]
+0Hz                      sum     -9.7 (0.965)*   -11.7 (0.845)    -12.3 (0.815) 
+0Hz                      min     -9.7 (0.890)*   -11.8 (0.640)    -12.9 (0.590) 
++25Hz                    sum      n/a (none)    -10.3 (0.875)    -11.2 (0.835)*
++25Hz                    min      n/a (none)    -10.5 (0.680)*   -11.7 (0.635) 
++50Hz                    sum     -9.4 (0.985)    -11.3 (0.855)    -12.1 (0.820) 
++50Hz                    min     -9.4 (0.950)    -11.3 (0.660)    -12.5 (0.600) 
+-50Hz                    sum     -9.7 (0.955)*   -11.4 (0.850)*   -12.1 (0.820) 
+-50Hz                    min     -9.7 (0.860)*   -11.3 (0.660)    -12.5 (0.600) 
+pooled(0,+25,+50,-50)    sum      n/a (none)    -10.9 (0.875)    -11.7 (0.835)*
+pooled(0,+25,+50,-50)    min      n/a (none)    -11.0 (0.680)*   -12.2 (0.635) 
+# * = a wrong class exceeded 1 % in at least one evaluation cell (point estimate)
+
+# alignment found on the 16 pattern symbols: P(best start within +-2 positions of the true start), 0 Hz, evaluation trains; knock 1 / 2 / 3
+ -16   98.2% [97.6, 98.6] (2945/3000)   97.1% [96.4, 97.6] (2912/3000)   96.7% [96.0, 97.3] (2902/3000)
+ -15   99.4% [99.1, 99.6] (2982/3000)   99.2% [98.8, 99.4] (2975/3000)   99.2% [98.8, 99.4] (2975/3000)
+ -14   99.9% [99.7, 99.9] (2996/3000)   99.8% [99.6, 99.9] (2994/3000)   99.8% [99.6, 99.9] (2994/3000)
+ -13   99.9% [99.8,100.0] (2998/3000)   99.9% [99.8,100.0] (2998/3000)  100.0% [99.8,100.0] (2999/3000)
+ -12   99.9% [99.8,100.0] (2998/3000)  100.0% [99.8,100.0] (2999/3000)   99.9% [99.7, 99.9] (2996/3000)
+ -11  100.0% [99.8,100.0] (2999/3000)  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)
+ -10  100.0% [99.8,100.0] (2999/3000)  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)
+  -9  100.0% [99.9,100.0] (3000/3000)  100.0% [99.8,100.0] (2999/3000)  100.0% [99.9,100.0] (3000/3000)
+  -8  100.0% [99.9,100.0] (3000/3000)  100.0% [99.8,100.0] (2999/3000)  100.0% [99.9,100.0] (3000/3000)
+  -7  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)
+  -6  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)
+  -5  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)
+  -4  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)  100.0% [99.9,100.0] (3000/3000)

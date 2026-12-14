@@ -1,0 +1,11 @@
+# fading: flat1.0, seed 2, 300 trains a cell; a train = 3 knocks (same contents), 2.0 s start to start
+# mean SNR = unfaded knock mean power over noise in 3 kHz; the model's mean power gain is 0 dB (fadecheck)
+# per rule: knock = right decodes of the 3N knocks; t1/t2/t3 = trains with a right decode among the first 1/2/3 knocks
+# rules: [0] c:0.630:0.520:-1.000 [1] c:0.680:0.560:-1.000 [2] c:0.640:-1.000:-1.000 [3] n:0.790:0.760:-1.000
+# snr   locks/3N  | r0: knock  t1    t2    t3   wrong | r1: knock  t1    t2    t3   wrong | r2: knock  t1    t2    t3   wrong | r3: knock  t1    t2    t3   wrong | faded/unfaded power dB
+ -9.0    534/900   |      412   136   213   254     0 |      382   122   200   246     0 |      420   137   214   255     0 |      362   116   194   238     0 |  +0.20
+ -6.0    670/900   |      553   170   253   281     0 |      535   165   249   279     0 |      564   175   258   282     0 |      502   158   241   276     0 |  +0.26
+ -3.0    764/900   |      679   225   279   294     0 |      668   221   278   294     0 |      687   228   280   294     0 |      643   207   273   292     0 |  +0.02
+ +0.0    832/900   |      773   254   296   299     0 |      765   248   294   299     0 |      791   257   297   299     0 |      743   239   290   299     0 |  -0.10
+ +3.0    868/900   |      836   275   300   300     0 |      830   274   300   300     0 |      852   280   300   300     0 |      792   259   297   299     0 |  -0.02
+ +6.0    880/900   |      857   277   300   300     0 |      854   276   300   300     0 |      869   281   300   300     0 |      813   263   299   300     0 |  +0.05

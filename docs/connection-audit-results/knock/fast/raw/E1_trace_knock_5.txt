@@ -1,0 +1,16 @@
+# trace: knock at +5.0 dB, starts at sample 1935, ends at 4751 (the receiver sees it 50 samples later)
+# pos_after  nin  state_before -> after  sync_counter  timing_mx  ct_est  foff   pre post uw_errors  est_start  bytes
+     880   880  search -> search   0   0.179    830   +50.0    0   0  16        -1  0
+    1760   880  search -> search   0   0.299    433   -30.0    0   0  16        -1  0
+    2640   880  search -> search   0   0.218    810   -19.0    0   0  16        -1  0
+    3520   880  search -> trial    0   0.935    576    +0.0    1   0  16      1984  0
+    4975  1455  trial  -> trial    1   0.988    576    +0.0    1   0  15        -1  0
+    5855   880  trial  -> trial    2   0.938    576    +0.0    1   0  18        -1  0
+    6735   880  trial  -> synced   3   1.008    576    -0.6    1   0  11        -1  0
+    7615   880  synced -> synced   3   0.378    576    -0.9    1   0  17        -1  0
+    8495   880  synced -> synced   3   0.299    576    -0.7    1   0  16        -1  0
+    9375   880  synced -> synced   3   0.285    576    -0.9    1   0  12        -1  0
+   10255   880  synced -> synced   3   0.488    576    -1.4    1   0  14        -1  0
+   11135   880  synced -> synced   3   0.564    576    -1.6    1   0  20        -1  0
+   12015   880  synced -> synced   3   0.569    576    -1.6    1   0  10        -1  0
+   12895   880  synced -> synced   3   0.572    576    -1.4    1   0  15        -1  0

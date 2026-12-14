@@ -144,7 +144,7 @@ static int KB_HAILX[KB_PAT], KB_ACKX[KB_PAT], KB_BRKX[KB_PAT], KB_REPLYX[KB_PAT]
 /* The reply's tone list: found by `replylist` (8 base tones, expanded with the
  * same hop, 13, as every other pattern; the search and its worst cross-match
  * are in docs/connection-audit-results/knock/mfsk/replylist.txt). */
-static const int KB_REPLY_LIST[8] = { 9, 27, 0, 18, 20, 3, 14, 6 };
+static const int KB_REPLY_LIST[8] = { 27, 17, 30, 11, 5, 24, 31, 4 };
 
 static void kb_init(void)
 {
@@ -634,7 +634,9 @@ static void kb_src_burst(kb_src *s)
         const modem_backend_t *be = &modem_backend_mfsk;
         int nb = be->bits_per_frame(s->mctx) / 8; uint8_t pl[512]; for (int b = 0; b < nb; b++) pl[b] = (uint8_t)(kb_next(&s->rg) >> 24);
         int16_t *buf = malloc(sizeof(int16_t) * 200000);
-        long k = be->rawdata_tx(s->mctx, buf, pl);
+        long k = be->preamble_tx(s->mctx, buf);              /* a whole burst: preamble, payload, postamble */
+        k += be->rawdata_tx(s->mctx, buf + k, pl);
+        k += be->postamble_tx(s->mctx, buf + k);
         for (long i = 0; i < k; i++) c[i] = buf[i];
         free(buf); n = k; goto have_double; }
     default: break;
@@ -961,7 +963,10 @@ static void cmd_replylist(int xmax, long restarts, int keep)
     printf("worst_cross %d\n", bw);
 }
 
-/* A: the standard detector (count over the hail pattern and its 4 suffix symbols) */
+/* A: the standard detector (count over the hail pattern and its 4 suffix symbols).  Three ways of looking for it:
+ *   full  every start within +-1 symbol of the truth (17 starts, 5 ms apart) and all 11 half-bin shifts (what the modem's detector does);
+ *   al2   starts within +-2 positions (+-10 ms) of the truth, all 11 shifts;
+ *   al2s1 the same starts and the nominal shift only (no frequency search: what utils/hail_suffix_sweep does). */
 static void cmd_trap(int trials)
 {
     kb_fe fe; kb_fe_init(&fe, 2048);
@@ -969,13 +974,13 @@ static void cmd_trap(int trials)
     mfsk_t mt = KG->m; mfsk_set_hail_target(&mt, target, 6);
     int ex20[20];
     for (int p = 0; p < 20; p++) ex20[p] = (mt.hail_detect_tones[p] + p * mt.tone_hop_step) % mt.M;
-    printf("# trap: count of matched symbols of 20 (best start +-1 symbol of the truth, best shift) against the target's hail list (hail_detect_tones),\n");
-    printf("# target %s suffix %d %d %d %d; thresholds 12 16 18 of 20.  kind: right suffix / wrong suffix (random callsign) / none (16 symbols only)\n",
+    printf("# trap: count of matched symbols of 20 against the target's hail list (hail_detect_tones), target %s suffix %d %d %d %d; thresholds 12 16 18 of 20.\n",
            target, mt.hail_suffix[0], mt.hail_suffix[1], mt.hail_suffix[2], mt.hail_suffix[3]);
-    printf("# kind snr off trials ge12 ge16 ge18\n");
+    printf("# search: full = starts within +-1 symbol of the truth x 11 half-bin shifts; al2 = +-2 starts x 11 shifts; al2s1 = +-2 starts x nominal shift only\n");
+    printf("# kind: right suffix / wrong suffix (random callsign) / none (16 symbols only).   cfg kind snr off trials ge12 ge16 ge18\n");
+    static const int thr[3] = {12, 16, 18};
     for (int kind = 0; kind < 3; kind++) for (int oi = 0; oi < 2; oi++) for (int snr = -14; snr <= -6; snr++) {
-        double df = oi ? 25.0 : 0.0; int ge[3] = {0, 0, 0};
-        static const int thr[3] = {12, 16, 18};
+        double df = oi ? 25.0 : 0.0; int ge[3][3] = {{0}};
         for (int t = 0; t < trials; t++) {
             kb_rng rg; kb_seed(&rg, kb_hash(950, (uint64_t)(kind * 8 + oi), (uint64_t)(snr + 100), 0, (uint64_t)t));
             int tx[20]; memcpy(tx, ex20, sizeof tx);
@@ -994,11 +999,19 @@ static void cmd_trap(int trials)
             for (int i = 0; i < total; i++) x[i] = sigma * kb_g(&rg) + ((i >= s0 && i < s0 + nw) ? wave[i - s0] : 0.0);
             kb_fe_reset(&fe); for (int i = 0; i < total; i++) kb_fe_push(&fe, x[i]);
             free(x);
-            long ks = (s0 + 31) / KB_STEP; int best = 0;
-            for (long k = ks - 8; k <= ks + 8; k++) { kb_sc s; kb_score(&fe, k, ex20, 20, 0, &s); for (int q = 0; q < KB_NSH; q++) if (s.cF[q] > best) best = s.cF[q]; }
-            for (int i = 0; i < 3; i++) ge[i] += best >= thr[i];
+            long ks = (s0 + 31) / KB_STEP; int best[3] = {0, 0, 0};
+            for (long k = ks - 8; k <= ks + 8; k++) {
+                kb_sc s; kb_score(&fe, k, ex20, 20, 0, &s);
+                for (int q = 0; q < KB_NSH; q++) {
+                    if (s.cF[q] > best[0]) best[0] = s.cF[q];
+                    if (labs(k - ks) <= 2) { if (s.cF[q] > best[1]) best[1] = s.cF[q]; if (q == 5 && s.cF[q] > best[2]) best[2] = s.cF[q]; }
+                }
+            }
+            for (int c = 0; c < 3; c++) for (int i = 0; i < 3; i++) ge[c][i] += best[c] >= thr[i];
         }
-        printf("%s %d %g %d %d %d %d\n", kind == 0 ? "right" : kind == 1 ? "wrong" : "none", snr, df, trials, ge[0], ge[1], ge[2]);
+        static const char *cfg[3] = { "full", "al2", "al2s1" };
+        for (int c = 0; c < 3; c++)
+            printf("%s %s %d %g %d %d %d %d\n", cfg[c], kind == 0 ? "right" : kind == 1 ? "wrong" : "none", snr, df, trials, ge[c][0], ge[c][1], ge[c][2]);
         fflush(stdout);
     }
 }

@@ -1,0 +1,8 @@
+# check1: best score of the ACK pattern (matched symbols of 16, any start, any shift):
+# front end here vs the project's mfsk_stream_det on the same baseband; and vs the window the RX loop runs
+# snr off  trials  equal_stream_det  equal_window_events  (window = the RX loop's window, compared with the event logic applied to the series here)
+ -13    0    100    100    100  (window below the best start score by the hold-off: 6)
+ -13   25    100    100    100  (window below the best start score by the hold-off: 1)
+ -15    0    100    100    100  (window below the best start score by the hold-off: 0)
+ -15   25    100    100    100  (window below the best start score by the hold-off: 0)
+# check1 PASSED

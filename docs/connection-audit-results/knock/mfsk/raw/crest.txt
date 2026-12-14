@@ -1,0 +1,14 @@
+knock (HAIL16 + hash 3,17,25 + ID 11)  3.15 dB  rms 10830.3 peak 15556.3
+reply (REPLY16 + hash + ID)             3.14 dB  rms 10833.5
+knock at +40 Hz                          3.15 dB
+ACK pattern (16 symbols, 0.64 s)         3.15 dB  rms 10826.2
+BREAK pattern                            3.16 dB
+HAIL pattern (16 symbols)                3.15 dB
+NAV class 0                              3.12 dB
+datac16  frame (preamble, payload, postamble)  6.23 dB
+datac15  frame (preamble, payload, postamble)  6.17 dB
+datac4   frame (preamble, payload, postamble)  6.89 dB
+datac3   frame (preamble, payload, postamble)  6.52 dB
+datac1   frame (preamble, payload, postamble)  7.20 dB
+datac17  frame (preamble, payload, postamble)  6.76 dB
+qam16c2  frame (preamble, payload, postamble)  6.48 dB

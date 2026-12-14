@@ -1,0 +1,56 @@
+# stage-1 thresholds: chosen on 24 h of calibration noise (seed 11) as the smallest grid value whose
+# up-crossing count is at most rate x hours; evaluated on 48 h of other noise (seed 22).
+# 'crossing' = start position whose best-shift score goes from below the threshold to at or above it (no hold-off).
+# The threshold is the smallest grid value such that it and every higher one have at most rate x hours crossings; counts of c12 and c16 jump by
+# integers (c12 >= 7 is about 0.2/h, >= 6 about 6/h): the rows for 10 and 36 an hour then repeat the nearest integer threshold under the target.
+# upper = exact Poisson 97.5 % limit of the rate (two-sided 95 %).
+#
+# list var  target/h  thr  cal_events cal_rate/h   eval_events eval_rate/h  eval_upper/h
+hail  c12    0.25     7.0       5     0.208           6     0.125     0.272
+hail  c12    1.00     7.0       5     0.208           6     0.125     0.272
+hail  c12   10.00     6.0     146     6.083         293     6.104     6.845
+hail  c12   36.00     6.0     146     6.083         293     6.104     6.845
+hail  c16    0.25     8.0       1     0.042           3     0.062     0.183
+hail  c16    1.00     8.0       1     0.042           3     0.062     0.183
+hail  c16   10.00     7.0      56     2.333          91     1.896     2.328
+hail  c16   36.00     7.0      56     2.333          91     1.896     2.328
+hail  z12    0.25     8.9       5     0.208           9     0.188     0.356
+hail  z12    1.00     8.7      20     0.833          31     0.646     0.917
+hail  z12   10.00     8.1     229     9.542         464     9.667    10.588
+hail  z12   36.00     7.8     716    29.833        1556    32.417    34.068
+hail  z16    0.25    10.9       3     0.125           9     0.188     0.356
+hail  z16    1.00    10.6      17     0.708          34     0.708     0.990
+hail  z16   10.00     9.9     168     7.000         358     7.458     8.272
+hail  z16   36.00     9.5     742    30.917        1440    30.000    31.590
+reply c12    0.25     7.0       3     0.125          13     0.271     0.463
+reply c12    1.00     7.0       3     0.125          13     0.271     0.463
+reply c12   10.00     6.0     129     5.375         294     6.125     6.867
+reply c12   36.00     6.0     129     5.375         294     6.125     6.867
+reply c16    0.25     8.0       0     0.000           6     0.125     0.272
+reply c16    1.00     8.0       0     0.000           6     0.125     0.272
+reply c16   10.00     7.0      47     1.958         114     2.375     2.853
+reply c16   36.00     7.0      47     1.958         114     2.375     2.853
+reply z12    0.25     8.9       6     0.250           9     0.188     0.356
+reply z12    1.00     8.6      21     0.875          66     1.375     1.749
+reply z12   10.00     8.1     234     9.750         462     9.625    10.544
+reply z12   36.00     7.8     763    31.792        1566    32.625    34.282
+reply z16    0.25    11.0       6     0.250           5     0.104     0.243
+reply z16    1.00    10.5      20     0.833          34     0.708     0.990
+reply z16   10.00     9.9     181     7.542         365     7.604     8.426
+reply z16   36.00     9.5     699    29.125        1450    30.208    31.804
+ack   c12    0.25     7.0       6     0.250           4     0.083     0.213
+ack   c12    1.00     7.0       6     0.250           4     0.083     0.213
+ack   c12   10.00     6.0     153     6.375         246     5.125     5.807
+ack   c12   36.00     6.0     153     6.375         246     5.125     5.807
+ack   c16    0.25     8.0       3     0.125           1     0.021     0.116
+ack   c16    1.00     8.0       3     0.125           1     0.021     0.116
+ack   c16   10.00     7.0      59     2.458          96     2.000     2.442
+ack   c16   36.00     7.0      59     2.458          96     2.000     2.442
+ack   z12    0.25     9.0       3     0.125           6     0.125     0.272
+ack   z12    1.00     8.7      17     0.708          42     0.875     1.183
+ack   z12   10.00     8.1     218     9.083         435     9.062     9.956
+ack   z12   36.00     7.8     742    30.917        1523    31.729    33.364
+ack   z16    0.25    10.8       5     0.208           7     0.146     0.300
+ack   z16    1.00    10.5      21     0.875          32     0.667     0.941
+ack   z16   10.00     9.8     230     9.583         505    10.521    11.480
+ack   z16   36.00     9.5     696    29.000        1450    30.208    31.804

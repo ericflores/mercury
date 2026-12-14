@@ -1,0 +1,9 @@
+# foreign DATAC16 frames (preamble + 3 modem frames of a real burst, random payload + CRC): seed 1, SNR +10.0 dB, clip 0.000%
+# locked on the preamble with two frames read: 19998/20000 100.0% [100.0-100.0]
+# foreign DATAC16: 20000 lock events with two frames x 64 receiver hashes = 1280000 decisions
+  rule 0 c:0.600:-1.000:-1.000    accepts   4937  per decision 3.86e-03 (95% upper 3.95e-03)  worst receiver 384/20000  events with any accept 3007
+  rule 1 c:0.640:0.360:-1.000     accepts    993  per decision 7.76e-04 (95% upper 8.18e-04)  worst receiver 96/20000  events with any accept 723
+  rule 2 c:0.660:0.400:-1.000     accepts    563  per decision 4.40e-04 (95% upper 4.72e-04)  worst receiver 68/20000  events with any accept 431
+  rule 3 c:0.700:0.440:-1.000     accepts     71  per decision 5.55e-05 (95% upper 6.76e-05)  worst receiver 12/20000  events with any accept 71
+  rule 4 n:0.800:-1.000:-1.000    accepts    973  per decision 7.60e-04 (95% upper 8.01e-04)  worst receiver 77/20000  events with any accept 703
+  rule 5 n:0.840:0.600:-1.000     accepts     32  per decision 2.50e-05 (95% upper 3.36e-05)  worst receiver 5/20000  events with any accept 31

@@ -1,0 +1,28 @@
+# G: when each stage's decision is available after the knock's start (seconds).  The stage-1 time is the first start position of the search window
+# (true start +-1 symbol) whose score reaches the threshold of the 1 false hold an hour (the job's thr=), counted at the end of the 12th (or 16th) symbol
+# plus the low-pass delay (31 samples); an event is available when the samples are in, so processing time is NOT included.
+#
+## +0 Hz
+snr  c12 (12 symbols)                    c16 (16 symbols)                    z12 (12 symbols)                    z16 (16 symbols)                  
+ -16  462/2400  0.477 0.484 0.492 max 0.499  800/2400  0.637 0.644 0.651 max 0.659  1153/2400  0.476 0.483 0.491 max 0.507  1787/2400  0.635 0.642 0.649 max 0.656
+ -14  1885/2400  0.476 0.482 0.490 max 0.499  2227/2400  0.635 0.641 0.649 max 0.659  2286/2400  0.473 0.479 0.486 max 0.497  2396/2400  0.631 0.637 0.643 max 0.654
+ -12  2389/2400  0.472 0.478 0.483 max 0.500  2400/2400  0.631 0.636 0.641 max 0.647  2400/2400  0.470 0.475 0.480 max 0.493  2400/2400  0.628 0.633 0.637 max 0.641
+ -10  2400/2400  0.469 0.474 0.479 max 0.484  2400/2400  0.628 0.633 0.637 max 0.640  2400/2400  0.467 0.471 0.476 max 0.480  2400/2400  0.626 0.630 0.634 max 0.637
+  -8  2400/2400  0.467 0.471 0.475 max 0.478  2400/2400  0.627 0.630 0.634 max 0.636  2400/2400  0.466 0.469 0.473 max 0.476  2400/2400  0.625 0.628 0.631 max 0.635
+  -6  2400/2400  0.466 0.470 0.473 max 0.476  2400/2400  0.626 0.629 0.632 max 0.635  2400/2400  0.465 0.468 0.471 max 0.476  2400/2400  0.624 0.627 0.630 max 0.633
+## +25 Hz
+snr  c12 (12 symbols)                    c16 (16 symbols)                    z12 (12 symbols)                    z16 (16 symbols)                  
+ -16  332/2400  0.477 0.485 0.493 max 0.498  564/2400  0.637 0.644 0.652 max 0.658  911/2400  0.476 0.483 0.492 max 0.500  1543/2400  0.635 0.642 0.650 max 0.658
+ -14  1627/2400  0.475 0.482 0.491 max 0.498  2058/2400  0.635 0.641 0.649 max 0.657  2211/2400  0.473 0.479 0.488 max 0.498  2377/2400  0.631 0.637 0.644 max 0.658
+ -12  2371/2400  0.472 0.478 0.484 max 0.495  2399/2400  0.631 0.636 0.642 max 0.652  2399/2400  0.469 0.475 0.480 max 0.488  2400/2400  0.628 0.633 0.637 max 0.643
+ -10  2400/2400  0.469 0.474 0.478 max 0.483  2400/2400  0.629 0.633 0.637 max 0.641  2400/2400  0.467 0.471 0.475 max 0.479  2400/2400  0.626 0.630 0.634 max 0.637
+  -8  2400/2400  0.468 0.471 0.475 max 0.479  2400/2400  0.627 0.630 0.634 max 0.637  2400/2400  0.466 0.469 0.473 max 0.476  2400/2400  0.625 0.628 0.632 max 0.634
+  -6  2400/2400  0.467 0.470 0.473 max 0.476  2400/2400  0.626 0.629 0.632 max 0.635  2400/2400  0.465 0.468 0.471 max 0.474  2400/2400  0.625 0.627 0.630 max 0.632
+#
+# stage 2 needs the whole knock: 20 symbols = 0.800 s + 31 samples of filter + up to 39 samples of the position grid -> 0.804 to 0.809 s;
+# k knocks: + (k-1) x (2.2 .. 2.5 s) from the first knock's start (period 0.8 s + gap 1.4 .. 1.7 s): k=2 3.0 .. 3.3 s, k=3 5.2 .. 5.8 s.
+# listening window of 3.0 s and a period of 2.5 s: a decision at d seconds after the knock's start completes in the window with probability min(1, (3.0 - d)/2.5):
+#   12 symbols (0.489 s = 12 x 40 ms + 31 samples + 39 grid samples) 100.0 %
+#   16 symbols (0.649 s)                                         94.0 %
+#   20 symbols (0.809 s)                                         87.6 %
+# measured: the 12-symbol decision at -10 dB, 0 Hz: median 0.474 s, max 0.484 s over 2400 knocks; completion probability for the max: 100.0 %

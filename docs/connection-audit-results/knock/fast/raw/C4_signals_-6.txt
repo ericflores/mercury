@@ -1,0 +1,32 @@
+# other Mercury signals, each 300 times at SNR -6.0 dB (mean power over the signal), seed 2
+# samples a signal: PSKC 11521, MFSK pattern 5120, MFSK frame 102400
+# PSKC frame: 680 s of audio, trial locks 4 (in 4 of 300 signals), unique word passed 1
+# PSKC frame: 4 lock events with two frames x 64 receiver hashes = 256 decisions
+  rule 0 c:0.630:0.520:-1.000     accepts      0  per decision 0.00e+00 (95% upper 1.16e-02)  worst receiver 0/4  events with any accept 0
+  rule 1 c:0.680:0.560:-1.000     accepts      0  per decision 0.00e+00 (95% upper 1.16e-02)  worst receiver 0/4  events with any accept 0
+  rule 2 c:0.640:-1.000:-1.000    accepts      0  per decision 0.00e+00 (95% upper 1.16e-02)  worst receiver 0/4  events with any accept 0
+  rule 3 n:0.790:0.760:-1.000     accepts      0  per decision 0.00e+00 (95% upper 1.16e-02)  worst receiver 0/4  events with any accept 0
+# MFSK pattern ACK: 439 s of audio, trial locks 0 (in 0 of 300 signals), unique word passed 0
+# MFSK pattern ACK: 0 lock events with two frames x 64 receiver hashes = 0 decisions
+  rule 0 c:0.630:0.520:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 1 c:0.680:0.560:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 2 c:0.640:-1.000:-1.000    accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 3 n:0.790:0.760:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+# MFSK pattern BREAK: 439 s of audio, trial locks 0 (in 0 of 300 signals), unique word passed 0
+# MFSK pattern BREAK: 0 lock events with two frames x 64 receiver hashes = 0 decisions
+  rule 0 c:0.630:0.520:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 1 c:0.680:0.560:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 2 c:0.640:-1.000:-1.000    accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 3 n:0.790:0.760:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+# MFSK HAIL tone list: 440 s of audio, trial locks 0 (in 0 of 300 signals), unique word passed 0
+# MFSK HAIL tone list: 0 lock events with two frames x 64 receiver hashes = 0 decisions
+  rule 0 c:0.630:0.520:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 1 c:0.680:0.560:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 2 c:0.640:-1.000:-1.000    accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+  rule 3 n:0.790:0.760:-1.000     accepts      0  per decision 0.00e+00 (95% upper 0.00e+00)  worst receiver 0/0  events with any accept 0
+# MFSK frame: 4087 s of audio, trial locks 3 (in 3 of 300 signals), unique word passed 0
+# MFSK frame: 3 lock events with two frames x 64 receiver hashes = 192 decisions
+  rule 0 c:0.630:0.520:-1.000     accepts      0  per decision 0.00e+00 (95% upper 1.55e-02)  worst receiver 0/3  events with any accept 0
+  rule 1 c:0.680:0.560:-1.000     accepts      0  per decision 0.00e+00 (95% upper 1.55e-02)  worst receiver 0/3  events with any accept 0
+  rule 2 c:0.640:-1.000:-1.000    accepts      0  per decision 0.00e+00 (95% upper 1.55e-02)  worst receiver 0/3  events with any accept 0
+  rule 3 n:0.790:0.760:-1.000     accepts      0  per decision 0.00e+00 (95% upper 1.55e-02)  worst receiver 0/3  events with any accept 0

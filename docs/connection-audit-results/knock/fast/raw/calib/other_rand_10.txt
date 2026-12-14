@@ -1,0 +1,8 @@
+# knocks for another gateway (random receiver hashes, new for every knock): seed 1, SNR +10.0 dB; locked with two frames: 20000/20000 100.0% [100.0-100.0]
+# other gateway, random: 20000 lock events with two frames x 64 receiver hashes = 1280000 decisions
+  rule 0 c:0.600:-1.000:-1.000    accepts  55987  per decision 4.37e-02 (95% upper 4.40e-02)  worst receiver 913/20000  events with any accept 15462
+  rule 1 c:0.640:0.360:-1.000     accepts   3686  per decision 2.88e-03 (95% upper 2.96e-03)  worst receiver 73/20000  events with any accept 1880
+  rule 2 c:0.660:0.400:-1.000     accepts      5  per decision 3.91e-06 (95% upper 8.21e-06)  worst receiver 1/20000  events with any accept 5
+  rule 3 c:0.700:0.440:-1.000     accepts      0  per decision 0.00e+00 (95% upper 2.32e-06)  worst receiver 0/20000  events with any accept 0
+  rule 4 n:0.800:-1.000:-1.000    accepts  28453  per decision 2.22e-02 (95% upper 2.24e-02)  worst receiver 478/20000  events with any accept 10493
+  rule 5 n:0.840:0.600:-1.000     accepts   2172  per decision 1.70e-03 (95% upper 1.76e-03)  worst receiver 43/20000  events with any accept 1130

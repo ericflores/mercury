@@ -91,7 +91,9 @@
 #define FK_REPLY3_N (4 * FK_SPF + FK_SPS)
 #define FK_TYPE_KNOCK 0x4B
 #define FK_TYPE_ACK 0x41
-#define FK_MAXRULES 8
+#define FK_MAXRULES 12
+#define FK_HR 72 /* rho bins of 0.01 from 0.30 */
+#define FK_HH 64 /* hmin bins of 0.02 from -0.28 */
 #define FK_MAXRX 64
 
 /* ------------------------------------------------------------------ RNG */
@@ -377,12 +379,15 @@ typedef struct {
 
 enum { FK_EV_NONE = 0, FK_EV_LOCK = 1, FK_EV_FRAME = 2 };
 
+static struct OFDM *g_o; /* defined with fk_uw_errors(), below */
+
 static int fk_rx_open(fk_rx *R) {
   memset(R, 0, sizeof *R);
   R->f = freedv_open(FREEDV_MODE_DATAC16);
   if (!R->f) return -1;
   freedv_set_frames_per_burst(R->f, 1); /* burst mode, as modem.c's configure() */
   R->o = R->f->ofdm;
+  g_o = R->o;
   return 0;
 }
 
@@ -441,7 +446,30 @@ static int fk_step(fk_rx *R, const short *chunk, int nin, int *frame) {
 typedef struct {
   float mA[4096], mB[4096], nA[4096], nB[4096];
   float eA, eB, fA, fB;
+  int uwd; /* hard-decision errors against DATAC16's unique word on its 22 bits here */
 } fk_met;
+
+static struct OFDM *g_o; /* the receiver's OFDM state (every receiver here is DATAC16) */
+
+/* A real DATAC16 frame carries 22 bits of its unique word in the two modem
+ * frames a knock occupies, the same in every frame.  Their hard decisions
+ * against the word: small for a DATAC16 frame, about 11 for a knock. */
+static int fk_uw_errors(const fk_lock *L) {
+  int d = 0;
+  if (!g_o) return 99;
+  for (int i = 0; i < g_o->nuwbits; i++) {
+    int bi = g_o->uw_ind[i];
+    if (bi >= 48) continue;
+    complex float z = L->np[bi / 24][(bi % 24) / 2];
+    float v[4] = {crealf(z), cimagf(z), -cimagf(z), -crealf(z)};
+    int q = 0;
+    for (int j = 1; j < 4; j++)
+      if (v[j] > v[q]) q = j;
+    int bit = (bi % 2) ? (q & 1) : (q >> 1);
+    d += bit != g_o->tx_uw[i];
+  }
+  return d;
+}
 
 /* One half: the coherent and the block-noncoherent metric of each of the
  * 4096 codewords. */
@@ -486,6 +514,7 @@ static void fk_half(const fk_lock *L, int fr, float *m, float *nm, float *e, flo
 static void fk_metrics(const fk_lock *L, fk_met *M) {
   fk_half(L, 0, M->mA, M->nA, &M->eA, &M->fA);
   fk_half(L, 1, M->mB, M->nB, &M->eB, &M->fB);
+  M->uwd = fk_uw_errors(L);
 }
 
 typedef struct {
@@ -532,6 +561,7 @@ static void fk_eval(const fk_met *M, const fk_cand *c, int nc, fk_stat st[2]) {
 typedef struct {
   int kind; /* 0 coherent, 1 noncoherent */
   float rho, hmin, mar;
+  int veto; /* refuse when the unique word's errors are at or under this; -1: no test */
   char name[48];
 } fk_rule;
 
@@ -546,15 +576,22 @@ static void fk_parse_rules(const char *s) {
     fk_rule *r = &g_rules[g_nrules];
     char k = 'c';
     r->rho = r->hmin = r->mar = -1.0f;
-    if (sscanf(t, "%c:%f:%f:%f", &k, &r->rho, &r->hmin, &r->mar) < 2) continue;
+    r->veto = -1;
+    if (sscanf(t, "%c:%f:%f:%f:%d", &k, &r->rho, &r->hmin, &r->mar, &r->veto) < 2) continue;
     r->kind = k == 'n';
-    snprintf(r->name, sizeof r->name, "%c:%.3f:%.3f:%.3f", r->kind ? 'n' : 'c', r->rho, r->hmin, r->mar);
+    if (r->veto >= 0)
+      snprintf(r->name, sizeof r->name, "%c:%.3f:%.3f:%.3f:uw%d", r->kind ? 'n' : 'c', r->rho, r->hmin, r->mar, r->veto);
+    else
+      snprintf(r->name, sizeof r->name, "%c:%.3f:%.3f:%.3f", r->kind ? 'n' : 'c', r->rho, r->hmin, r->mar);
     g_nrules++;
   }
 }
 
+static fk_met g_M; /* the metrics of the lock being judged */
+
 static int fk_accept(const fk_rule *r, const fk_stat st[2]) {
   const fk_stat *s = &st[r->kind];
+  if (r->veto >= 0 && g_M.uwd <= r->veto) return 0;
   return s->rho >= r->rho && s->hmin >= r->hmin && s->mar >= r->mar;
 }
 
@@ -1018,8 +1055,6 @@ typedef struct {
   struct OFDM *o;
 } kn_ctx;
 
-static fk_met g_M;
-
 static int kn_frame(void *vc, fk_rx *R, int frame) {
   kn_ctx *c = vc;
   if (frame != 1) return 0;
@@ -1157,6 +1192,8 @@ static int run_awgn(uint64_t seed, int N, double lo, double hi, double step, con
 
 /* ----------------------------------- false accepts: shared by C1..C4 runs */
 
+static int fk_uw_dist22(struct OFDM *o, int a, int b);
+
 typedef struct {
   int nrx;
   int hash[FK_MAXRX];
@@ -1170,7 +1207,22 @@ typedef struct {
   float floor_c, floor_n;
   int pre_only;  /* leave out locks of the postamble detector (see run_noise) */
   long skipped;
+  /* every decision's (rho, hmin), per decoder: the ROC of any rule on the
+   * two is read from this (utils/fknock_roc.py) */
+  unsigned h2[2][FK_HR][FK_HH];
+  char histname[512];
 } fa_ctx;
+
+static void fa_hist(fa_ctx *a, const fk_stat st[2]) {
+  for (int k = 0; k < 2; k++) {
+    int rb = (int)floor((st[k].rho - 0.30) * 100.0 + 1e-4), hb = (int)floor((st[k].hmin + 0.28) * 50.0 + 1e-4);
+    if (rb < 0) rb = 0;
+    if (rb >= FK_HR) rb = FK_HR - 1;
+    if (hb < 0) hb = 0;
+    if (hb >= FK_HH) hb = FK_HH - 1;
+    a->h2[k][rb][hb]++;
+  }
+}
 
 static void fa_init(fa_ctx *a, uint64_t seed, int nrx, const char *tag, const char *dumpname) {
   fk_rng r;
@@ -1187,6 +1239,7 @@ static void fa_init(fa_ctx *a, uint64_t seed, int nrx, const char *tag, const ch
   if (dumpname) {
     a->dump = fopen(dumpname, "w");
     if (a->dump) fprintf(a->dump, "tag,event,post,timing_mx,c_rho,c_hmin,c_mar,n_rho,n_hmin,n_mar\n");
+    snprintf(a->histname, sizeof a->histname, "%s.hist", dumpname);
   }
 }
 
@@ -1203,6 +1256,7 @@ static void fa_event(fa_ctx *a, const fk_lock *L, int skip_hash) {
   for (int x = 0; x < a->nrx; x++) {
     if (a->hash[x] == skip_hash) continue;
     fk_eval(&g_M, a->cand[x], 512, st);
+    fa_hist(a, st);
     for (int i = 0; i < g_nrules; i++)
       if (fk_accept(&g_rules[i], st)) {
         a->acc[i]++;
@@ -1220,6 +1274,18 @@ static void fa_event(fa_ctx *a, const fk_lock *L, int skip_hash) {
 static void fa_print(const fa_ctx *a, const char *what, double per /* hours, or 0 */) {
   long pairs = a->events * a->nrx;
   if (a->dump) fprintf(a->dump, "#events,%ld\n", a->events); /* the rows are those over the floors only */
+  if (a->histname[0]) {
+    FILE *h = fopen(a->histname, "w");
+    if (h) {
+      fprintf(h, "# %s: decisions %ld; decoder (c/n), rho bin (0.30 + 0.01 i, the first holds all below), "
+                 "hmin bin (-0.28 + 0.02 j), count\n", what, pairs);
+      for (int k = 0; k < 2; k++)
+        for (int i = 0; i < FK_HR; i++)
+          for (int j = 0; j < FK_HH; j++)
+            if (a->h2[k][i][j]) fprintf(h, "%c,%d,%d,%u\n", k ? 'n' : 'c', i, j, a->h2[k][i][j]);
+      fclose(h);
+    }
+  }
   printf("# %s: %ld lock events with two frames x %d receiver hashes = %ld decisions\n", what, a->events, a->nrx, pairs);
   for (int i = 0; i < g_nrules; i++) {
     long mx = 0;
@@ -1337,6 +1403,21 @@ static int run_foreign(uint64_t seed, int N, double snr, int nrx, const char *du
          (unsigned long long)seed, snr, 100.0 * clipped / tot);
   printf("# locked on the preamble with two frames read: %s\n", pct(onlock, N, s, sizeof s));
   fa_print(&a, "foreign DATAC16", 0);
+  /* A DATAC16 frame's first two modem frames carry 22 bits of its unique
+   * word, the same in every frame.  A gateway whose candidates lie near that
+   * pattern accepts more of them: per receiver hash, the smallest distance
+   * of its 512 candidates to the pattern on those 22 bits, and its accepts. */
+  printf("# per receiver hash: hash, min errors of a candidate against the unique word's 22 bits, accepts per rule (of %ld events)\n", a.events);
+  for (int x = 0; x < a.nrx; x++) {
+    int dmin = 99;
+    for (int i = 0; i < 512; i++) {
+      int d = fk_uw_dist22(R.o, a.cand[x][i].a, a.cand[x][i].b);
+      if (d < dmin) dmin = d;
+    }
+    printf("#  %5d  d22min %2d ", a.hash[x], dmin);
+    for (int i = 0; i < g_nrules; i++) printf(" %5ld", a.acc_rx[i][x]);
+    printf("\n");
+  }
   if (a.dump) fclose(a.dump);
   return 0;
 }
@@ -1948,7 +2029,8 @@ static void usage(void) {
           "  legacy3 SEED N SNR DELAYS        a DATAC16 frame after a knock, paired\n"
           "  blind SEED N lo hi step          the 3-frame reply decoded blind\n"
           "  trace SEED SNR knock|datac16 [lead]   one trial, call by call\n"
-          "  RULES: \"c:rho:hmin:mar;n:rho:hmin:mar;...\" (c coherent, n noncoherent)\n");
+          "  RULES: \"c:rho:hmin:mar[:uw];n:...\" (c coherent, n noncoherent; uw: refuse a lock whose\n"
+          "         hard decisions are within uw errors of DATAC16's unique word)\n");
 }
 
 int main(int argc, char **argv) {

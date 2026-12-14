@@ -1,0 +1,11 @@
+# fading: ccir-poor, seed 2, 300 trains a cell; a train = 3 knocks (same contents), 2.0 s start to start
+# mean SNR = unfaded knock mean power over noise in 3 kHz; the model's mean power gain is 0 dB (fadecheck)
+# per rule: knock = right decodes of the 3N knocks; t1/t2/t3 = trains with a right decode among the first 1/2/3 knocks
+# rules: [0] c:0.630:0.520:-1.000 [1] c:0.680:0.560:-1.000 [2] c:0.640:-1.000:-1.000 [3] n:0.790:0.760:-1.000
+# snr   locks/3N  | r0: knock  t1    t2    t3   wrong | r1: knock  t1    t2    t3   wrong | r2: knock  t1    t2    t3   wrong | r3: knock  t1    t2    t3   wrong | faded/unfaded power dB
+ -9.0    460/900   |      349   123   181   222     0 |      320   113   170   214     0 |      350   122   182   223     0 |      291   100   151   194     0 |  -0.06
+ -6.0    658/900   |      557   177   263   289     0 |      530   168   253   286     0 |      559   178   265   289     0 |      478   158   232   276     0 |  -0.01
+ -3.0    776/900   |      723   243   290   299     0 |      700   236   286   298     0 |      726   242   291   299     0 |      641   216   277   296     0 |  -0.07
+ +0.0    842/900   |      816   272   297   300     1 |      805   268   295   300     0 |      821   275   297   300     1 |      744   244   288   298     0 |  -0.10
+ +3.0    867/900   |      857   289   300   300     0 |      848   286   300   300     0 |      860   291   300   300     0 |      792   271   298   299     0 |  -0.06
+ +6.0    881/900   |      880   295   300   300     0 |      879   294   300   300     0 |      881   295   300   300     0 |      845   283   300   300     0 |  +0.09

@@ -1,0 +1,7 @@
+# unmodified receiver: a real DATAC16 frame after a knock, both at one peak, noise set from the frame: +5.0 dB, seed 2, 200 a point
+# paired: the same frame and noise without the knock.  acq = synced from a trial begun after the frame's start
+# delay_s  no knock: acq  delivered | after a knock: acq  delivered | lost to the knock  gained  knock's UW passed
+  0.30      200/200   200/200      |   188/200   188/200           |    12      0     12
+  0.50      200/200   200/200      |   189/200   189/200           |    11      0     11
+  1.00      200/200   200/200      |   188/200   187/200           |    13      0     13
+  1.50      200/200   200/200      |   186/200   186/200           |    14      0     14

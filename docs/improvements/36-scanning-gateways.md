@@ -537,10 +537,11 @@ series, and three in brackets):
 | 1.5 s | 19 % (51 %) | 29 % (56 %) | 13 % (33 %) |
 
 From the knock that is heard to its reply decoded: about 1.7 s on the fast
-rung (1.3 s with the turnaround bit); 2.6 s on the MFSK rung when one knock is enough, 5 to 8 s when it
-takes two or three. A whole connect on a good link (arithmetic): about 7 s
-with the CALL and the ACCEPT on the short control frame, about 11 s on
-DATAC16; today 8.5 s when the CALL happens to fall inside the stay. The
+rung (1.3 s with the turnaround bit); 2.6 s on the MFSK rung when one
+knock is enough, 5 to 8 s when it takes two or three. A whole connect on
+a good link (arithmetic): about 7 s with the CALL and the ACCEPT on the
+short control frame, about 11 s on DATAC16; today 8.5 s when the CALL
+happens to fall inside the stay. The
 knock does not make a connect shorter: it makes the scanner's first pass
 enough. An exchange is mostly turnaround, so the knock's 0.35 s against
 0.80 s shortens the period by a quarter, not by half.

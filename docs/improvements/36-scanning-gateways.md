@@ -433,6 +433,17 @@ its own rung:
   connects that much later, and BPQ32 gave up after about 87 s). With four
   channels of 4 s the first MFSK knock goes out about 30 s after the start
   (arithmetic: 9 knocks, a CALL and its 8 s wait).
+- **The ladder has to fit the host's connect deadline.** JNOS drops an
+  outgoing connect 60 s after its CONNECT by default, and nothing received
+  meanwhile extends it (upstream's `docs/JNOS.md`, "Connection timeout";
+  upstream issue 771); BPQ32 gave up after about 87 s. The fast rung fits:
+  a series, the CALL and its wait are about 30 s. Reaching the floor
+  behind a gateway that scans does not fit 60 s (arithmetic: the fast
+  series and its CALL 30 s, the floor series 21 s, an MFSK CALL and its
+  ACCEPT 28 s: about 80 s). Under such a host a caller on a floor path has
+  to start at the floor (the per-peer memory below) or its operator has to
+  raise the timeout, as upstream's table for JNOS already says of the
+  500 Hz fallback. To settle with the benches' numbers.
 - Silence after one knock mostly means that the gateway is on another
   channel, not that the link is weak: the caller repeats, it does not
   step down.

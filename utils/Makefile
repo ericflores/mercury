@@ -266,6 +266,15 @@ ldpc_ir_sweep: ldpc_ir_sweep.c ../modem/freedv/libfreedvdata.a
 # (docs/improvements/BELOW-NOISE-RESEARCH.md).  Built on demand.
 deep_floor_sim: deep_floor_sim.c ../common/watterson.c ../common/mercury_prng.c ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+# The fast knock (a DATAC16 preamble and two Golay-coded modem frames) on the
+# real modem: lock, primed decode, false accepts, fading, what an unmodified
+# receiver does with it (docs/connection-audit-results/knock/fast/).  Built
+# on demand: `make -C utils fknock_bench`.
+fknock_bench: fknock_bench.c bench_common.c chanutil.c ../common/watterson.c ../common/mercury_prng.c \
+              ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/psk/mpsk.c \
+              ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/psk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
 # Broadcast a file to Mercury, or receive one, over the broadcast TCP/KISS port.
 BCAST_RQ_SRC = $(wildcard ../datalink_broadcast/raptorq/lib/*.c) \
                $(wildcard ../datalink_broadcast/raptorq/deps/obl/*.c)

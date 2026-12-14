@@ -1,0 +1,9 @@
+# self-check 3: real DATAC16 frames, AWGN, 400 a point, timing_mx_thresh 0.40, lead 0..0 samples
+# stored (docs/ACQ-TUNING-FINDINGS.md, thresh 0.40, 100 a point): acquired 32 51 79 98 100, delivered 9 34 67 91 95
+# acquired = FREEDV_RX_SYNC seen (trial counts, preamble or postamble); pre = a trial on the preamble itself
+# snr3k  acquired                        delivered                       synced  pre_trial                       post_only  clip
+  -13     123/400    30.8% [26.4- 35.4]     27/400     6.8% [ 4.7-  9.6]    100      66/400    16.5% [13.2- 20.5]     57    0.148%
+  -12     240/400    60.0% [55.1- 64.7]    157/400    39.2% [34.6- 44.1]    208     125/400    31.2% [26.9- 36.0]    110    0.039%
+  -11     331/400    82.8% [78.7- 86.1]    276/400    69.0% [64.3- 73.3]    305     242/400    60.5% [55.6- 65.2]     85    0.008%
+  -10     389/400    97.2% [95.1- 98.5]    360/400    90.0% [86.7- 92.6]    374     328/400    82.0% [77.9- 85.5]     60    0.001%
+   -9     399/400    99.8% [98.6-100.0]    391/400    97.8% [95.8- 98.8]    395     384/400    96.0% [93.6- 97.5]     14    0.000%

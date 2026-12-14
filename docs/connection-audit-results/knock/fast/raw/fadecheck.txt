@@ -1,0 +1,10 @@
+# fade path checks
+#  this bench's path against utils/chanutil.c (ccir-poor, seed 4321, chanutil's order): difference -29.9 dB under the signal
+#  flat1.0    mean power gain over 2000 knocks +0.10 dB; knocks more than 10 dB under the mean: 3.4% (one Rayleigh path: 9.5%)
+#  flat0.1    mean power gain over 2000 knocks +0.10 dB; knocks more than 10 dB under the mean: 8.8% (one Rayleigh path: 9.5%)
+#  ccir-poor  mean power gain over 2000 knocks +0.11 dB; knocks more than 10 dB under the mean: 1.1% (one Rayleigh path: 9.5%)
+#  ccir-good  mean power gain over 2000 knocks -0.02 dB; knocks more than 10 dB under the mean: 8.3% (one Rayleigh path: 9.5%)
+
+real	0m0.807s
+user	0m0.801s
+sys	0m0.000s

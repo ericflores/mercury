@@ -1,0 +1,17 @@
+# self-check 2: levels and spectrum at the modem's own output scale; DATAC16 centre 1500.0 Hz
+# crest = peak over rms, the mean of each instance's own: 'smp' from the samples (the bench's peak), 'env' from
+#   the analytic envelope (PEP; a longer signal has more samples to peak in); peak/envpk = the largest seen
+# out(B) = share of the energy outside fc +- B Hz, dB (whole burst, edges included)
+# signal                  n       rms    peak  envpk  crest_smp crest_env  out100 out125 out150 out200 out300 out500
+fast knock (0.352 s)     200      8014   16381   16463    6.20    6.23    -15.1  -17.2  -22.0  -28.8  -35.5  -38.4
+3-frame reply (0.462 s)   200      7997   16380   16465    6.22    6.25    -15.2  -17.4  -22.1  -29.1  -36.5  -39.6
+DATAC16 burst (3.3 s)     50      8034   16383   18313    6.18    7.15    -15.5  -18.0  -22.2  -29.3  -36.3  -39.3
+DATAC16 payload only      50      8029   16383   18031    6.19    6.37    -15.7  -18.2  -22.4  -30.0  -39.1  -42.6
+MFSK pattern ACK           1     10826   15556   15580    3.15    3.16     -0.6   -0.9   -1.2   -1.4   -3.4  -20.7
+MFSK pattern BREAK         1     10807   15556   15575    3.16    3.17     -1.4   -2.0   -2.4   -3.2   -6.0  -27.0
+PSKC frame                 1      9901   16384   21232    4.37    6.63     -1.6   -1.8   -1.8   -1.9   -1.9   -2.1
+# knock mean power against the DATAC16 burst's: -0.02 dB; peak -0.00 dB; crest +0.02 dB (smp), -0.92 dB (env)
+# equal-peak axis: SNR at equal peak = SNR(mean power) + shift.  Reference = the DATAC16 burst:
+#   knock curves shift +0.02 dB (smp) / -0.92 dB (env); MFSK pattern -3.04 / -3.99 dB
+#   (a positive shift means the waveform needs that many dB more peak power for the same mean-power SNR)
+# self-check 2: crest within 0.5 dB of the DATAC16 burst: yes

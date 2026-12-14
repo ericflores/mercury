@@ -181,14 +181,26 @@ NAV lists, at any alignment and shift up to 4 bins). Not designed yet.
 on the project's own MFSK front end (carrier phasor, 63-tap low-pass,
 guard removal, FFT with half-bin shifts), whose best scores equalled
 `utils/pattern_probe`'s in 100 of 100 trials; thresholds were set on
-calibration noise and the figures taken on other seeds. **That bench and
-its raw outputs are not in the repository**: they were scratch work, and
-the container that held them was lost. The figures are those its author
-reported; the wrong-suffix table was repeated here (300 trials, a new
-seed) and agrees. Step 1 below puts the bench in the repository. The
-schedule figures come from `utils/knock_sched.py`, in the repository
-(results: `docs/connection-audit-results/knock/sched_results.txt`). White
-noise unless said; SNR in 3 kHz.
+calibration noise and the figures taken on other seeds. That bench was
+scratch work and was lost with its container; the figures below are
+those its author reported. **It has been built again, in the
+repository** (2026-12-14: `utils/knock_bench.c`, `utils/knock_report.py`,
+`docs/connection-audit-results/knock/mfsk/` with `REPRODUCE.sh`), and its
+`tables/compare_recorded_vs_here.txt` sets every figure below against its
+own. They agree on stage 1 (12 symbols: 50 / 90 / 99 % at -14.9 / -13.3 /
+-12.2 dB; 6 false holds in 48 h of noise) and on the decision times. The
+new bench reads the hash 0.5 to 0.9 dB lower (rule "sum", 1 / 2 / 3
+knocks: -9.7 / -11.7 / -12.3 dB; "min": -9.7 / -11.8 / -12.9) and the ID
+0.7 to 0.8 dB lower (-10.2 / -12.5 / -13.6 dB); it holds one knock in
+fading more often (64 to 66 % at -12 dB against 56 to 57 %); and its
+standard detector takes a wrong suffix 90 % of the time at -12 dB
+(recorded 63 to 70 %, upstream 73 %). Where they differ the new figures
+are the ones that can be repeated. The reply on a tone list of its own
+(found by search: at most 3 of 16 symbols in common with every other
+list) is accepted 90 % of the time at -9.3 dB with its own thresholds.
+The schedule figures come from `utils/knock_sched.py`
+(`docs/connection-audit-results/knock/sched_results.txt`). White noise
+unless said; SNR in 3 kHz.
 
 **The detector that exists does not address.** A wrong suffix accepted by
 the standard detector (count of matched symbols of 20):
@@ -349,7 +361,10 @@ not measured**: only the schedule is simulated; the bench is step 1.
 - The audit set "knocking with the bare preamble of today's CALL" aside,
   as blocking the decoder for the CALL that follows
   (`CONNECTION-AUDIT-AND-PLAN.md`, section 10). That was not measured; by
-  the code the block is those 0.33 s. To measure (step 1).
+  the code the block is those 0.33 s. Measured below: a receiver of
+  today is back in search a quarter of a second after a knock, and a
+  control frame that follows is lost only when the knock's bits pass for
+  the unique word, which the caller can rule out.
 - A DATAC16 frame is acquired 100, 98, 79, 51 and 32 times in 100 at -9 to
   -13 dB on white noise, with no false sync in 100 windows of noise
   (`docs/ACQ-TUNING-FINDINGS.md`, threshold 0.40). That column counts a
@@ -410,10 +425,21 @@ not measured**: only the schedule is simulated; the bench is step 1.
 - **The gateway decodes with what it knows.** 256 payloads under its own
   hash and under CQ are 512 possible words of 48 bits: it correlates the
   24 soft symbols with all of them and accepts the best over a threshold.
-  Arithmetic, to be measured: it reads the knock wherever the preamble is
-  acquired (90 % at about -9.5 dB), and takes the start of a foreign
-  control frame for a knock about once in 40,000 (512 words, up to 6 bit
-  errors of 48 let through).
+  Measured below: it reads the knock where the preamble locks (90 % at
+  -9.2 dB). The design's arithmetic for a foreign control frame taken for
+  a knock (once in 40,000) was wrong by a factor of thirty, and the
+  remedy is the next two rules.
+- **The gateway refuses a lock that looks like a control frame** (added
+  2026-12-14, from the measurement). A control frame's first two modem
+  frames carry 22 bits of its unique word, the same in every frame; a
+  lock whose hard decisions are within 5 errors of them is a control
+  frame, whatever the correlation says.
+- **The caller sends only words far from the unique word** (added
+  2026-12-14): 11 errors or more on those 22 bits. It draws its ID among
+  those that give such a word, a little over half of them. A receiver of
+  today then never takes the knock for a frame, and the gateway's veto
+  never refuses a knock. The gateway does the same for its reply with
+  the reply's spare bits.
 - **One knock decides.** No evidence is combined over knocks.
 - **In the receiver:** the two frames are read while in `trial`, before
   the unique-word check; a knock decoded, the lock is dropped. Switch off,
@@ -478,8 +504,10 @@ its own rung:
    a reply, the CALL at once.
 2. **No reply when the series ends: the CALL on the control mode all the
    same.** A gateway of today's releases, or with `knock_pending` off,
-   cannot answer a knock; by the code the preambles have held its host
-   and it hears the CALL. To measure.
+   cannot answer a knock; the preambles have held its host and it hears
+   the CALL (measured below on the receiver alone: 200 of 200 frames
+   decoded 0.3 to 1.5 s after a knock; with a scanning host and the real
+   binary, to measure).
 3. **No ACCEPT: the floor series** (the MFSK knock above), then the MFSK
    CALL.
 4. **Then** fast and floor series alternate, as the CALLs do.
@@ -559,6 +587,63 @@ knock does not make a connect shorter: it makes the scanner's first pass
 enough. An exchange is mostly turnaround, so the knock's 0.35 s against
 0.80 s shortens the period by a quarter, not by half.
 
+### Phase 1, the fast rung, measured (2026-12-14)
+
+`utils/fknock_bench.c`: the knock made by the modem's own transmit code
+and read by the real DATAC16 receiver in burst mode, whose state and
+symbols the bench reads; nothing in the library changes. Tables, method
+and limits: `docs/connection-audit-results/knock/fast/TABLES.md`; every
+run: `REPRODUCE.sh` there. White noise unless said; SNR is mean power in
+3 kHz; thresholds chosen on one seed, tables made on another.
+
+- **Reach.** A knock is accepted and right 73 % of the time at -10 dB,
+  94 % at -9 dB, 98 % at -8 dB and always from -6 dB (500 a point): 90 %
+  at -9.2 dB. With +25 or +-50 Hz of error 91 to 92 % at -9 dB. No wrong
+  payload accepted. The decision comes 0.14 s after the knock's last
+  sample.
+- **The floor is the preamble alone**: 96 / 82 / 60 % locked at -9 / -10 /
+  -11 dB. The stored acquisition table of DATAC16 (100 / 98 / 79) counts
+  a lock on the postamble too, which a knock does not have.
+- **Equal peak.** The knock's crest factor is a DATAC16 burst's, 6.2 dB;
+  an MFSK pattern's is 3.15 dB. At equal transmitter peak the fast rung
+  stands 3.0 dB further from the MFSK rung than these figures say.
+- **A foreign control frame taken for a knock**, per decision (one lock,
+  one gateway): 7.0e-4 with the rule alone (100,002 frames, 64 gateways;
+  the worst gateway 336 frames), against the design's one in 40,000.
+  With the veto: none in 6.4 million at +10 dB and at -6 dB, 25 in 3.07
+  million at -9 dB, where noise hides the word.
+- **A knock for another gateway**: never taken at 0 dB and above (1.28
+  million decisions each, and 0.3 million with hashes one bit apart); 3 to
+  5 in 10,000 at -6 and -9 dB. The reply it causes fails the caller's
+  check.
+- **Noise alone**, 24 h: the control receiver locks 25 times (1.04 an
+  hour; that is today's rate of false holds on white noise, knock or no
+  knock) and no knock is accepted.
+- **A receiver of today.** It goes to trial on every knock (and so sends
+  PENDING) and is back in search 0.25 s after the knock's last sample.
+  6.4 % of random knocks pass for its unique word; it then stays synced
+  3.0 s, and a control frame that begins 0.3 to 1.5 s after the knock is
+  lost (11 to 17 of 200). With the caller's rule: none of 5000 knocks
+  passes at +5 dB, 5 of 4999 at -6 dB, and 200 of 200 frames after a
+  knock decode at every delay. The veto then costs no knock (364 / 468 /
+  492 of 500 accepted at -10 / -9 / -8 dB with it and without it).
+- **Fading**, trains of 3 knocks 2 s apart, right within 1 / 2 / 3 knocks:
+  flat Rayleigh at 1 Hz, mean 0 dB, 87 / 98 / 100 %; -3 dB, 75 / 93 /
+  98 %; -6 dB, 57 / 85 / 94 %; -9 dB, 43 / 69 / 81 %. CCIR Poor: 92 / 100 /
+  100 % at 0 dB, 60 / 88 / 96 % at -6 dB. A fast knock fades as one
+  piece, as the design said; two knocks are enough from about -3 dB.
+  At -6 and -9 dB three fast knocks (6 s) do about what three MFSK
+  knocks do for the hash (8 s).
+- **The SNR read from one knock** is within 0.3 dB from -10 to +4 dB with
+  a spread of about 1 dB, and reads low above that (-1.4 dB at +10): good
+  for a gate at 3 dB.
+- **The reply.** The caller accepts a reply to its own knock 95 % of the
+  time at -9 dB, 99 % at -8 dB. The three-frame reply after a CQ, read
+  blind: 92 % at -8 dB, 99.6 % at -6 dB; none wrong in 13,000.
+- **Not measured:** real bands, radios, the transmit side; the real
+  binary with a scanning host; the veto and the caller's rule on a third
+  seed (they were chosen after the first runs).
+
 ### Phase 1, the layered burst (planned extension, 2026-12-14)
 
 An idea; nothing of it is measured here. Upstream's issue 783 records a
@@ -603,8 +688,9 @@ one burst of 0.47 s:
 
 ### Phase 1, steps
 
-1. The benches, in the repository with their raw outputs under
-   `docs/connection-audit-results/knock/` (being built, 2026-12-14):
+1. Done 2026-12-14 but for recordings of real bands: the benches, in the
+   repository with their raw outputs under
+   `docs/connection-audit-results/knock/` (`fast/` and `mfsk/`):
    `utils/fknock_bench.c`, the fast knock through the real control
    receiver (lock, primed decode, false accepts on noise, on foreign
    control frames and on knocks for other gateways, fading, what a

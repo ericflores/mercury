@@ -343,9 +343,14 @@ not measured**: only the schedule is simulated; the bench is step 1.
   as blocking the decoder for the CALL that follows
   (`CONNECTION-AUDIT-AND-PLAN.md`, section 10). That was not measured; by
   the code the block is those 0.33 s. To measure (step 1).
-- The preamble is acquired 100, 98, 79, 51 and 32 times in 100 at -9 to
+- A DATAC16 frame is acquired 100, 98, 79, 51 and 32 times in 100 at -9 to
   -13 dB on white noise, with no false sync in 100 windows of noise
-  (`docs/ACQ-TUNING-FINDINGS.md`, threshold 0.40).
+  (`docs/ACQ-TUNING-FINDINGS.md`, threshold 0.40). That column counts a
+  lock on the postamble as well. The preamble alone, which is all a knock
+  has, locks 96, 82, 60, 31 and 16 times in 100 (`utils/fknock_bench sc3`,
+  400 frames a point; with knocks and another seed, 200 a point: 95 % at
+  -9 dB, 86 % at -10 dB): 90 % at about -9.5 dB, a good decibel short of
+  the frame.
 - The guards are measured, not chosen (`arq_protocol.h`, `modem.c`): the
   answering station keys `ARQ_CHANNEL_GUARD_MS` = 700 ms after it decodes
   (a radio needs about 340 ms from transmit to receive); 100 ms of silence
@@ -388,9 +393,9 @@ not measured**: only the schedule is simulated; the bench is step 1.
   hash and under CQ are 512 possible words of 48 bits: it correlates the
   24 soft symbols with all of them and accepts the best over a threshold.
   Arithmetic, to be measured: it reads the knock wherever the preamble is
-  acquired (about -10 dB), and takes the start of a foreign control frame
-  for a knock about once in 40,000 (512 words, up to 6 bit errors of 48
-  let through).
+  acquired (90 % at about -9.5 dB), and takes the start of a foreign
+  control frame for a knock about once in 40,000 (512 words, up to 6 bit
+  errors of 48 let through).
 - **One knock decides.** No evidence is combined over knocks.
 - **In the receiver:** the two frames are read while in `trial`, before
   the unique-word check; a knock decoded, the lock is dropped. Switch off,
@@ -449,15 +454,15 @@ its own rung:
   step down.
 - A caller that last reached this gateway on the floor could start there
   (proposal 42, item 2; needs the per-peer memory).
-- Where each rung reaches, on white noise: the fast one about -10 dB (the
+- Where each rung reaches, on white noise: the fast one about -9.5 dB (the
   preamble); the MFSK one holds to -13 dB and confirms to -12 dB with
   three knocks. At equal transmitter peak the fast rung gives up about
   3 dB more (three carriers against a constant envelope): to measure, on
   both axes.
 - A fast knock has no diversity: 0.35 s in 200 Hz fades as one piece.
-  Arithmetic for flat Rayleigh fading and a threshold of -10 dB: one knock
-  in ten is lost at a mean of 0 dB, one in four at -5 dB; the next knock
-  is 2 s away. Upstream's table of control frames says the same of the
+  Arithmetic for flat Rayleigh fading and a threshold of -9.5 dB: one
+  knock in ten is lost at a mean of 0 dB, three in ten at -5 dB; the next
+  knock is 2 s away. Upstream's table of control frames says the same of the
   narrow mode (upstream issue 783, mean-power SNR: DATAC16 reaches 95 % at
   -10.0 dB on white noise, at 0.0 dB on a slowly fading good channel and
   never on CCIR Poor, where the short control frame needs -2.6 dB).
@@ -497,8 +502,8 @@ one burst of 0.47 s:
 
 | layer | length | from | gives |
 |---|---|---|---|
-| 0, the preamble | 0.11 s | -10 dB (measured) | the hold, at today's gateways too |
-| 1, the Golay header | 0.24 s | about -10 dB (arithmetic) | a verified knock; the reply with the SNR |
+| 0, the preamble | 0.11 s | -9.5 dB (90 %, measured) | the hold, at today's gateways too |
+| 1, the Golay header | 0.24 s | about the same (arithmetic) | a verified knock; the reply with the SNR |
 | 2, a wide block of 80 bits | 0.12 s | 0 dB; +8 dB on CCIR Poor (upstream's frame, with its own preamble) | the CALL itself; the gateway replies with the ACCEPT |
 
 - The gateway answers the highest layer it read: layer 2, with a burst of

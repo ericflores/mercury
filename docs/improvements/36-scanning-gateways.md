@@ -93,7 +93,8 @@ reasoning in `CONNECTION-AUDIT-AND-PLAN.md`, section 4.2.
 
 Replaces the plan of 2026-12-03 below (a knock every 1.8 s for one scan
 cycle, then the CALL). Every choice has its measurement in the next
-section.
+section. Since 2026-12-14 this knock is the floor rung of a ladder: a fast
+knock on the control mode comes first ("Phase 1, the fast rung" below).
 
 **The knock** has the shape of the directed hail that exists
 (`mfsk_set_hail_target`, `modem/mfsk/mfsk.h`, `MFSK_HAIL_SUFFIX_LEN` 4):
@@ -146,18 +147,22 @@ NAV lists, at any alignment and shift up to 4 bins). Not designed yet.
 
 **The caller** (`call_knock`) knocks, listens, and knocks again:
 
-- Period 0.8 s plus a gap of **1.4 s plus a random 0 to 0.3 s**. The gap's
-  budget: a round trip of at most 0.2 s even across an ocean (arithmetic:
-  20,000 km is 67 ms each way), the gateway's decision, PTT and audio
-  latency 0.2 to 0.4 s (assumed), the reply 0.8 s, a margin of 0.1 s. The
-  caller listens before every knock, so that a late reply is not keyed
-  over.
-- A series covers one scan cycle: n knocks with n >= cycle / 2.35 s + 1
-  (10 by default: four channels of 4 s, or five; 14 for eight of 4 s).
-  A random pause of 0.8 to 1.4 s between series, at most three series
-  (about 65 s). The caller stops at a reply that carries its ID and sends
-  its CALL; after the third series it sends today's CALL.
-- The duty cycle inside a series is 0.8 / 2.2 = 36 %.
+- Period 0.8 s plus a gap of **1.7 s plus a random 0 to 0.3 s**
+  (corrected 2026-12-14). As first written the gap was 1.4 s, with an
+  assumed 0.2 to 0.4 s for the gateway to answer; the project's guard is
+  measured: the answering station keys 700 ms after it decodes
+  (`ARQ_CHANNEL_GUARD_MS`), and 100 ms of silence go before any audio
+  (`TX_HEAD_SILENCE_MS`). The budget: decode 0.05 s, guard 0.7 s, head
+  0.1 s, the reply's first 12 symbols and their detection 0.54 s, a round
+  trip of 0.13 s (20,000 km is 67 ms each way), a margin of 0.1 s, the
+  caller's own head 0.1 s. The caller keys again when no reply has begun
+  by then; it does not wait out a whole reply.
+- A series covers one scan cycle: n knocks with n >= cycle / 2.65 s + 1
+  (8 for four channels of 4 s, 14 for eight). A random pause of 0.8 to
+  1.4 s between series. The caller stops at a reply that carries its ID
+  and sends its CALL; what follows a series without a reply is the ladder
+  of "Phase 1, the fast rung".
+- The duty cycle inside a series is 0.8 / 2.65 = 30 %.
 - The knock carries no callsign; the CALL does. A caller that gives up
   sends one identification frame.
 
@@ -273,11 +278,12 @@ A prompt `CANCELPENDING` keeps the loss negligible. A host that holds a
 minute on each `PENDING` (what the scan bench assumes for BPQ32) needs the
 rate to stay near 0.1 an hour.
 
-**Where the knock falls** (`utils/knock_sched.py`: geometry only, perfect
-detection when a whole knock lies in the listening window, 20,000 trials a
-cell; the window is the stay minus the 0.5 s deaf start; the margin for
-`PENDING` to reach the host before the window closes is **assumed** 0.3 s;
-schedule as designed above, hold at the end of the knock):
+**Where the knock falls** (as first scheduled, gap 1.4 s; with the measured
+guards see "Phase 1, the fast rung"; `utils/knock_sched.py`: geometry only,
+perfect detection when a whole knock lies in the listening window, 20,000
+trials a cell; the window is the stay minus the 0.5 s deaf start; the
+margin for `PENDING` to reach the host before the window closes is
+**assumed** 0.3 s; hold at the end of the knock):
 
 | channels x stay | series 1 | 2 series | 3 series | mean time to the reply |
 |---|---|---|---|---|
@@ -309,18 +315,225 @@ other than +25 Hz and three levels; the stage-2 alignment of a gateway that
 does not know the cadence (the bench searched +-40 ms for the first knock
 and +-0.3 s for the next); the reply's tone list in noise.
 
+### Phase 1, the fast rung (owner, 2026-12-14)
+
+The knock above is built on the slowest and surest signal the modem has.
+A caller's CALLs start on the control mode and go to the MFSK floor after
+it (`ARQ_CALL_FAST_SLOTS_DEFAULT`); the knocks do the same: a fast knock
+on the control mode first, the MFSK knock as the floor rung. **Designed,
+not measured**: only the schedule is simulated; the bench is step 1.
+
+**Facts** (code, 2026-12-14; anchors by name):
+
+- A DATAC16 frame cannot be a knock. It is 28 modem frames of 110 ms (five
+  rows of 22 ms on three carriers: a pilot row and 12 QPSK symbols, 24
+  bits) between a preamble and a postamble of one modem frame each: 3.30 s
+  of audio, 3.74 s with its margins (`arq_mode_table`). That frame is the
+  CALL.
+- Every station searches for that preamble all the time and holds a
+  scanning host on it. The control receiver runs in burst mode
+  (`ofdm_set_packets_per_burst`); a preamble found puts it in `trial`;
+  `freedv` reports sync from there, the modem takes that for a frame in
+  flight (`rx_inflight_next`) and `arrival_hold` sends `PENDING`, since
+  1.9.25. The unique word is checked once, three modem frames later
+  (`ofdm_sync_state_machine_data_burst`, `nuwframes`): without it the
+  receiver is back in search after 0.33 s, and `CANCELPENDING` follows 2 s
+  after the lock is gone (`ARQ_ARRIVAL_GRACE_MS`).
+- The audit set "knocking with the bare preamble of today's CALL" aside,
+  as blocking the decoder for the CALL that follows
+  (`CONNECTION-AUDIT-AND-PLAN.md`, section 10). That was not measured; by
+  the code the block is those 0.33 s. To measure (step 1).
+- The preamble is acquired 100, 98, 79, 51 and 32 times in 100 at -9 to
+  -13 dB on white noise, with no false sync in 100 windows of noise
+  (`docs/ACQ-TUNING-FINDINGS.md`, threshold 0.40).
+- The guards are measured, not chosen (`arq_protocol.h`, `modem.c`): the
+  answering station keys `ARQ_CHANNEL_GUARD_MS` = 700 ms after it decodes
+  (a radio needs about 340 ms from transmit to receive); 100 ms of silence
+  go before the audio of every keydown and 200 ms after. An exchange costs
+  about 1.4 s besides its audio, whatever the signal.
+- The control decoder hears a second, short control frame from the same
+  audio (`modem/modem_ctl.c`: PSKC, the same 14 bytes in 1.42 s), sent to
+  a peer that hears the sender at 3 dB or more
+  (`ARQ_SNR_MIN_CTL_FAST_DB`); never for a connect, because a caller does
+  not know how it is heard before the first answer (audit, section 4.3).
+- A shorter coded control frame was tried and dropped: DATAC18, 1.65 s on
+  nine carriers, lost its acquisition below -7 dB (`docs/MODES.md`,
+  "Control-mode comparison"). The fast knock keeps the control mode's own
+  preamble and geometry, and carries 8 unknown bits where a control frame
+  carries 112.
+- The (23,12) Golay encoder is in the tree (`modem/freedv/golay23.c`).
+
+**The fast knock**, 0.352 s of audio:
+
+| part | length | content |
+|---|---|---|
+| the control mode's preamble | 0.110 s | as today: found by the search that runs, answered with `PENDING` |
+| two modem frames | 0.220 s | 48 coded bits: 8 of payload, 16 of check |
+| a pilot row | 0.022 s | closes the second frame's channel estimate |
+
+- **Payload, 8 bits:** the caller's ID, 7 bits, and a priority bit. With
+  128 IDs and 8 callers waiting, the one answered shares its ID in 5 % of
+  answers, with 16 waiting in 11 % (20 % and 38 % with the 5 bits of the
+  MFSK rung, where the caller uses the low five).
+- **Check, 16 bits:** a CRC-16 over a type byte, the payload and the
+  gateway's 15-bit hash (zero: CQ). The hash is not sent: only the gateway
+  it names, and any gateway for a CQ, finds the check right. So the
+  address costs no airtime (three symbols, 0.12 s, on the MFSK rung), a
+  later format is another type byte and costs no bit, and a neighbouring
+  hash is as far away as any other.
+- **Code:** the 24 bits go as two halves of 12, the payload spread over
+  both, each an extended Golay (24,12) word: one word is the 12 QPSK
+  symbols of one modem frame.
+- **The gateway decodes with what it knows.** 256 payloads under its own
+  hash and under CQ are 512 possible words of 48 bits: it correlates the
+  24 soft symbols with all of them and accepts the best over a threshold.
+  Arithmetic, to be measured: it reads the knock wherever the preamble is
+  acquired (about -10 dB), and takes the start of a foreign control frame
+  for a knock about once in 40,000 (512 words, up to 6 bit errors of 48
+  let through).
+- **One knock decides.** No evidence is combined over knocks.
+- **In the receiver:** the two frames are read while in `trial`, before
+  the unique-word check; a knock decoded, the lock is dropped. Switch off,
+  nothing is read and nothing changes.
+
+**The reply** is the same burst from the gateway. Payload: the SNR at
+which it heard the knock (4 bits), "come" or "wait" (1 bit), 3 spare.
+Check: over the type, the payload, the gateway's hash and the caller's ID,
+so that a reply to another caller, or from another gateway, does not
+check; the ID costs the reply no bit. After a CQ knock the reply has a
+third frame (0.462 s) and carries the gateway's hash in the clear, read
+blind by the caller.
+
+What the SNR is for: the caller knows how it is heard before its CALL. At
+3 dB or more the CALL and the ACCEPT can go on the short control frame
+(1.86 s on the air against 3.74 s), which every station of connect minor 3
+decodes on its control plane. To check: that a listening station takes a
+CALL from that frame today (`arq.c`). To measure: how well an SNR can be
+read from 0.35 s.
+
+**The ladder** (`call_knock` on: the operator says that the station called
+scans). Each CALL of today's schedule is preceded by a series of knocks of
+its own rung:
+
+1. **The fast series:** fast knocks for one scan cycle, one every 1.85 to
+   2.15 s (0.352 s, then 1.5 s plus a random 0 to 0.3 s: the guard, the
+   head silences, the reply's preamble and first frame, a round trip). On
+   a reply, the CALL at once.
+2. **No reply when the series ends: the CALL on the control mode all the
+   same.** A gateway of today's releases, or with `knock_pending` off,
+   cannot answer a knock; by the code the preambles have held its host
+   and it hears the CALL. To measure.
+3. **No ACCEPT: the floor series** (the MFSK knock above), then the MFSK
+   CALL.
+4. **Then** fast and floor series alternate, as the CALLs do.
+
+- One fast series before the floor by default. Each fast step puts the
+  floor about 20 s later, and that cost is on record where the fast CALLs
+  are counted (`ARQ_CALL_FAST_SLOTS_MAX`: a path only the floor carries
+  connects that much later, and BPQ32 gave up after about 87 s). With four
+  channels of 4 s the first MFSK knock goes out about 30 s after the start
+  (arithmetic: 9 knocks, a CALL and its 8 s wait).
+- Silence after one knock mostly means that the gateway is on another
+  channel, not that the link is weak: the caller repeats, it does not
+  step down.
+- A caller that last reached this gateway on the floor could start there
+  (proposal 42, item 2; needs the per-peer memory).
+- Where each rung reaches, on white noise: the fast one about -10 dB (the
+  preamble); the MFSK one holds to -13 dB and confirms to -12 dB with
+  three knocks. At equal transmitter peak the fast rung gives up about
+  3 dB more (three carriers against a constant envelope): to measure, on
+  both axes.
+- A fast knock has no diversity: 0.35 s in 200 Hz fades as one piece.
+  Arithmetic for flat Rayleigh fading and a threshold of -10 dB: one knock
+  in ten is lost at a mean of 0 dB, one in four at -5 dB; the next knock
+  is 2 s away. Upstream's table of control frames says the same of the
+  narrow mode (upstream issue 783, mean-power SNR: DATAC16 reaches 95 % at
+  -10.0 dB on white noise, at 0.0 dB on a slowly fading good channel and
+  never on CCIR Poor, where the short control frame needs -2.6 dB).
+
+**Schedules with the measured guards** (`utils/knock_sched.py`, sections F
+and G: geometry only, four channels, 20,000 trials a cell; margin 0.3 s
+assumed; the fast knock held at its end, the MFSK one 0.5 s in):
+
+| stay | fast, 1 series | fast, 3 series | MFSK, 1 series | MFSK, 3 series |
+|---|---|---|---|---|
+| 4 s | 100 % | 100 % | 99.6 % | 100 % |
+| 3 s | 94 % | 100 % | 76 % | 100 % |
+| 2 s | 45 % | 94 % | 30 % | 78 % |
+| 1.5 s | 19 % | 51 % | 13 % | 33 % |
+
+From the knock that is heard to its reply decoded: about 1.7 s on the fast
+rung; 2.6 s on the MFSK rung when one knock is enough, 5 to 8 s when it
+takes two or three. A whole connect on a good link (arithmetic): about 7 s
+with the CALL and the ACCEPT on the short control frame, about 11 s on
+DATAC16; today 8.5 s when the CALL happens to fall inside the stay. The
+knock does not make a connect shorter: it makes the scanner's first pass
+enough. An exchange is mostly turnaround, so the knock's 0.35 s against
+0.80 s shortens the period by a quarter, not by half.
+
+### Phase 1, the layered burst (planned extension, 2026-12-14)
+
+An idea; nothing of it is measured here. Upstream's issue 783 records a
+fast frame from fourth-generation ALE, built and measured in another
+project: one carrier at 2400 symbols a second, known blocks around two
+short data blocks and an equaliser, 80 bits in 0.25 s, half of that its
+own preamble; 95 % at -0.3 dB on white noise and at +7.6 dB on CCIR Poor,
+lost at 5 Hz of Doppler. Its cost for Mercury, as that issue says, is a
+new detector on the control plane: CPU on a Pi all the time.
+
+The fast knock can carry such a block behind it, as the third layer of
+one burst of 0.47 s:
+
+| layer | length | from | gives |
+|---|---|---|---|
+| 0, the preamble | 0.11 s | -10 dB (measured) | the hold, at today's gateways too |
+| 1, the Golay header | 0.24 s | about -10 dB (arithmetic) | a verified knock; the reply with the SNR |
+| 2, a wide block of 80 bits | 0.12 s | 0 dB; +8 dB on CCIR Poor (upstream's frame, with its own preamble) | the CALL itself; the gateway replies with the ACCEPT |
+
+- The gateway answers the highest layer it read: layer 2, with a burst of
+  the same kind that carries the ACCEPT (connected about 2 s after the
+  knock, arithmetic); layer 1, with the reply above; layer 0 alone, it
+  holds.
+- The wide block needs no preamble and no detector of its own: the
+  preamble that is searched for anyway finds the burst and gives its time
+  and frequency, and the block's decoder runs only after a lock. Nothing
+  is added to the idle receiver.
+- 80 bits are enough for a CALL here: the address and the type are in the
+  header's check, so the block carries the caller's callsign and the
+  session's fields.
+- The header's type byte announces it: it can come later without a change
+  to the fast knock.
+- A caller that gets no reply to this burst does as after any fast knock:
+  it repeats for the series, then the ladder.
+- Open: whether the time and frequency of an OFDM preamble are good enough
+  to demodulate 2400 symbols a second with no preamble of its own; the
+  step in level between a 200 Hz part and a 3 kHz part; radios with a
+  2.4 kHz filter; segments where an automatic station may answer with
+  500 Hz or less (layers 0 and 1 fit, layer 2 does not); a new connect
+  format (proposal 41, the specification and the TLA+ models); and that
+  the waveform is upstream's to bring.
+
 ### Phase 1, steps
 
-1. Commit the knock bench (`utils/knock_bench.c`, its calibration and
-   evaluation scripts) with its raw outputs under
-   `docs/connection-audit-results/knock/`, so that every figure above can
-   be repeated.
+1. The benches, in the repository with their raw outputs under
+   `docs/connection-audit-results/knock/` (being built, 2026-12-14):
+   `utils/fknock_bench.c`, the fast knock through the real control
+   receiver (lock, primed decode, false accepts on noise, on foreign
+   control frames and on knocks for other gateways, fading, what a
+   receiver of today does with a knock and with the CALL after it, the SNR
+   read from one knock, on the mean-power and the equal-peak axes); and
+   `utils/knock_bench.c`, the MFSK knock (every figure of "Phase 1,
+   measured" repeated, and the reply's own tone list with its detection
+   in noise).
 2. Recordings of busy bands: false holds at the chosen threshold, and a
    threshold set on traffic, not on noise.
-3. The reply's tone list, and its detection in noise.
+3. That a listening station takes a CALL on the short control frame.
 4. `call_knock` and `knock_pending` behind switches, off by default, with a
    test that the off path is unchanged.
-5. `scan_bench.sh` with both binaries: four channels of 4 s and of 3 s.
+5. `scan_bench.sh`: four channels of 4 s, of 3 s and of 2 s; both binaries
+   with the switches on; and a gateway of today's release against a caller
+   that knocks (does the fast series hold its host, does the CALL
+   connect).
 6. A CQ knock needs a CALL without a named callee, and the gateway's
    callsign in its ACCEPT: a wire change, so the specification
    (`docs/CAROUSEL-SPEC.md`) and the TLA+ models (`specs/`: knock, reply,
@@ -378,7 +591,12 @@ and +-0.3 s for the next); the reply's tone list in noise.
   without the knock. The detectors: a wrong hash is never answered, a
   knock for another gateway sends `CANCELPENDING`, the standard directed
   hail is not used for the check, the reply's tone list shares at most 3 of
-  16 symbols with ACK, BREAK, HAIL and NAV. Off: byte-identical to today.
+  16 symbols with ACK, BREAK, HAIL and NAV. The fast rung: a knock for
+  another gateway's hash and a reply for another caller's ID are not
+  taken; a control frame's first two frames are not a knock; a control
+  frame that follows a knock decodes as one that follows silence; the
+  ladder's order (fast series, CALL, floor series, MFSK CALL) in the
+  protocol simulator. Off: byte-identical to today.
 - Phase 2: the plan's calculator against itself on two machines whose
   clocks differ by 0.3 s.
 
@@ -389,8 +607,10 @@ and +-0.3 s for the next); the reply's tone list in noise.
   answered only when it happens to fit (the schedule's arithmetic gives
   99.7 % in one series; the audit's target is 95 % connected within 30 s,
   today 4 of 8), and the same with a 3 s dwell (69 % in one series, 99 % in
-  three). A dwell of 1.5 s cannot be met with a 0.8 s knock; it would need
-  a shorter one, which costs 3 to 4 dB (above).
+  three; with the measured guards and the fast rung first, 100 % and 94 %
+  in one fast series). A dwell of 1.5 s cannot be met with a 0.8 s knock;
+  the fast knock reaches it in half the calls after three series (51 %):
+  not an acceptance figure.
 
 ## Not in scope
 

@@ -432,8 +432,10 @@ not measured**: only the schedule is simulated; the bench is step 1.
 - **The gateway refuses a lock that looks like a control frame** (added
   2026-12-14, from the measurement). A control frame's first two modem
   frames carry 22 bits of its unique word, the same in every frame; a
-  lock whose hard decisions are within 5 errors of them is a control
-  frame, whatever the correlation says.
+  lock whose hard decisions are within 6 errors of them is a control
+  frame, whatever the correlation says (6 lets 7 foreign frames in 3
+  million through at -9 dB where 5 lets 25, and costs at most one knock
+  in 500 once the caller follows the next rule).
 - **The caller sends only words far from the unique word** (added
   2026-12-14): 11 errors or more on those 22 bits. It draws its ID among
   those that give such a word, a little over half of them. A receiver of

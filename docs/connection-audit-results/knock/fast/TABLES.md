@@ -94,6 +94,13 @@ Per decision: one lock, one gateway hash; 64 hashes drawn for a run.
 - **The veto is the remedy**: a lock that looks like a control frame is
   one. At -9 dB noise hides the word in a few frames and 25 of 3.07 M
   pass a veto at 5.
+- **A veto at 6 is the better setting once the caller keeps its words 11
+  errors away** (`raw/C2_foreign_*_veto67.txt`, `raw/dmin11/
+  A_dir_veto67.txt`). Foreign frames at -9 dB, 3.07 M decisions: 25 pass
+  a veto at 5, 7 at 6, 3 at 7 (none with the strict rule at 6 or 7); at
+  -6 dB none at any of them (3.2 M). Knocks accepted of 500 at -10 / -9 /
+  -8 dB: 364 / 468 / 492 at 5, 364 / 467 / 492 at 6, 364 / 466 / 491 at
+  7.
 - The 25 locks on noise in 24 h are the control receiver's own, with or
   without a knock: 17 of them from the postamble detector; sync is
   reported 0.009 % of the time.

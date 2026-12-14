@@ -106,11 +106,14 @@ knock on the control mode comes first ("Phase 1, the fast rung" below).
 | 17 to 19 | the gateway's hash, 3 symbols (15 bits) |
 | 20 | the caller's temporary ID, 1 symbol (5 bits) |
 
-- **The gateway's hash** is FNV-1a of its callsign, cut to 15 bits. All
-  three tones zero (`000`) means CQ: any gateway that is free. A gateway
-  whose hash comes out `000` hashes its callsign with a fixed salt, a rule
-  every caller applies, not a random pick. Two gateways within hearing
-  share a hash about 0.6 % of the time (arithmetic, 20 gateways).
+- **The gateway's hash** is the low 15 bits of the CRC-16 of its
+  callsign, the one a CALL carries as its destination
+  (`arq_protocol_callsign_crc16`), so that a knock names a gateway as the
+  CALL that follows does (owner, 2026-12-14; first designed with the hail
+  suffix's FNV-1a). All three tones zero (`000`) means CQ: any gateway
+  that is free. A gateway whose 15 bits come out zero uses 1, a rule every
+  caller applies. Two gateways within hearing share a hash about 0.6 % of
+  the time (arithmetic, 20 gateways).
 - **The caller's ID** is drawn at random, after the caller has listened
   5 s on the frequency, from the IDs it did not hear; it is the same in
   every knock of a train. IDs two or more tones apart are better:
@@ -396,10 +399,9 @@ not measured**: only the schedule is simulated; the bench is step 1.
   A CQ is its own type byte, not a reserved hash; and a caller that reads
   a gateway's hash from a reply after a CQ has what a CALL needs to name
   it, with no change to the CALL. Proposal 36 does not need the CQ: the
-  hosts it serves name the gateway they call; it is proposal 40's. To
-  settle for the MFSK rung, designed with the hail suffix's FNV-1a: the
-  low 15 bits of this hash instead, so that both rungs name a gateway the
-  same way.
+  hosts it serves name the gateway they call; it is proposal 40's. The
+  MFSK rung sends the low 15 bits of the same hash: both rungs name a
+  gateway the same way.
 - **Code:** the 24 bits go as two halves of 12, the payload spread over
   both, each an extended Golay (24,12) word: one word is the 12 QPSK
   symbols of one modem frame.

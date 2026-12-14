@@ -227,6 +227,12 @@ hail_suffix_sweep: hail_suffix_sweep.c ../modem/mfsk/mfsk.c ../modem/mfsk/mfsk_o
 pattern_probe: pattern_probe.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a
 	$(CC) $(CFLAGS) -O2 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
 
+# The bench behind proposal 36 phase 1 (the knock and its reply): modem_mfsk.c is
+# #included, so the carrier table, the low-pass and the synthesiser are the modem's own.
+# Built on demand: `make -C utils knock_bench`.  Analysis: knock_report.py.
+knock_bench: knock_bench.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../common/watterson.c ../common/mercury_prng.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -O3 -I../modem -I../modem/mfsk -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) $(LDFLAGS) -lm
+
 # The MFSK receiver as a listening station runs it: decodes against SNR, and
 # idle CPU on noise.  A cheaper receiver must keep the first.
 mfsk_rx_probe: mfsk_rx_probe.c ../modem/modem_mfsk.c ../modem/mfsk/mfsk_known_bits.c $(MFSK_DSP_SRC) ../modem/freedv/libfreedvdata.a

@@ -660,6 +660,27 @@ static void fk_snr_est(struct OFDM *o, const fk_lock *L, const fk_cand *c, float
 
 static struct freedv *g_txk, *g_txd; /* knocks (always flushed); stock bursts */
 
+/* FKNOCK_DMIN=d in the environment: the caller's rule "send only words at
+ * least d errors from DATAC16's unique word on the 22 of its bits that fall
+ * in a knock".  A payload whose word is nearer is drawn again.  Unset (the
+ * default) nothing is redrawn and every run is as before.  Why: a receiver
+ * of today takes a knock near the word for a frame (legacy1: 6.4 % of
+ * random knocks) and is lost for 3 s; and the unique-word veto of the
+ * acceptance rule refuses such a knock. */
+static int g_dmin;
+static int fk_uw_dist22(struct OFDM *o, int a, int b);
+static void fk_words(int type, int payload, int hash, int caller, uint16_t *a, uint16_t *b);
+static int fk_far(fk_rng *r, int type, int payload, int hash, int caller) {
+  if (g_dmin <= 0 || !g_txk) return payload;
+  for (int tries = 0; tries < 100000; tries++) {
+    uint16_t a, b;
+    fk_words(type, payload, hash, caller, &a, &b);
+    if (fk_uw_dist22(g_txk->ofdm, a, b) >= g_dmin) break;
+    payload = fk_int(r, 256);
+  }
+  return payload;
+}
+
 static void fk_open_tx(void) {
   g_txk = freedv_open(FREEDV_MODE_DATAC16);
   g_txd = freedv_open(FREEDV_MODE_DATAC16);
@@ -1123,6 +1144,7 @@ static int run_awgn(uint64_t seed, int N, double lo, double hi, double step, con
       for (int t = 0; t < N; t++) {
         fk_seed(&r, seed, (uint64_t)(1000 + kind * 100000 + (int)lrint((snr + 100) * 10) * 10 + oi), (uint64_t)t);
         int payload = fk_int(&r, 256), hash = 1 + fk_int(&r, 32767), caller = fk_int(&r, 128), n, ncand, want;
+        payload = fk_far(&r, kind == 2 ? FK_TYPE_ACK : FK_TYPE_KNOCK, payload, kind == 1 ? 0 : hash, kind == 2 ? caller : -1);
         if (kind == 2) {
           n = fk_knock_tx(g_txk, FK_TYPE_ACK, payload, hash, caller, k);
           ncand = fk_ack_cands(hash, caller, cand);
@@ -1696,6 +1718,7 @@ static int run_fade(uint64_t seed, const char *chan, int N, const char *snrs_s) 
     for (int t = 0; t < N; t++) {
       fk_seed(&r, seed, 888000 + (uint64_t)lrint((snrs[si] + 100) * 10), (uint64_t)t);
       int payload = fk_int(&r, 256), hash = 1 + fk_int(&r, 32767), cq = fk_int(&r, 2);
+      payload = fk_far(&r, FK_TYPE_KNOCK, payload, cq ? 0 : hash, -1);
       int n = fk_knock_tx(g_txk, FK_TYPE_KNOCK, payload, cq ? 0 : hash, -1, k);
       double ps = fk_norm(k, n, HEADROOM_PEAK), sigma = fk_sigma(ps, snrs[si]);
       fk_knock_cands(hash, cand);
@@ -1778,6 +1801,7 @@ static int run_legacy1(uint64_t seed, int N, double snr) {
   for (int t = 0; t < N; t++) {
     fk_seed(&r, seed, 999000 + (uint64_t)lrint((snr + 100) * 10), (uint64_t)t);
     int payload = fk_int(&r, 256), hash = fk_int(&r, 2) ? 0 : 1 + fk_int(&r, 32767);
+    payload = fk_far(&r, FK_TYPE_KNOCK, payload, hash, -1);
     uint16_t a, b;
     fk_words(FK_TYPE_KNOCK, payload, hash, -1, &a, &b);
     int d22 = fk_uw_dist22(R.o, a, b);
@@ -1869,6 +1893,7 @@ static int run_legacy3(uint64_t seed, int N, double snr, const char *delays_s) {
     for (int t = 0; t < N; t++) {
       fk_seed(&r, seed, 111000 + (uint64_t)lrint((snr + 100) * 10) * 100 + (uint64_t)di, (uint64_t)t);
       int payloadk = fk_int(&r, 256), hash = fk_int(&r, 2) ? 0 : 1 + fk_int(&r, 32767);
+      payloadk = fk_far(&r, FK_TYPE_KNOCK, payloadk, hash, -1);
       int n = fk_knock_tx(g_txk, FK_TYPE_KNOCK, payloadk, hash, -1, k);
       fk_norm(k, n, HEADROOM_PEAK);
       int nb = fk_datac16_burst(g_txd, &r, b, payload);
@@ -2039,8 +2064,10 @@ int main(int argc, char **argv) {
     return 1;
   }
   const char *m = argv[1];
+  if (getenv("FKNOCK_DMIN")) g_dmin = atoi(getenv("FKNOCK_DMIN"));
   fk_tables();
   fk_open_tx();
+  if (g_dmin > 0) printf("# FKNOCK_DMIN=%d: only knock words at least that far from the unique word's 22 bits\n", g_dmin);
   fk_parse_rules("c:0:-1:-1");
   if (!strcmp(m, "sc1")) return selfcheck1(argc > 2 ? atoi(argv[2]) : 1000, 30.0);
   if (!strcmp(m, "sc2")) return selfcheck2();

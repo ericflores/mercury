@@ -7,6 +7,11 @@
 # Outputs go to OUTDIR (default: this directory's raw/).  Runs are seeded:
 # seed 1 is calibration (the thresholds were chosen on it), seed 2 is every
 # table.  Two processes at a time at most; times are for one x86 core.
+#
+# raw/dmin11/ holds stages A, D and E run again with FKNOCK_DMIN=11 in the
+# environment (the caller's rule: only knock words at least 11 errors from
+# DATAC16's unique word on its 22 bits):
+#   FKNOCK_DMIN=11 sh .../REPRODUCE.sh A docs/connection-audit-results/knock/fast/raw/dmin11
 set -e
 HERE=$(dirname "$0")
 OUT=${2:-$HERE/raw}
@@ -16,10 +21,12 @@ mkdir -p "$OUT/calib"
 # Calibration grid: only to have counts on screen; the choice is made from
 # the histograms with utils/fknock_roc.py.
 CAL="c:0.60:-1:-1;c:0.64:0.36:-1;c:0.66:0.40:-1;c:0.70:0.44:-1;n:0.80:-1:-1;n:0.84:0.60:-1"
-# The rules of the tables (see TABLES.md, "Thresholds"), chosen on the
-# calibration run: [0] loose, [1] strict, [2] rho alone (what the per-half
-# test is for), [3] the noncoherent decoder's loose rule.
-RULES=${RULES:-"c:0.63:0.52:-1;c:0.68:0.56:-1;c:0.64:-1:-1;n:0.79:0.76:-1"}
+# The rules of the tables, chosen on the calibration run: [0] loose, [3]
+# strict, [5] rho alone (what the per-half test is for), [6] the noncoherent
+# decoder's loose rule; [1] [2] [4] [7] the same with the unique-word veto
+# (a lock whose hard decisions are within 4 or 5 errors of DATAC16's unique
+# word is a control frame, not a knock: added after the first C2 run).
+RULES=${RULES:-"c:0.63:0.52:-1;c:0.63:0.52:-1:4;c:0.63:0.52:-1:5;c:0.68:0.56:-1;c:0.68:0.56:-1:5;c:0.64:-1:-1;n:0.79:0.76:-1;n:0.79:0.76:-1:5"}
 
 build() {
   make -C modem/freedv libfreedvdata.a -j2
@@ -53,10 +60,11 @@ A() {                      # seed 2; about 12 min
 
 C1() { $B noise 2 24 -1 64 "$RULES" "$OUT/C1_noise.csv" > "$OUT/C1_noise.txt"; }   # 24 h of audio, about 20 min
 
-C2() {                     # about 30 min
+C2() {                     # about 40 min
   for s in 10 -6; do
     $B foreign 2 100000 $s 64 "$RULES" "$OUT/C2_foreign_$s.csv" > "$OUT/C2_foreign_$s.txt"
   done
+  $B foreign 2 50000 -9 64 "$RULES" "$OUT/C2_foreign_-9.csv" > "$OUT/C2_foreign_-9.txt"
 }
 
 C3() {

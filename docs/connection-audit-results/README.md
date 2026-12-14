@@ -8,7 +8,7 @@ Every table of the audit was recomputed from these files.
 | directory | section | what | how it was made |
 |---|---|---|---|
 | `scan/` | 4.2 | A caller reaching a gateway whose host scans: one line a trial (`t=` seconds to connect, `calls=` CALLs keyed, `pend=` PENDINGs the gateway reported). `sweep_nomfsk500.txt`: the caller with `call_mfsk500 = false` | `utils/scan_bench.sh run <file>`; real binaries, audio in real time |
-| `knock/` | 4.2 | The 0.64 s pattern: detection against SNR (one-shot and through the streaming window), fading, false detections in 24 h of white noise, the keydown header's classes | `utils/pattern_probe curve`, `wcurve 200`, `fading`, `noise 24`, `signals`, `nav 4 200` |
+| `knock/` | 4.2 | The 0.64 s pattern: detection against SNR (one-shot and through the streaming window), fading, false detections in 24 h of white noise, the keydown header's classes | `utils/pattern_probe curve`, `wcurve 200`, `fading`, `noise 24`, `signals`, `nav 4 200`; `sched_results.txt`: a knock train against a scanning gateway, geometry only (`python3 utils/knock_sched.py`) |
 | `sessions/` | 4.4 to 4.7 | A mail session's time (`winlink.txt`), and 8 kB and 64 kB one way (`throughput-*.txt`, `done_ms=`) | `sessions/run.sh`; protocol simulator |
 | `traces/` | 4.4, 4.6 | Every transmission of one session, one line each: who, from, to, mode, bytes | `SIM_TRACE=1 tests/winlink_bench 1 <channel> <scenario>`, standard error |
 | `ladder/` | 4.5 | 8 kB one way with DATAN1 in place of DATAC3 on the 2300 Hz ladder, against stock. A scratch build: `datan1-rung3.diff` is the whole change, and it is not in the tree | `tests/carousel_bench`, `v=stock` and `v=datan1` |

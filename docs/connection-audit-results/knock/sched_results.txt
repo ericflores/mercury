@@ -1,0 +1,45 @@
+# A: proposed schedule (gap 1.4+U(0,0.3), 10 knocks, pause 0.8-1.4), hold at the end of the knock, margin 0.3
+proposed       N=2 D=4   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   4.8s p95   9.0s
+proposed       N=4 D=4   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  99.7%  2 100.0%  3 100.0% | mean   8.8s p95  16.0s
+proposed       N=6 D=4   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  97.5%  2  99.6%  3 100.0% | mean  13.3s p95  23.2s
+proposed       N=2 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   6.2s p95  11.4s
+proposed       N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  69.2%  2  92.5%  3  99.0% | mean  17.0s p95  53.3s
+proposed       N=6 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  70.4%  2  89.5%  3  96.4% | mean  19.6s p95  53.1s
+proposed       N=2 D=2   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  75.6%  2  94.0%  3  98.6% | mean  17.5s p95  47.9s
+proposed       N=4 D=2   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  46.9%  2  73.2%  3  86.8% | mean  27.6s p95  65.8s
+proposed       N=6 D=2   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  27.2%  2  47.5%  3  66.4% | mean  32.1s p95  66.1s
+proposed       N=2 D=1.5 gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1   0.0%  2   0.0%  3   0.0% | mean   nans p95   nans
+proposed       N=4 D=1.5 gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1   0.0%  2   0.0%  3   0.0% | mean   nans p95   nans
+proposed       N=6 D=1.5 gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1   0.0%  2   0.0%  3   0.0% | mean   nans p95   nans
+# B: gap and jitter alternatives (N=4)
+gap            N=4 D=4   gap=1.2+U(0,0.0) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   8.5s p95  15.9s
+gap            N=4 D=4   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  99.7%  2 100.0%  3 100.0% | mean   8.8s p95  16.0s
+gap            N=4 D=4   gap=2.0+U(0,0.5) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  93.6%  2  98.3%  3  99.5% | mean  13.5s p95  40.5s
+gap            N=4 D=3   gap=1.2+U(0,0.0) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  70.1%  2 100.0%  3 100.0% | mean  13.2s p95  32.7s
+gap            N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  69.2%  2  92.5%  3  99.0% | mean  17.0s p95  53.3s
+gap            N=4 D=3   gap=2.0+U(0,0.5) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  60.4%  2  95.5%  3  99.4% | mean  22.6s p95  54.3s
+# C: pause between series (N=4, D=3, gap 1.4+U(0,0.3))
+pause          N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.0, 1.76) hold=end m=0.3 | series1  69.6%  2  88.9%  3  96.1% | mean  17.0s p95  54.9s
+pause          N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.5, 2.0) hold=end m=0.3 | series1  69.2%  2  92.5%  3  98.4% | mean  17.0s p95  52.8s
+pause          N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  69.2%  2  92.5%  3  99.0% | mean  17.0s p95  53.3s
+pause          N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.0, 0.0) hold=end m=0.3 | series1  69.7%  2  88.5%  3  97.0% | mean  17.9s p95  55.7s
+# D: margin m and early hold (N=4, D=3, proposed schedule)
+hold/margin    N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.0 | series1  81.9%  2  98.2%  3  99.8% | mean  12.9s p95  35.7s
+hold/margin    N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  69.2%  2  92.5%  3  99.0% | mean  17.0s p95  53.3s
+hold/margin    N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.5 | series1  60.6%  2  86.1%  3  97.3% | mean  20.3s p95  57.6s
+hold/margin    N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=0.5 m=0.0 | series1  93.2%  2  99.8%  3 100.0% | mean   9.5s p95  29.2s
+hold/margin    N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=0.5 m=0.3 | series1  81.9%  2  98.2%  3  99.8% | mean  12.9s p95  35.7s
+hold/margin    N=4 D=3   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=0.5 m=0.5 | series1  73.2%  2  94.9%  3  99.5% | mean  15.6s p95  36.7s
+# E: series length (D=4, proposed schedule)
+series length  N=4 D=4   gap=1.4+U(0,0.3) n=6  pause=(0.8, 1.4) hold=end m=0.3 | series1  88.1%  2  93.5%  3  98.1% | mean   9.4s p95  21.8s
+series length  N=4 D=4   gap=1.4+U(0,0.3) n=8  pause=(0.8, 1.4) hold=end m=0.3 | series1  99.5%  2 100.0%  3 100.0% | mean   8.8s p95  16.0s
+series length  N=4 D=4   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  99.7%  2 100.0%  3 100.0% | mean   8.8s p95  16.0s
+series length  N=4 D=4   gap=1.4+U(0,0.3) n=14 pause=(0.8, 1.4) hold=end m=0.3 | series1 100.0%  2 100.0%  3 100.0% | mean   8.8s p95  16.0s
+series length  N=6 D=4   gap=1.4+U(0,0.3) n=6  pause=(0.8, 1.4) hold=end m=0.3 | series1  59.0%  2  95.2%  3 100.0% | mean  13.8s p95  24.7s
+series length  N=6 D=4   gap=1.4+U(0,0.3) n=8  pause=(0.8, 1.4) hold=end m=0.3 | series1  78.4%  2  95.4%  3 100.0% | mean  13.9s p95  26.2s
+series length  N=6 D=4   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  97.5%  2  99.6%  3 100.0% | mean  13.3s p95  23.2s
+series length  N=6 D=4   gap=1.4+U(0,0.3) n=14 pause=(0.8, 1.4) hold=end m=0.3 | series1  99.5%  2 100.0%  3 100.0% | mean  12.8s p95  23.2s
+series length  N=8 D=4   gap=1.4+U(0,0.3) n=6  pause=(0.8, 1.4) hold=end m=0.3 | series1  44.1%  2  87.6%  3  92.9% | mean  16.3s p95  31.8s
+series length  N=8 D=4   gap=1.4+U(0,0.3) n=8  pause=(0.8, 1.4) hold=end m=0.3 | series1  59.0%  2  96.2%  3  99.8% | mean  17.8s p95  31.7s
+series length  N=8 D=4   gap=1.4+U(0,0.3) n=10 pause=(0.8, 1.4) hold=end m=0.3 | series1  73.2%  2  96.5%  3  99.9% | mean  17.9s p95  31.9s
+series length  N=8 D=4   gap=1.4+U(0,0.3) n=14 pause=(0.8, 1.4) hold=end m=0.3 | series1  99.3%  2 100.0%  3 100.0% | mean  16.9s p95  31.6s

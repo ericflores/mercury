@@ -163,8 +163,11 @@ NAV lists, at any alignment and shift up to 4 bins). Not designed yet.
   and sends its CALL; what follows a series without a reply is the ladder
   of "Phase 1, the fast rung".
 - The duty cycle inside a series is 0.8 / 2.65 = 30 %.
-- The knock carries no callsign; the CALL does. A caller that gives up
-  sends one identification frame.
+- The knock carries no callsign; the CALL does. A caller that gives up,
+  or still knocks nine minutes after its last frame with a callsign,
+  sends upstream's station ID frame (a station message of layout 3 on the
+  control mode, in the clear; upstream issue 754, merged 2026-12): no
+  frame of this proposal's own.
 
 **The host** sees what it sees today: `PENDING` and `CANCELPENDING`.
 
@@ -381,11 +384,22 @@ not measured**: only the schedule is simulated; the bench is step 1.
   answers, with 16 waiting in 11 % (20 % and 38 % with the 5 bits of the
   MFSK rung, where the caller uses the low five).
 - **Check, 16 bits:** a CRC-16 over a type byte, the payload and the
-  gateway's 15-bit hash (zero: CQ). The hash is not sent: only the gateway
-  it names, and any gateway for a CQ, finds the check right. So the
-  address costs no airtime (three symbols, 0.12 s, on the MFSK rung), a
-  later format is another type byte and costs no bit, and a neighbouring
-  hash is as far away as any other.
+  gateway's hash. The hash is not sent: only the gateway it names finds
+  the check right. So the address costs no airtime (three symbols,
+  0.12 s, on the MFSK rung), a later format is another type byte and
+  costs no bit, and a neighbouring hash is as far away as any other.
+- **The hash is the CALL's** (2026-12-14, after upstream issue 754): the
+  CRC-16 of the callsign that a CALL carries as its destination and an
+  ACCEPT for both stations (`arq_protocol_callsign_crc16`), all 16 bits.
+  A knock then names a gateway exactly as the CALL that follows does; a
+  gateway with several callsigns tries each (256 more words a callsign).
+  A CQ is its own type byte, not a reserved hash; and a caller that reads
+  a gateway's hash from a reply after a CQ has what a CALL needs to name
+  it, with no change to the CALL. Proposal 36 does not need the CQ: the
+  hosts it serves name the gateway they call; it is proposal 40's. To
+  settle for the MFSK rung, designed with the hail suffix's FNV-1a: the
+  low 15 bits of this hash instead, so that both rungs name a gateway the
+  same way.
 - **Code:** the 24 bits go as two halves of 12, the payload spread over
   both, each an extended Golay (24,12) word: one word is the 12 QPSK
   symbols of one modem frame.
@@ -411,10 +425,11 @@ blind by the caller.
 
 What the SNR is for: the caller knows how it is heard before its CALL. At
 3 dB or more the CALL and the ACCEPT can go on the short control frame
-(1.86 s on the air against 3.74 s), which every station of connect minor 3
-decodes on its control plane. To check: that a listening station takes a
-CALL from that frame today (`arq.c`). To measure: how well an SNR can be
-read from 0.35 s.
+(1.86 s on the air against 3.74 s), which every station since 1.9.27
+decodes on its control plane (1.9.28 refuses the releases before it, so
+the stations a caller can connect to all do). To check: that a listening
+station takes a CALL from that frame today (`arq.c`). To measure: how
+well an SNR can be read from 0.35 s.
 
 **The ladder** (`call_knock` on: the operator says that the station called
 scans). Each CALL of today's schedule is preceded by a series of knocks of
@@ -435,25 +450,36 @@ its own rung:
 - One fast series before the floor by default. Each fast step puts the
   floor about 20 s later, and that cost is on record where the fast CALLs
   are counted (`ARQ_CALL_FAST_SLOTS_MAX`: a path only the floor carries
-  connects that much later, and BPQ32 gave up after about 87 s). With four
+  connects that much later). With four
   channels of 4 s the first MFSK knock goes out about 30 s after the start
   (arithmetic: 9 knocks, a CALL and its 8 s wait).
-- **The ladder has to fit the host's connect deadline.** JNOS drops an
-  outgoing connect 60 s after its CONNECT by default, and nothing received
-  meanwhile extends it (upstream's `docs/JNOS.md`, "Connection timeout";
-  upstream issue 771); BPQ32 gave up after about 87 s. The fast rung fits:
-  a series, the CALL and its wait are about 30 s. Reaching the floor
-  behind a gateway that scans does not fit 60 s (arithmetic: the fast
-  series and its CALL 30 s, the floor series 21 s, an MFSK CALL and its
-  ACCEPT 28 s: about 80 s). Under such a host a caller on a floor path has
-  to start at the floor (the per-peer memory below) or its operator has to
-  raise the timeout, as upstream's table for JNOS already says of the
-  500 Hz fallback. To settle with the benches' numbers.
+- **The ladder has to fit the calling host's patience** (upstream issue
+  771 and `docs/JNOS.md`, read 2026-12-14). JNOS drops an outgoing connect
+  60 s after its CONNECT by default: a deadline that nothing received
+  extends, ended with an ABORT. Today's floor path already needs about
+  71 s and is cut by it; upstream's advice to JNOS operators is a timeout
+  of 210 s. The fast rung fits the default: a series, the CALL and its
+  wait are about 30 s. The floor behind a gateway that scans is about
+  80 s by arithmetic (the fast series and its CALL 30 s, the floor series
+  21 s, an MFSK CALL and its ACCEPT 28 s): inside 210 s, outside 60 s as
+  today's is. BPQ32's limit is an idle timer, fed by the BITRATE line
+  Mercury sends every 20 s while calling (`ARQ_CALL_PROGRESS_MS`): the
+  knock series have to keep those lines going. On the gateway's side JNOS
+  takes a CANCELPENDING followed by a CONNECTED for the same call, which
+  is what a knock held, released and then followed by its CALL looks like.
 - Silence after one knock mostly means that the gateway is on another
   channel, not that the link is weak: the caller repeats, it does not
   step down.
 - A caller that last reached this gateway on the floor could start there
   (proposal 42, item 2; needs the per-peer memory).
+- The guards are fixed today (the `[arq]` keys that set them are ignored
+  since they became measured constants). Upstream issue 210 asks for
+  turnarounds measured per station; its maintainers' first step is to
+  adapt the guards locally from the turnaround Mercury already measures.
+  For a knock the turnaround that matters is the caller's own, which the
+  caller can know before any contact: one bit of the knock saying "my
+  radio is back in receive fast" would let the gateway answer sooner and
+  shorten the period (later; it would come out of the ID's seven bits).
 - Where each rung reaches, on white noise: the fast one about -9.5 dB (the
   preamble); the MFSK one holds to -13 dB and confirms to -12 dB with
   three knocks. At equal transmitter peak the fast rung gives up about

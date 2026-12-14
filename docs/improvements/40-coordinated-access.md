@@ -95,6 +95,16 @@ a session. Audit and reasoning: `CONNECTION-AUDIT-AND-PLAN.md`, section 9.
   the median at overload and cuts the priority tail (90 % in 776 s
   against 2,728 s); one calling channel without sub-channels is on the
   air 48 % of the time, four sub-channels 16 % each.
+- The knock itself, measured for proposal 36 (its "Phase 1, measured",
+  2026-12-12; a scratch bench, not yet in the repository; 1 kHz form, white
+  noise unless said): 0.80 s, the pattern plus three hash symbols plus one
+  ID symbol. The first 12 symbols, 0.49 s, hold a listener 99.6 % of the
+  time at -12 dB with 0.10 false holds an hour. Whether the hash is the
+  listener's is a second stage that needs one knock above -9.2 dB and two
+  or three below it (-10.8 and -11.6 dB). One ID symbol is read 90 % of the
+  time at -9.5 dB from one knock, -12.8 dB from three. A knock shorter than
+  the pattern costs 3 to 4 dB. The detector that exists addresses nobody
+  (threshold 12 of 20 is met by the pattern alone).
 
 ## Design
 
@@ -115,9 +125,10 @@ channel**, the 1 kHz knock that exists (0.8 s with its number), and the
 answer timing of step 2 of the exchange. The sub-channels below are not
 built in the first version; they are how a calling frequency grows past
 about four gateways, where the model shows one channel full. With one
-channel the knock's number has 10 bits; the two bits for the move the
-client prefers come out of them (8 bits of number) if that section is
-kept in the first version: to settle when the knock is specified.
+channel the knock's number is one symbol, 5 bits (owner, 2026-12-12; see
+the exchange). The two bits for the move the client prefers cannot come
+out of it (3 bits of number would be left): they need a symbol of their
+own (40 ms) or travel in the CALL: to settle when the knock is specified.
 
 Everything that travels on the calling frequency is narrow, or has a
 narrow form already (`docs/MODES.md`): the control frame that carries a
@@ -172,24 +183,38 @@ so it is sent as bits.
 
 ### The exchange
 
-1. **Knock.** The client sends the pattern followed by a short
-   identifier, drawn at random for this request: 2 symbols (10 bits),
-   each sent twice, which is the existing 20-symbol shape, 0.8 s. It says
+1. **Knock.** Fixed by the owner on 2026-12-12 and measured for proposal
+   36 (its "Phase 1 as designed"): 20 symbols, 0.80 s, the pattern
+   followed by three symbols of the gateway's hash (all zero: any gateway
+   that is free, the case here when the client does not choose) and one
+   symbol, 5 bits, of the client's number, drawn at random after
+   listening 5 s on A, from the numbers it did not hear. It says
    "somebody, call me this", nothing more; the callsign comes later.
-   The owner proposed 4 or 5 bits. One symbol is 5 bits; with 8 clients
-   waiting, the client being answered shares its number with another in
-   20 % of grants, with 16 waiting in 38 %; with 10 bits, 0.7 % and
-   1.5 %. The second symbol costs 40 ms. A shared number is not a
-   failure (step 4 sorts it out), only a wasted trip. Priority traffic
-   uses a second base pattern, so that priority is decided by detection.
-   The client repeats with a random gap, growing to a bound, and listens
-   in between.
+   One symbol is 5 bits: with 8 clients waiting, the client being answered
+   shares its number with another in 20 % of grants, with 16 waiting in
+   38 % (the 10 bits of the earlier design, 0.7 % and 1.5 %, are given up
+   for a knock that costs 40 ms less; the 5 s of listening lowers it only
+   among clients that hear each other). A shared number is not a failure
+   (step 4 sorts it out), only a wasted trip. Priority traffic uses a
+   second base pattern, so that priority is decided by detection. The
+   gateway detects in two stages, hold on the pattern and then hash and
+   number (never the standard directed-hail threshold). The client
+   repeats with a random gap, growing to a bound, and listens in between;
+   the train of proposal 36 (period 2.2 to 2.5 s, series that cover a scan
+   cycle) is for a gateway that scans, and is not needed here, where the
+   gateway listens on A all day.
 2. **Grant.** A gateway that hears a knock answers on A with one coded
    control frame: its callsign in full, the number it read, and the
-   offset. The gateway transmits on A all day and identifies itself
-   there in every grant; the client then knows whom to call. (A grant
-   that also told the other clients to wait was modelled and lost: a
-   client silent for one gateway is not heard by another that is free.)
+   offset. (Proposal 36 answers a knock with a pattern of 0.80 s, the
+   gateway's hash and the caller's ID after 16 symbols, on a tone list of
+   its own; that holds four symbols and cannot carry a callsign or an
+   offset. Whether the grant is preceded by that reply, or the coded frame
+   stays alone, is to settle when the grant is specified, with the reply
+   measured in noise: not done yet.) The gateway transmits on A all day
+   and identifies itself there in every grant; the client then knows
+   whom to call. (A grant that also told the other clients to wait was
+   modelled and lost: a client silent for one gateway is not heard by
+   another that is free.)
    Before it answers, a gateway waits (the owner's rule, 2026-12-04): a
    delay that grows as the knock was weaker, about 0.3 s at 20 dB to
    20 s at −12 dB, plus a random pause of up to 3 s, so that the gateway
@@ -367,10 +392,15 @@ carousel on a working frequency, announced in grants.
    Still to add to it: a gateway that goes down, stations of today on
    the calling frequency, misread numbers.
 2. `utils/pattern_probe`: the 500 Hz pattern's detection and false
-   alarms; a symbol after the pattern read right, against SNR, sent once
-   and sent twice; a weak knock beside a strong neighbour; two knocks at once at a level
-   difference. This fixes the identifier's length and repetition.
-3. Knock with identifier and its reader (with 36).
+   alarms; a weak knock beside a strong neighbour; two knocks at once at a
+   level difference. Done for the 1 kHz form, on a scratch bench (36,
+   "Phase 1, measured"): a symbol after the pattern read right against
+   SNR (90 % at -9.5 dB from one knock, -12.8 dB from three); the
+   identifier's length (one symbol) and the repetition (a train, not a
+   repeated symbol: repeating it 0.12 s apart gives no diversity) are
+   fixed.
+3. Knock with identifier and its reader (with 36): designed and measured
+   as above; to build behind `call_knock` and `knock_pending`.
 4. Grant frame; recognition; `radio_io` set-frequency; the move, in the
    protocol simulator with a frequency per station and a hearing matrix,
    then in the integration harness with three and more binaries.

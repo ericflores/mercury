@@ -195,11 +195,11 @@ osd_real: osd_real.c ../modem/freedv/libfreedvdata.a
 # Idle-listen CPU per acquisition threshold (PR #455 merge condition): noise
 # in, CPU seconds / false syncs / decode attempts out, per audio second so a
 # Pi 4 and a desktop make directly comparable tables.
-idle_cpu_probe: idle_cpu_probe.c bench_common.c ../modem/freedv/libfreedvdata.a
-	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+idle_cpu_probe: idle_cpu_probe.c bench_common.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
-modem_cpu_probe: modem_cpu_probe.c bench_common.c ../modem/freedv/libfreedvdata.a
-	$(CC) $(CFLAGS) -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
+modem_cpu_probe: modem_cpu_probe.c bench_common.c ../modem/modem_freedv.c ../modem/chan_classify.c ../common/hermes_log.c ../modem/freedv/libfreedvdata.a
+	$(CC) $(CFLAGS) -I../modem -I../modem/freedv -o $@ $(filter %.c %.a %.o,$^) ../modem/freedv/libfreedvdata.a $(LDFLAGS) -lm
 
 .PHONY: all clean run
 

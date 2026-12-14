@@ -38,6 +38,7 @@
 #include <math.h>
 
 #include "freedv_api.h"
+#include "modem_freedv.h"
 #include "bench_common.h"
 
 #define FS 8000
@@ -108,6 +109,8 @@ int main(int argc, char **argv) {
   int nbytes = 0;
   long total_samples = (long)(audio_seconds * FS);
   bench_rng rng = {1357911131517ULL + 2};
+  int fold_req = modem_freedv_acq_fold_setting();
+  int first_fold_rc = 0;
 
   printf("%s idle, %.0f s of noise per setting (sigma %.0f); CPU is process\n"
          "time, CPU%% is that per real-time audio second on one core\n\n",
@@ -117,7 +120,6 @@ int main(int argc, char **argv) {
   if (step_hz > 0.0)
     printf("coarse grid step %.1f Hz (stock 5), fine window +-%.1f Hz\n",
            step_hz, fine_hz > 0.0 ? fine_hz : 3.0);
-  printf("  thresh  CPU%%   cpu s   syncs   syncs/h  frames  frames/h\n");
 
   for (int it = 0; it < nthresh; it++) {
     struct freedv *rx = freedv_open(mode);
@@ -128,6 +130,19 @@ int main(int argc, char **argv) {
       freedv_set_freq_search_range(rx, (float)-span, (float)span);
     if (step_hz > 0.0) freedv_set_freq_search_step(rx, (float)step_hz);
     if (fine_hz > 0.0) freedv_set_freq_search_fine(rx, (float)fine_hz);
+    int fold_rc = fold_req ? freedv_set_acq_fold_enable(rx, 1) : 0;
+    if (it == 0) {
+      first_fold_rc = fold_rc;
+      printf("acquisition fold: %s\n",
+             !fold_req ? "off"
+             : fold_rc ? "on"
+                       : "requested, declined by the receiver");
+      printf("  thresh  CPU%%   cpu s   syncs   syncs/h  frames  frames/h\n");
+    } else if (fold_rc != first_fold_rc) {
+      fprintf(stderr,
+              "warning: receiver %d (thresh %.2f) acquisition fold state (%d) differs from first receiver (%d)\n",
+              it, (double)thresh_list[it], fold_rc, first_fold_rc);
+    }
 
     double cpu0 = now_cpu_s(), wall0 = now_wall_s();
     long fed = 0, sync_edges = 0, frames = 0;

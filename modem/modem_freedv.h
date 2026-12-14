@@ -11,6 +11,7 @@
 #ifndef MERCURY_MODEM_FREEDV_H
 #define MERCURY_MODEM_FREEDV_H
 
+#include <stddef.h>
 #include "modem_backend.h"
 
 extern const modem_backend_t modem_backend_freedv;
@@ -42,6 +43,15 @@ void modem_freedv_set_early_stop(int on);
  * decoded bits and iteration counts, less CPU.  on: 0 = off (default).
  * Overridden by MERCURY_LDPC_FAST when set. */
 void modem_freedv_set_ldpc_fast(int on);
+
+/* Folded OFDM burst-acquisition search for receiver instances opened through
+ * this backend: same decisions up to floating-point rounding, less idle CPU.
+ * 0 = off (default), 1 = on.  Overridden by MERCURY_ACQ_FOLD when set; not
+ * part of MERCURY_RX_ALL. */
+void modem_freedv_set_acq_fold(int on);
+int  modem_freedv_acq_fold_setting(void);
+void modem_freedv_acq_fold_counts_reset(void);
+void modem_freedv_acq_fold_counts(int *active, int *declined, size_t *bytes);
 
 /* Per-frame telemetry line in the timing log for instances opened from now
  * on: 0 = off (default), 1 = on.  Overridden by MERCURY_CHANSTATS when that

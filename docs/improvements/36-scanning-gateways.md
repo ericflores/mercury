@@ -5,7 +5,8 @@ understands the caller); phase 2 station and host side, no modem wire
 change. **Depends on:** 00-bench; upstream's `PENDING` on a heard call
 (1.9.25).
 **Switch:** `[arq] call_knock` (the caller), `[arq] knock_pending` (the
-gateway), `[arq] hop_plan`, all default off.
+gateway), `[arq] knock_fast_turnaround` (a station's own radio),
+`[arq] hop_plan`, all default off.
 
 ## Goal
 
@@ -382,10 +383,11 @@ not measured**: only the schedule is simulated; the bench is step 1.
 | two modem frames | 0.220 s | 48 coded bits: 8 of payload, 16 of check |
 | a pilot row | 0.022 s | closes the second frame's channel estimate |
 
-- **Payload, 8 bits:** the caller's ID, 7 bits, and a priority bit. With
-  128 IDs and 8 callers waiting, the one answered shares its ID in 5 % of
-  answers, with 16 waiting in 11 % (20 % and 38 % with the 5 bits of the
-  MFSK rung, where the caller uses the low five).
+- **Payload, 8 bits:** the caller's ID, 6 bits, a priority bit and a
+  turnaround bit (below). With 64 IDs and 8 callers waiting, the one
+  answered shares its ID in 10 % of answers, with 16 waiting in 21 %
+  (20 % and 38 % with the 5 bits of the MFSK rung, where the caller uses
+  the low five).
 - **Check, 16 bits:** a CRC-16 over a type byte, the payload and the
   gateway's hash. The hash is not sent: only the gateway it names finds
   the check right. So the address costs no airtime (three symbols,
@@ -418,7 +420,8 @@ not measured**: only the schedule is simulated; the bench is step 1.
   nothing is read and nothing changes.
 
 **The reply** is the same burst from the gateway. Payload: the SNR at
-which it heard the knock (4 bits), "come" or "wait" (1 bit), 3 spare.
+which it heard the knock (4 bits), "come" or "wait" (1 bit), the
+gateway's own turnaround bit, 2 spare.
 Check: over the type, the payload, the gateway's hash and the caller's ID,
 so that a reply to another caller, or from another gateway, does not
 check; the ID costs the reply no bit. After a CQ knock the reply has a
@@ -432,6 +435,35 @@ decodes on its control plane (1.9.28 refuses the releases before it, so
 the stations a caller can connect to all do). To check: that a listening
 station takes a CALL from that frame today (`arq.c`). To measure: how
 well an SNR can be read from 0.35 s.
+
+**The turnaround bit** (owner, 2026-12-14; the idea of upstream issue 210
+applied to the knock). An exchange is mostly guard: the answering station
+keys 700 ms after it decodes because it cannot know how fast the other
+radio returns to receive, and the constant was set by a radio that needs
+about 340 ms. For a knock the turnaround that matters is the caller's
+own, and the caller can know it before any contact.
+
+- Bit set: "my radio and audio path are back in receive within 150 ms of
+  the end of my keydown". A gateway that reads it keys its reply 350 ms
+  after it decodes instead of 700 ms. Bit clear, the default: today's
+  guard.
+- The reply carries the same bit for the gateway's radio: a caller that
+  reads it set may key its CALL after the same short guard (today
+  `ARQ_ISS_POST_ACK_GUARD_MS`, 900 ms).
+- Where it comes from: `[arq] knock_fast_turnaround`, off by default, set
+  by an operator who knows the radio; later from a turnaround the modem
+  measures itself (upstream issue 210). A station that sets it wrongly
+  loses the replies meant for itself and nobody else's.
+- **The two numbers are placeholders**, by arithmetic, to be set by
+  measurement on radios as the guards were. With 350 ms the reply's audio
+  reaches the caller 250 ms after its PTT drops (the guard, less the
+  200 ms of tail silence that follow the decode, plus the gateway's
+  100 ms of head silence): 100 ms to spare over the 150 ms promised.
+  Today's 700 ms gives 600 ms against 340 ms.
+- With it the gap is 1.1 s plus a random 0 to 0.3 s, the period 1.45 to
+  1.75 s, and the reply is decoded about 1.3 s after the knock that is
+  heard began.
+- It costs the ID one bit (64 values, not 128).
 
 **The ladder** (`call_knock` on: the operator says that the station called
 scans). Each CALL of today's schedule is preceded by a series of knocks of
@@ -478,10 +510,7 @@ its own rung:
   since they became measured constants). Upstream issue 210 asks for
   turnarounds measured per station; its maintainers' first step is to
   adapt the guards locally from the turnaround Mercury already measures.
-  For a knock the turnaround that matters is the caller's own, which the
-  caller can know before any contact: one bit of the knock saying "my
-  radio is back in receive fast" would let the gateway answer sooner and
-  shorten the period (later; it would come out of the ID's seven bits).
+  The knock's turnaround bit is that idea where it needs no exchange.
 - Where each rung reaches, on white noise: the fast one about -9.5 dB (the
   preamble); the MFSK one holds to -13 dB and confirms to -12 dB with
   three knocks. At equal transmitter peak the fast rung gives up about
@@ -496,18 +525,19 @@ its own rung:
   never on CCIR Poor, where the short control frame needs -2.6 dB).
 
 **Schedules with the measured guards** (`utils/knock_sched.py`, sections F
-and G: geometry only, four channels, 20,000 trials a cell; margin 0.3 s
-assumed; the fast knock held at its end, the MFSK one 0.5 s in):
+to H: geometry only, four channels, 20,000 trials a cell; margin 0.3 s
+assumed; the fast knock held at its end, the MFSK one 0.5 s in; one
+series, and three in brackets):
 
-| stay | fast, 1 series | fast, 3 series | MFSK, 1 series | MFSK, 3 series |
-|---|---|---|---|---|
-| 4 s | 100 % | 100 % | 99.6 % | 100 % |
-| 3 s | 94 % | 100 % | 76 % | 100 % |
-| 2 s | 45 % | 94 % | 30 % | 78 % |
-| 1.5 s | 19 % | 51 % | 13 % | 33 % |
+| stay | fast | fast, turnaround bit set | MFSK |
+|---|---|---|---|
+| 4 s | 100 % (100 %) | 100 % (100 %) | 99.6 % (100 %) |
+| 3 s | 94 % (100 %) | 100 % (100 %) | 76 % (100 %) |
+| 2 s | 45 % (94 %) | 55 % (96 %) | 30 % (78 %) |
+| 1.5 s | 19 % (51 %) | 29 % (56 %) | 13 % (33 %) |
 
 From the knock that is heard to its reply decoded: about 1.7 s on the fast
-rung; 2.6 s on the MFSK rung when one knock is enough, 5 to 8 s when it
+rung (1.3 s with the turnaround bit); 2.6 s on the MFSK rung when one knock is enough, 5 to 8 s when it
 takes two or three. A whole connect on a good link (arithmetic): about 7 s
 with the CALL and the ACCEPT on the short control frame, about 11 s on
 DATAC16; today 8.5 s when the CALL happens to fall inside the stay. The
@@ -640,7 +670,10 @@ one burst of 0.47 s:
   taken; a control frame's first two frames are not a knock; a control
   frame that follows a knock decodes as one that follows silence; the
   ladder's order (fast series, CALL, floor series, MFSK CALL) in the
-  protocol simulator. Off: byte-identical to today.
+  protocol simulator; a knock with the turnaround bit set is answered
+  after the short guard, one with it clear after today's, and
+  `knock_fast_turnaround` off never sets it. Off: byte-identical to
+  today.
 - Phase 2: the plan's calculator against itself on two machines whose
   clocks differ by 0.3 s.
 

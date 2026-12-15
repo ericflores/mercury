@@ -759,7 +759,8 @@ func main() {
 			})
 		}
 		if uiLog != nil {
-			_, _ = uiLog.WriteString(msg)
+			ts := time.Now().Format("2006-01-02 15:04:05.000 ")
+			_, _ = uiLog.WriteString(ts + msg)
 		}
 	}
 
@@ -1018,10 +1019,7 @@ func main() {
 		// use, otherwise leaves the UI showing a healthy station that hears
 		// nothing -- so surface it as a dialog on the transition to failure.
 		if !status.AudioOk && (!seenStatus || prevAudioOk) {
-			msg := status.AudioError
-			if msg == "" {
-				msg = "The audio device could not be started."
-			}
+			msg := formatAudioError(status.AudioError)
 			runOnUI(func() {
 				dialog.ShowInformation("Audio Device Error", msg, myWindow)
 			})
@@ -2013,6 +2011,12 @@ func main() {
 		saveWindowGeometry(myWindow, myApp.Preferences())
 		shutdownOnce.Do(func() {
 			go func() {
+				// Outer watchdog: even if mercuryGoodbye() hangs, never leave
+				// the background engine process running after the window closes.
+				go func() {
+					time.Sleep(45 * time.Second)
+					os.Exit(0)
+				}()
 				// A session up is ended on the air first (up to 40 s, the
 				// window already closed); the 5 s watchdog below is for the
 				// teardown's joins and must not count it.

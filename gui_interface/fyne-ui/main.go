@@ -1173,10 +1173,12 @@ func main() {
 				case DeviceListEvent:
 					switch e.Kind {
 					case DeviceCapture:
+						e.Items = withMissingSelected(e.Items, e.Selected)
 						state.captureItems = e.Items
 						state.captureSelected = e.Selected
 						refreshSelect(bindings.captureSelect, e.Items, e.Selected, true)
 					case DevicePlayback:
+						e.Items = withMissingSelected(e.Items, e.Selected)
 						state.playbackItems = e.Items
 						state.playbackSelected = e.Selected
 						refreshSelect(bindings.playbackSelect, e.Items, e.Selected, true)
@@ -1642,6 +1644,36 @@ func main() {
 			} else {
 				appendLog(fmt.Sprintf("Sent PTT config: method=%s model=%s path=%s baud=%s line=%s invert=%s gpio=%s\n",
 					method, modelID, devPath, serialSpeed, pttLine, pttInvert, cm108GPIO))
+				if method == "hamlib" {
+					modelName := bindings.radioSelect.Selected
+					for _, it := range state.radioItems {
+						if it.ID == modelID {
+							modelName = it.Name
+							break
+						}
+					}
+					newCap, newPlay, changed := autoSelectAudioForRadio(
+						modelName, state.captureSelected, state.playbackSelected,
+						state.captureItems, state.playbackItems)
+					if changed {
+						if newCap == "" {
+							newCap = "default"
+						}
+						if newPlay == "" {
+							newPlay = "default"
+						}
+						ch := bindings.channelSelect.Selected
+						if ch == "" {
+							ch = "left"
+						}
+						if err := sendWSCommand("set_audio_config", newCap, newPlay, ch, "", "", "", ""); err != nil {
+							appendLog(fmt.Sprintf("Failed to auto-select sound card for %s: %v\n", modelName, err))
+						} else {
+							appendLog(fmt.Sprintf("Auto-selected sound card for %s (capture=%s playback=%s)\n",
+								modelName, newCap, newPlay))
+						}
+					}
+				}
 			}
 		})
 

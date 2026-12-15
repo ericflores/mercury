@@ -2948,16 +2948,24 @@ static void resolve_device_string(int audio_subsys, int mode, char *buf, size_t 
     } else if (matches > 1) {
         HLOGW(log_tag, "device name '%s' is ambiguous (%d matches) -- use an exact id from -z instead", buf, matches);
     } else if (saved_name && saved_name[0] &&
-               (audio_subsys == AUDIO_SUBSYSTEM_WASAPI || audio_subsys == AUDIO_SUBSYSTEM_DSOUND)) {
+               (audio_subsys == AUDIO_SUBSYSTEM_WASAPI ||
+                audio_subsys == AUDIO_SUBSYSTEM_DSOUND ||
+                audio_subsys == AUDIO_SUBSYSTEM_PULSE ||
+                audio_subsys == AUDIO_SUBSYSTEM_COREAUDIO ||
+                (audio_subsys == AUDIO_SUBSYSTEM_ALSA &&
+                 strncmp(buf, "hw:", 3) != 0 &&
+                 strncmp(buf, "plughw:", 7) != 0 &&
+                 strncmp(buf, "sysdefault:", 11) != 0 &&
+                 strncmp(buf, "dmix:", 5) != 0 &&
+                 strncmp(buf, "dsnoop:", 7) != 0))) {
         /* The configured id is gone, but the device it named may not be:
-         * Windows gives a USB codec a new id, under the same name, when it
-         * is re-plugged or re-enumerated, and the engine then started deaf
-         * until the operator chose it again (N3JXB 2026-11-11, K7EK
-         * 2026-11-10).  The name saved with the id finds it -- one exact
-         * match only, so two identical codecs are never guessed between.
-         * Windows only: elsewhere a string absent from the list can be a
-         * valid device (ALSA's hw:/plughw:, OSS nodes), typed by hand, and
-         * a stale saved name must not override it. */
+         * Windows (WASAPI/DSOUND) gives a USB codec a new id when re-plugged,
+         * and Linux PulseAudio/ALSA or macOS CoreAudio can also rename or
+         * renumber a USB codec across ports/boots.  The name saved with the
+         * id finds it -- one exact match only, so two identical codecs are
+         * never guessed between.  Hand-typed ALSA PCM strings (hw:, plughw:,
+         * etc.) and OSS nodes are left untouched so a stale saved name never
+         * overrides an explicit device path. */
         int hit = -1, hits = 0;
         for (int i = 0; i < n; i++)
             if (ffsz_ieq(saved_name, names[i])) {

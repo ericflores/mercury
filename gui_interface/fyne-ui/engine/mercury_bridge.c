@@ -265,6 +265,13 @@ int mercury_config_created(void)
     return g_config_created ? 1 : 0;
 }
 
+int mercury_radio_ok(void)
+{
+    if (radio_io_get_ptt_method() == PTT_METHOD_NONE)
+        return 1;
+    return radio_io_enabled() ? 1 : 0;
+}
+
 const char *mercury_log_status(void)
 {
     return hermes_log_file_status();

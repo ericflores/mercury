@@ -339,12 +339,19 @@ int mercury_engine_init(const mercury_config *cfg,
     /* ---- PTT I/O ---- */
     if (radio_io_init(&ptt_config) != 0)
     {
-        fprintf(stderr, "mercury_engine: radio init failed\n");
-        HLOGE("engine", "Radio init failed: the engine is exiting");
-        if (!audioio_rings_external(g_audio_system))
-            audioio_deinit(&g_radio_capture, &g_radio_playback);
-        engine_log_shutdown();
-        return -1;
+        if (!cfg->ui_enabled)
+        {
+            fprintf(stderr, "mercury_engine: radio init failed\n");
+            HLOGE("engine", "Radio init failed: the engine is exiting");
+            if (!audioio_rings_external(g_audio_system))
+                audioio_deinit(&g_radio_capture, &g_radio_playback);
+            engine_log_shutdown();
+            return -1;
+        }
+        HLOGW("engine",
+              "Radio init failed (method=%s, device=%s); continuing without PTT/CAT — check Settings -> Radio Config",
+              cfg_ptt_method_name(ptt_config.method),
+              ptt_config.device[0] ? ptt_config.device : "none");
     }
 
     /* ---- modem ---- */

@@ -2123,6 +2123,14 @@ func main() {
 		}
 		engineReady.Store(true)
 		connectLink()
+		if !mercuryRadioOK() {
+			appendLog("Configured radio/PTT could not be opened at startup — check Settings -> Radio Config.\n")
+			runOnUI(func() {
+				dialog.ShowInformation("Radio Connection",
+					"Could not connect to the configured radio.\nCheck that your radio is powered on and connected via USB, and verify Device Path in Settings -> Radio Config.",
+					myWindow)
+			})
+		}
 		if !micGranted {
 			whenMicGranted(func() {
 				// Empty devices keep the engine's; the channel is the one shown.

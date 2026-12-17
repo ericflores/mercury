@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+PackageIdentifier: Rhizomatica.Mercury
+PackageVersion: 1.9.28
+PackageLocale: en-US
+Publisher: "© 2026 Rhizomatica Communications"
+PackageName: Mercury HF Modem
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/Rhizomatica/mercury/blob/mercuryv2/LICENSE
+ShortDescription: HF modem for sending email, files, and messages over radio
+Description: Mercury is a software modem for sending email, files, and messages over HF radio.
+PackageUrl: https://github.com/Rhizomatica/mercury
+Tags:
+  - ham-radio
+  - HF
+  - modem
+  - radio
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

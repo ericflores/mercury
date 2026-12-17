@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+PackageIdentifier: Rhizomatica.Mercury
+PackageVersion: 1.9.28
+InstallerLocale: en-US
+InstallerType: inno
+Scope: machine
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ProductCode: "{D3B073A1-C8A5-42E1-BC9B-5A3445C555DF}_is1"
+ElevationRequirement: elevatesSelf
+AppsAndFeaturesEntries:
+  - DisplayName: Mercury HF Modem
+    Publisher: "© 2026 Rhizomatica Communications"
+    ProductCode: "{D3B073A1-C8A5-42E1-BC9B-5A3445C555DF}_is1"
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Rhizomatica/mercury/releases/download/v1.9.28/Mercury_1.9.28_Setup.exe
+    InstallerSha256: 826231e0eb7980c6a85acb3af4e3c3cd1777ffd11b02752f3428b1b48f260264
+    InstallationMetadata:
+      - DefaultInstallLocation: '%ProgramFiles%\MercuryHF'
+ManifestType: installer
+ManifestVersion: 1.28.0

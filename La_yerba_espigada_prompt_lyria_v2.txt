@@ -1,0 +1,91 @@
+Compose a full-length original song, about 4 minutes, in Puerto Rican Spanish. Genre: rock en español fused with tropical rumba / son montuno (in the spirit of the rock-rumbero re-imaginings of Latin classics by Puerto Rican rock bands). A gift for a woman from Adjuntas, Puerto Rico who loves rock but is proud of her Puerto Rican roots. Warm, romantic, Christmas-tinged without being kitsch, never melodramatic.
+
+SOUND: Rock first, rumba underneath. Heavy, crunchy overdriven and distorted electric guitars (power chords, palm-muted riffs, a big anthemic rock chorus feel) with a driving rock drum kit, hard snare backbeat and thick rock bass, while congas, timbales, bongo and güiro ride on top of a 3-2 son clave groove. The Puerto Rican cuatro is the star instrument: prominent and loud in the mix, playing the cyclical melody as a lead hook in the intro, between every décima, doubling the vocal melody, and trading phrases with the electric guitar in the solo (cuatro with a slightly overdriven bite, fast tremolo strumming and punteo runs, like a jíbaro cuatro played with rock attitude). Mid-tempo around 108 BPM, powerful, swinging and danceable. One lead male baritone voice, warm, earnest, raspy rock delivery with grit on the louder parts, plus a few backing voices on the choruses.
+
+MELODIC IDEA (important): Build the whole song on ONE beautiful cyclical melody, a 4-bar phrase that keeps turning back on itself like a wheel (like a spiral), so that each décima (10 octosyllabic lines, rhyme ABBAACCDDC) is sung over the same circular melodic cycle, with the melody lifting slightly in the last two lines of each stanza and landing on the tonic at the final line. The cuatro plays the cycle as an instrumental motif in the intro. Sing the lines naturally, syllable-for-syllable, with the sinalefas of the Spanish (vowels joining across words).
+
+STRUCTURE AND DYNAMICS:
+- Intro (about 20 seconds): solitary cuatro and soft wind-like ambience, then a shaker; the cyclical motif is introduced, quiet, like mist over mountains.
+- Décima I: half-time, intimate, cuatro, light güiro and bass only. Voice close and gentle.
+- Décima II: bass and congas enter; slightly darker, with muted guitar. Restrained.
+- Décima III: the full band kicks in on the first line with distorted guitars, big rock drums and timbales, and a loud cuatro hook. Bright, joyful, the arrival.
+- Instrumental break: a long searing electric guitar solo that trades phrases with a fiery cuatro solo over the cyclical melody, then a short rumba percussion break.
+- Décima IV: full heavy band, warm and glowing, with handclaps and cuatro hooks between lines; the last line is sweet and slows slightly.
+- Décima V: begins tense and sparse (just bass and voice), then the whole heavy rock band explodes back in at the line "Pero no: lo que temía", triumphant.
+- Décima VI: the cyclical melody returns exactly as in the opening, strips down to cuatro, voice and soft percussion, with backing voices joining on the last two lines; the final line is sung alone and slowly. Outro: the cuatro motif fades out with wind ambience, unresolved and gently ascending like a seed in the wind.
+
+LYRICS (sing exactly as written, in this order, no added lyrics, no English):
+
+[Décima I]
+Bajo el Gigante Dormido,
+de Adjuntas, el pajonal,
+sobre el verde cafetal,
+levanta su talle erguido.
+Y tú, de niña, has oído
+a tu padre en la neblina,
+señalando la colina:
+«Cuando la yerba, espigada,
+pinta de oro la quebrada,
+la Navidad se avecina».
+
+[Décima II]
+Yo, que de Flores me nombro,
+no sabía florecer:
+era estío mi querer
+y mi casa, puro escombro.
+Sembraba arrimando el hombro
+semillas sin primavera,
+con la paciencia severa
+del que labra tierra dura,
+sin saber que en su negrura
+ya germinaba la espera.
+
+[Décima III]
+Llegaste como la brisa
+que baja del monte al llano
+y abre, con callada mano,
+las puertas, leve y precisa.
+Rosa y torre, por divisa:
+flor de la delicadeza
+y piedra de la entereza;
+mujer que no se doblega
+y que, sin pedir, entrega
+su cariño con franqueza.
+
+[Instrumental: guitar solo over the cyclical melody]
+
+[Décima IV]
+En Nochebuena, tu vela
+partió en dos la vieja sombra,
+y tu mirada me nombra
+lo que la palabra cela.
+Pintaste, con acuarela
+de rosa tenue, el camino
+hasta un portal campesino
+donde, al amparo del fuego,
+aprendí lo que es sosiego
+y el pan, y la sal, y el vino.
+
+[Décima V]
+Temí: la flor dura un día,
+sin pétalos ni color,
+y da al viento lo mejor
+a ciegas, en travesía.
+Pero no: lo que temía
+fue promesa, y fue cumplida:
+de aquel instante de vida
+nos nacieron dos hermanos,
+orgullo de nuestras manos,
+la cosecha merecida.
+
+[Décima VI]
+Y cuando, como decía
+tu padre, en cada quebrada
+la yerba vuelve espigada,
+dorando la lejanía,
+la niña que en ti vivía
+y tu hija de pensamiento
+se dan la mano, y yo siento
+que todo lo que florece
+en ti no muere: amanece
+cada diciembre, en el viento.
